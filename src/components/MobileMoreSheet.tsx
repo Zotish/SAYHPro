@@ -1,6 +1,7 @@
 import {
   Box, BarChart2, FileText, Landmark, Truck, MessageSquare,
-  Store, Globe2, ShieldAlert, UserCheck, Settings, X, LucideIcon
+  Store, Globe2, ShieldAlert, UserCheck, Settings, X, LucideIcon,
+  Clock, Calculator, Sliders, Target
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 
@@ -35,6 +36,30 @@ export default function MobileMoreSheet({
 
   // Exactly the 12 features from the mobile drawer
   const moreServices: MobileServiceItem[] = [
+    {
+      id: "stockvelocity",
+      icon: Clock,
+      label: "Stock Velocity",
+      labelBn: isBn ? "Nnoɔma Kɔ Ntɛm" : "Stock Velocity",
+    },
+    {
+      id: "priceshock",
+      icon: Calculator,
+      label: "Wholesale Quoter",
+      labelBn: isBn ? "Holesela Boɔ" : "Wholesale Quoter",
+    },
+    {
+      id: "volumesimulator",
+      icon: Sliders,
+      label: "Volume Simulator",
+      labelBn: isBn ? "Dodow Nhwehwɛmu" : "Volume Simulator",
+    },
+    {
+      id: "targetprofit",
+      icon: Target,
+      label: "Target Profit",
+      labelBn: isBn ? "Mfasoɔ Botae" : "Target Profit",
+    },
     {
       id: "advisory",
       icon: Box,

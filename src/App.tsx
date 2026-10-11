@@ -32,6 +32,10 @@ import Messaging from "./screens/Messaging";
 import BuyAdvisory from "./screens/BuyAdvisory";
 import BusinessAnalytics from "./screens/BusinessAnalytics";
 import CustomerStorefront from "./screens/CustomerStorefront";
+import StockVelocity from "./screens/StockVelocity";
+import WholesaleQuoter from "./screens/WholesaleQuoter";
+import VolumeSimulator from "./screens/VolumeSimulator";
+import TargetProfit from "./screens/TargetProfit";
 
 type AppState = "login" | "onboarding" | "app";
 type Screen =
@@ -40,7 +44,8 @@ type Screen =
   | "reports" | "notifications" | "settings" | "addproduct" | "customerdetail"
   | "profitloss" | "mobile-dashboard" | "mobile-pos" | "invoice"
   | "marketing" | "delivery" | "fintech" | "reselling" | "website" | "alerts"
-  | "messages" | "advisory" | "analytics" | "storefront" | "tax";
+  | "messages" | "advisory" | "analytics" | "storefront" | "tax"
+  | "stockvelocity" | "priceshock" | "volumesimulator" | "targetprofit";
 
 /** Tracks the same breakpoint Layout uses to swap to its mobile chrome (lg). */
 function useIsMobile() {
@@ -171,7 +176,7 @@ function MainApp() {
       case "suppliers":
         return <Suppliers lang={lang} setScreen={setScreen} onBack={goBack} />;
       case "purchases":
-        return <Purchases lang={lang} onBack={goBack} />;
+        return <Purchases lang={lang} setScreen={setScreen} onBack={goBack} />;
       case "expenses":
         return <Expenses lang={lang} onBack={goBack} />;
       case "cash":
@@ -204,6 +209,14 @@ function MainApp() {
         return <Messaging lang={lang} setScreen={setScreen} />;
       case "advisory":
         return <BuyAdvisory lang={lang} setScreen={setScreen} onBack={goBack} />;
+      case "stockvelocity":
+        return <StockVelocity lang={lang} setScreen={setScreen} onBack={goBack} />;
+      case "priceshock":
+        return <WholesaleQuoter lang={lang} setScreen={setScreen} onBack={goBack} />;
+      case "volumesimulator":
+        return <VolumeSimulator lang={lang} setScreen={setScreen} onBack={goBack} />;
+      case "targetprofit":
+        return <TargetProfit lang={lang} setScreen={setScreen} onBack={goBack} />;
       case "analytics":
         return <BusinessAnalytics lang={lang} setScreen={setScreen} onBack={goBack} />;
       default:

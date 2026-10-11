@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Scan, ShoppingCart, QrCode, Package, Boxes, Users, Truck,
   CreditCard, Receipt, Wallet, UserCheck, BarChart2, Bell, Settings,
   Search, Globe, LogOut, Menu, X, Home, ArrowLeft,
-  Plus, ChevronDown, Check,
+  Plus, ChevronDown, Check, Clock, Calculator, Sliders, Target,
   MessageSquare, Landmark, Store, Globe2, ShieldAlert, MessageCircle
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
@@ -16,7 +16,7 @@ type Screen = string;
  *  nothing on the left (CustomerDue's "Add Due Entry", Inventory's "Add
  *  Stock") — the mobile back arrow overlays into that empty space instead
  *  of taking its own row, so it lines up with the button. */
-const screensWithInlineBack = ["dues", "inventory", "cash", "messages", "products", "addproduct", "expenses", "customers", "suppliers", "employees", "delivery", "reports", "profitloss", "marketing", "fintech", "reselling", "alerts", "advisory", "analytics"];
+const screensWithInlineBack = ["dues", "customerdetail", "inventory", "purchases", "cash", "messages", "products", "addproduct", "expenses", "customers", "suppliers", "employees", "delivery", "reports", "tax", "profitloss", "marketing", "fintech", "reselling", "alerts", "advisory", "analytics", "stockvelocity", "priceshock", "volumesimulator", "targetprofit"];
 
 interface LayoutProps {
   currentScreen: Screen;
@@ -92,6 +92,10 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
     { id: "purchases", icon: Truck, label: "Purchases", labelBn: "Nnoɔma a Wɔatɔ" },
     { id: "suppliers", icon: Users, label: "Suppliers", labelBn: "Agorɔfoɔ (Suppliers)" },
     { id: "employees", icon: UserCheck, label: "Employees", labelBn: "Adwumayɛfoɔ (Staff)" },
+    { id: "stockvelocity", icon: Clock, label: "Stock Velocity", labelBn: "Nnoɔma Kɔ Ntɛm" },
+    { id: "priceshock", icon: Calculator, label: "Wholesale Quoter", labelBn: "Holesela Boɔ" },
+    { id: "volumesimulator", icon: Sliders, label: "Volume Simulator", labelBn: "Dodow Nhwehwɛmu" },
+    { id: "targetprofit", icon: Target, label: "Target Profit", labelBn: "Mfasoɔ Botae" },
     { id: "advisory", icon: Package, label: "Buy Advisory", labelBn: "Afotu / Advisory" },
     { id: "analytics", icon: BarChart2, label: "Business Analytics", labelBn: "Nhwehwɛmu (Analytics)" },
     { id: "reports", icon: BarChart2, label: "Reports & P&L", labelBn: "Amanneɛbɔ (Reports)" },

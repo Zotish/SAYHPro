@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Search, X, Package, Users, Receipt, LayoutDashboard, Scan, ShoppingCart, Truck, CreditCard, Wallet, UserCheck, BarChart2, Settings, ArrowRight, Sparkles, MessageSquare, Landmark, Store, Globe2, ShieldAlert } from "lucide-react";
+import { Search, X, Package, Users, Receipt, LayoutDashboard, Scan, ShoppingCart, Truck, CreditCard, Wallet, UserCheck, BarChart2, Settings, ArrowRight, Sparkles, MessageSquare, Landmark, Store, Globe2, ShieldAlert, Clock, Calculator, Sliders, Target } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import ProductThumb from "./ProductThumb";
 
@@ -73,6 +73,10 @@ export default function GlobalSearchModal({ isOpen, onClose, setScreen }: Global
     { id: "customers", label: "Customers", labelBn: "Otɔfoɔ", icon: Users },
     { id: "cash", label: "Cash & Accounts", labelBn: "Sika & Akawnt", icon: Wallet },
     { id: "employees", label: "Employees", labelBn: "Adwumayɛfoɔ", icon: UserCheck },
+    { id: "stockvelocity", label: "Stock Velocity - Sellout Speed", labelBn: "Nnoɔma Kɔ Ntɛm", icon: Clock },
+    { id: "priceshock", label: "Wholesale Quoter - Margin Preserver", labelBn: "Holesela Boɔ Sesafoɔ", icon: Calculator },
+    { id: "volumesimulator", label: "Volume Simulator - Bulk vs Small Batch", labelBn: "Dodow Nhwehwɛmu", icon: Sliders },
+    { id: "targetprofit", label: "Target Profit - Growth Engine", labelBn: "Mfasoɔ Botae", icon: Target },
     { id: "advisory", label: "Buy Advisory - What to Buy Next", labelBn: "Deɛ Ɛsɛ Sɛ Wotɔ (Advisory)", icon: Package },
     { id: "analytics", label: "Business Analytics & Insights", labelBn: "Dukan Akontaabuo Ntianso", icon: BarChart2 },
     { id: "reports", label: "Reports & Profit/Loss", labelBn: "Amanneɛbɔ", icon: BarChart2 },

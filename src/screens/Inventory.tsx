@@ -5,6 +5,8 @@ import { useApp, Product } from "../context/AppContext";
 import AIProductScannerModal from "../components/AIProductScannerModal";
 import ProductThumb from "../components/ProductThumb";
 import { toast } from "../components/Toast";
+import StockVelocity from "./StockVelocity";
+import VolumeSimulator from "./VolumeSimulator";
 
 interface InventoryProps {
   lang: "en" | "bn";
@@ -25,6 +27,7 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
   // Reuses adjustStock rather than duplicating the adjustment logic.
   const [showAddStockModal, setShowAddStockModal] = useState(false);
   const [showAIScanner, setShowAIScanner] = useState(false);
+  const [inventoryTab, setInventoryTab] = useState<"items" | "movement" | "predict">("items");
   const [addStockProductId, setAddStockProductId] = useState(products[0]?.id ?? 0);
   const [addStockQty, setAddStockQty] = useState("");
   const [addStockReason, setAddStockReason] = useState("");
@@ -144,6 +147,40 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
         </div>
       </div>
 
+      {/* Sub-tab Navigation */}
+      <div className="flex items-center gap-1.5 bg-nv-100/80 p-1 rounded-2xl w-fit">
+        <button
+          onClick={() => setInventoryTab("items")}
+          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            inventoryTab === "items" ? "bg-white text-ink shadow-2xs" : "text-ink/60 hover:text-ink"
+          }`}
+        >
+          {isBn ? "Akorae Nyinaa" : "All Inventory"}
+        </button>
+        <button
+          onClick={() => setInventoryTab("movement")}
+          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            inventoryTab === "movement" ? "bg-white text-ink shadow-2xs" : "text-ink/60 hover:text-ink"
+          }`}
+        >
+          {isBn ? "⚡ Nnoɔma Kɔ Ntɛm (Rates)" : "⚡ Stock Movement Rates"}
+        </button>
+        <button
+          onClick={() => setInventoryTab("predict")}
+          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            inventoryTab === "predict" ? "bg-white text-ink shadow-2xs" : "text-ink/60 hover:text-ink"
+          }`}
+        >
+          {isBn ? "📊 Dodow Nhwehwɛmu (Predictor)" : "📊 Volume Predictor"}
+        </button>
+      </div>
+
+      {inventoryTab === "movement" ? (
+        <StockVelocity lang={lang} setScreen={() => {}} onBack={() => setInventoryTab("items")} />
+      ) : inventoryTab === "predict" ? (
+        <VolumeSimulator lang={lang} setScreen={() => {}} onBack={() => setInventoryTab("items")} />
+      ) : (
+        <>
       {/* Summary KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {[
@@ -296,6 +333,8 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
           </table>
         </div>
       </div>
+      </>
+      )}
 
       {/* Adjust Stock Modal */}
       {selectedProduct && (

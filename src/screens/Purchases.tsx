@@ -5,6 +5,7 @@ import { toast } from "../components/Toast";
 
 interface PurchasesProps {
   lang: "en" | "bn";
+  setScreen?: (screen: string) => void;
   onBack?: () => void;
 }
 
@@ -23,7 +24,7 @@ const statusBadge = (status: string, isBn: boolean) => {
   );
 };
 
-export default function Purchases({ lang, onBack }: PurchasesProps) {
+export default function Purchases({ lang, setScreen, onBack }: PurchasesProps) {
   const { purchases, addPurchase, suppliers, products, accounts, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
@@ -157,6 +158,25 @@ export default function Purchases({ lang, onBack }: PurchasesProps) {
             <Plus size={14} />
             <span>{isBn ? "Hyehyɛ No Ntɛm" : "Auto-Fill"}</span>
           </button>
+
+          {setScreen && (
+            <>
+              <button
+                type="button"
+                onClick={() => setScreen("volumesimulator")}
+                className="px-3 py-1.5 bg-white hover:bg-nv-100 text-ink border border-nv-200 rounded-xl text-xs font-semibold shadow-2xs transition-colors flex items-center gap-1.5 cursor-pointer ml-auto sm:ml-0"
+              >
+                <span>📊 {isBn ? "Volume Predictor" : "Stock Volume Predictor"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setScreen("priceshock")}
+                className="px-3 py-1.5 bg-white hover:bg-nv-100 text-ink border border-nv-200 rounded-xl text-xs font-semibold shadow-2xs transition-colors flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>⚖️ {isBn ? "Sale Price Advisory" : "Sale Price Advisory"}</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 

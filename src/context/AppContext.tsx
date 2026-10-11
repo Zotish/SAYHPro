@@ -52,6 +52,8 @@ export interface CartItem {
   buyPrice?: number;
   qty: number;
   discount: number;
+  freeQty?: number;
+  freeItemValue?: number;
   image?: string;
 }
 
@@ -63,6 +65,8 @@ export interface SaleItem {
   originalPrice?: number;
   buyPrice?: number;
   discount: number;
+  freeQty?: number;
+  freeItemValue?: number;
 }
 
 export interface Sale {
@@ -73,6 +77,8 @@ export interface Sale {
   items: SaleItem[];
   subtotal: number;
   discount: number;
+  cashDiscount?: number;
+  nonCashDiscount?: number;
   vat: number;
   grandTotal: number;
   paid: number;
@@ -142,6 +148,7 @@ export interface Expense {
   date: string;
   paidFrom: string;
   note: string;
+  type?: "operational" | "non-operational";
 }
 
 export interface CashAccount {
@@ -208,6 +215,9 @@ export interface ShopSettings {
   soundEnabled: boolean;
   smsReminderTemplate: string;
   branch: string;
+  cashDiscountMonthlyThreshold?: number;
+  nonCashDiscountMonthlyThreshold?: number;
+  nonOpExpenseMonthlyThreshold?: number;
 }
 
 // VGO Value Economy Models (Record. Recognize. Move. Share.)
@@ -584,13 +594,15 @@ const initialPurchases: Purchase[] = [
 ];
 
 const initialExpenses: Expense[] = [
-  { id: "EXP-1", category: "Salary", categoryBn: "Akatua / Salary", amount: 4800, date: "Dec 1, 2024", paidFrom: "Cash", note: "December staff salary" },
-  { id: "EXP-2", category: "Shop Rent", categoryBn: "Ofie Ka / Rent", amount: 2500, date: "Dec 1, 2024", paidFrom: "MTN MoMo", note: "Monthly shop rent - Osu Oxford St" },
-  { id: "EXP-3", category: "Electricity", categoryBn: "Anyinam Ahooden / ECG", amount: 550, date: "Dec 5, 2024", paidFrom: "MTN MoMo", note: "ECG prepaid meter recharge" },
-  { id: "EXP-4", category: "Transport", categoryBn: "Akwantuo / Transport", amount: 220, date: "Dec 8, 2024", paidFrom: "Cash", note: "Dispatch rider fuel & logistics" },
-  { id: "EXP-5", category: "Food", categoryBn: "Aduane / Staff Lunch", amount: 160, date: "Dec 10, 2024", paidFrom: "Cash", note: "Staff lunch & refreshments" },
-  { id: "EXP-6", category: "Marketing", categoryBn: "Dawubɔ / Marketing", amount: 350, date: "Dec 11, 2024", paidFrom: "MTN MoMo", note: "Instagram & WhatsApp local promo" },
-  { id: "EXP-7", category: "Maintenance", categoryBn: "Nsiesie / Maintenance", amount: 120, date: "Dec 12, 2024", paidFrom: "Cash", note: "Store lighting & shelf fixing" },
+  { id: "EXP-1", category: "Salary", categoryBn: "Akatua / Salary", amount: 4800, date: "Dec 1, 2024", paidFrom: "Cash", note: "December staff salary", type: "operational" },
+  { id: "EXP-2", category: "Shop Rent", categoryBn: "Ofie Ka / Rent", amount: 2500, date: "Dec 1, 2024", paidFrom: "MTN MoMo", note: "Monthly shop rent - Osu Oxford St", type: "operational" },
+  { id: "EXP-3", category: "Electricity", categoryBn: "Anyinam Ahooden / ECG", amount: 550, date: "Dec 5, 2024", paidFrom: "MTN MoMo", note: "ECG prepaid meter recharge", type: "operational" },
+  { id: "EXP-4", category: "Transport", categoryBn: "Akwantuo / Transport", amount: 220, date: "Dec 8, 2024", paidFrom: "Cash", note: "Dispatch rider fuel & logistics", type: "operational" },
+  { id: "EXP-5", category: "Food", categoryBn: "Aduane / Staff Lunch", amount: 160, date: "Dec 10, 2024", paidFrom: "Cash", note: "Staff lunch & refreshments", type: "operational" },
+  { id: "EXP-6", category: "Marketing", categoryBn: "Dawubɔ / Marketing", amount: 350, date: "Dec 11, 2024", paidFrom: "MTN MoMo", note: "Instagram & WhatsApp local promo", type: "operational" },
+  { id: "EXP-7", category: "Maintenance", categoryBn: "Nsiesie / Maintenance", amount: 120, date: "Dec 12, 2024", paidFrom: "Cash", note: "Store lighting & shelf fixing", type: "operational" },
+  { id: "EXP-8", category: "School Fees", categoryBn: "Sukuu Ka / School Fees", amount: 1800, date: "Dec 3, 2024", paidFrom: "MTN MoMo", note: "Term 1 children school fees", type: "non-operational" },
+  { id: "EXP-9", category: "Family Support", categoryBn: "Abusua Mmoa / Family Support", amount: 600, date: "Dec 7, 2024", paidFrom: "Cash", note: "Family medical & home support", type: "non-operational" },
 ];
 
 const initialAccounts: CashAccount[] = [
@@ -705,6 +717,9 @@ const initialSettings: ShopSettings = {
   soundEnabled: true,
   smsReminderTemplate: "Dear [Name], friendly reminder that your outstanding balance at Kofi Provisions is ₵[Amount]. Kindly settle via MTN MoMo to 0244123456. Medaase (Thank you)!",
   branch: "Accra Central (Osu)",
+  cashDiscountMonthlyThreshold: 1000,
+  nonCashDiscountMonthlyThreshold: 500,
+  nonOpExpenseMonthlyThreshold: 2000,
 };
 
 const initialVgoContributions: VGOContribution[] = [
@@ -1315,6 +1330,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       badge: "bg-em-100 text-ink",
     });
 
+    // 5. Discount Threshold Checks
+    const totalCashDiscountsMonth = sales.reduce((sum, s) => sum + (s.cashDiscount ?? s.discount ?? 0), 0) + (newSale.cashDiscount ?? newSale.discount ?? 0);
+    const cashLimit = settings.cashDiscountMonthlyThreshold || 1000;
+    if (totalCashDiscountsMonth >= cashLimit) {
+      addNotification({
+        type: "alert",
+        title: "Cash Discount Limit Reached",
+        titleBn: "Sika Teɛ Kɔkɔbɔ",
+        body: `Monthly cash discounts reached ₵${totalCashDiscountsMonth.toLocaleString()} (Threshold: ₵${cashLimit.toLocaleString()}).`,
+        bodyBn: `Bosome yi sika teɛ aduru ₵${totalCashDiscountsMonth.toLocaleString()} (Botae: ₵${cashLimit.toLocaleString()}).`,
+        color: "bg-ac-50 text-ink",
+        badge: "bg-ac-100 text-ink",
+      });
+    }
+
+    const totalNonCashDiscountsMonth = sales.reduce((sum, s) => sum + (s.nonCashDiscount || 0), 0) + (newSale.nonCashDiscount || 0);
+    const nonCashLimit = settings.nonCashDiscountMonthlyThreshold || 500;
+    if (totalNonCashDiscountsMonth >= nonCashLimit) {
+      addNotification({
+        type: "alert",
+        title: "Non-Cash Discount Limit Reached",
+        titleBn: "Nneɛma a Wɔde Kyɛ Kɔkɔbɔ",
+        body: `Monthly value of free bonus items reached ₵${totalNonCashDiscountsMonth.toLocaleString()} (Threshold: ₵${nonCashLimit.toLocaleString()}).`,
+        bodyBn: `Bosome yi nnoɔma kwa boɔ aduru ₵${totalNonCashDiscountsMonth.toLocaleString()} (Botae: ₵${nonCashLimit.toLocaleString()}).`,
+        color: "bg-amber-50 text-ink",
+        badge: "bg-amber-100 text-ink",
+      });
+    }
+
     setSales(prev => [newSale, ...prev]);
     setCurrentInvoice(newSale);
     setLastSaleIncome(saleData.grandTotal);
@@ -1610,6 +1654,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ]);
 
     setExpenses(prev => [newExp, ...prev]);
+
+    // Check non-operational expense threshold
+    const isNonOp = newExp.type === "non-operational" || [
+      "school fees", "family support", "personal emergency", "donations & gifts", "personal withdrawal", "personal expenses", "other non-business"
+    ].includes((newExp.category || "").toLowerCase());
+
+    if (isNonOp) {
+      const currentNonOpTotal = expenses.filter(e => e.type === "non-operational" || [
+        "school fees", "family support", "personal emergency", "donations & gifts", "personal withdrawal", "personal expenses", "other non-business"
+      ].includes((e.category || "").toLowerCase())).reduce((s, e) => s + e.amount, 0) + newExp.amount;
+
+      const nonOpThreshold = settings.nonOpExpenseMonthlyThreshold || 2000;
+      if (currentNonOpTotal >= nonOpThreshold) {
+        addNotification({
+          type: "alert",
+          title: "Non-Operational Outflow Alert",
+          titleBn: "Dukan Akyi Ka Kɔkɔbɔ",
+          body: `Monthly non-operational expenses reached ₵${currentNonOpTotal.toLocaleString()} (Threshold: ₵${nonOpThreshold.toLocaleString()}).`,
+          bodyBn: `Bosome yi dukan akyi sika aduru ₵${currentNonOpTotal.toLocaleString()} (Botae: ₵${nonOpThreshold.toLocaleString()}).`,
+          color: "bg-red-50 text-ink",
+          badge: "bg-red-100 text-ink",
+        });
+      }
+    }
 
     toast({
       type: "success",
