@@ -7,6 +7,8 @@ import {
 import { useApp, Product, CartItem, cleanProductName, cleanProductNameBn } from "../context/AppContext";
 import { toast } from "../components/Toast";
 import ProductThumb from "../components/ProductThumb";
+import BarcodeScanner from "../components/BarcodeScanner";
+import { matchBarcode } from "../utils/productRecognition";
 
 interface POSProps {
   lang: "en" | "bn";
@@ -70,6 +72,20 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
       p.sku.toLowerCase().includes(searchLower);
     return matchesCat && matchesSearch;
   });
+
+  // Barcode scan → find the item by barcode or SKU and add one to the cart
+  const handleScan = (code: string): { ok: boolean; text: string } => {
+    const match = matchBarcode(code, products);
+    if (!match) return { ok: false, text: `${isBn ? "Yɛanhu" : "Not found"} ${code}` };
+    const p = match.product;
+    const name = isBn ? cleanProductNameBn(p.nameBn) : cleanProductName(p.name);
+    if (p.type !== "service" && p.stock <= 0) return { ok: false, text: `${isBn ? "Akorae asa" : "Out of stock"}: ${name}` };
+    const inCart = cart.find(i => i.id === p.id);
+    if (inCart && p.type !== "service" && inCart.qty + (inCart.freeQty || 0) >= p.stock)
+      return { ok: false, text: `${isBn ? "Akorae nyinaa" : "Stock limit"}: ${name}` };
+    addToCart(p);
+    return { ok: true, text: name };
+  };
 
   // Flow structure: photoclick -> open modal with original price & bargaining price & quantity
   const openBargainModal = (product: Product, existingItem?: CartItem) => {
@@ -975,51 +991,8 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
         </div>
       )}
 
-      {/* MODAL: Barcode Scanner Simulation */}
-      {showBarcodeScanner && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl w-full max-w-sm shadow-2xl border border-nv-200 p-5 text-center space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-nv-100">
-              <h3 className="font-bold text-ink text-sm">{isBn ? "Barcode Scanfoɔ" : "Barcode Scanner"}</h3>
-              <button onClick={() => setShowBarcodeScanner(false)} className="text-ink hover:text-ink">
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="p-6 bg-nv-900 rounded-2xl relative overflow-hidden border border-nv-800">
-              <div className="w-full h-32 border-2 border-dashed border-em-400/60 rounded-xl flex items-center justify-center">
-                <div className="w-full h-0.5 bg-red-500 shadow-lg shadow-red-500 animate-bounce" />
-              </div>
-              <p className="text-white/60 text-xs mt-3">{isBn ? "Kyerɛ barcode kɔ mfonyintwafoɔ no anim" : "Point barcode at camera scanner"}</p>
-            </div>
-
-            <div className="text-xs text-ink">
-              {isBn ? "Anaa scan nnoɔma ntɛm:" : "Or quick scan sample item:"}
-            </div>
-
-            <div className="flex gap-2">
-              <button
-                onClick={() => {
-                  addToCart(products[0]);
-                  setShowBarcodeScanner(false);
-                }}
-                className="flex-1 py-2 bg-em-50 hover:bg-em-100 text-ink rounded-xl text-xs font-bold"
-              >
-                Scan Item 1
-              </button>
-              <button
-                onClick={() => {
-                  addToCart(products[1]);
-                  setShowBarcodeScanner(false);
-                }}
-                className="flex-1 py-2 bg-em-50 hover:bg-em-100 text-ink rounded-xl text-xs font-bold"
-              >
-                Scan Item 2
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Camera barcode scanner — adds each scanned item to the cart */}
+      <BarcodeScanner open={showBarcodeScanner} lang={lang} onClose={() => setShowBarcodeScanner(false)} onDetected={handleScan} />
 
       {/* MODAL: Bargaining & Quantity Flow Structure (Flow: photoclick -> price [orig vs barg] -> qty -> predicted vs barg total -> income) */}
       {bargainModalOpen && bargainingProduct && (() => {
