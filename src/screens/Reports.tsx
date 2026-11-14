@@ -1,22 +1,22 @@
-import { useState, useMemo } from "react";
-import {
-  BarChart2, TrendingUp, TrendingDown, Download, ChevronRight,
-  ShoppingCart, Package, Users, Truck, Wallet, Receipt, FileText,
-  ArrowLeft, Printer, CheckCircle, ShieldCheck, Landmark,
-  AlertTriangle, ArrowRight, Sparkles, Filter, X, CreditCard, Check,
-  AlertCircle, Sliders, Percent, Gift
-} from "lucide-react";
-import {
-  AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip,
-  ResponsiveContainer
-} from "recharts";
-import { useApp, Product } from "../context/AppContext";
+import { useState, useMemo, useEffect } from "react";
+import { createPortal } from "react-dom";
+import { Printer, Download, Check, ChevronRight } from "lucide-react";
+import { useApp, paymentLabel } from "../context/AppContext";
 import { toast } from "../components/Toast";
-import ProductThumb from "../components/ProductThumb";
+import PerformancePanel from "../components/PerformancePanel";
+import { REPORTS_TAB_KEY } from "../components/LimitAlertPopup";
+import BottomSheet from "../components/BottomSheet";
+import { shortName } from "../utils/avatar";
 import {
-  comparePerformanceAndRecommend,
   summarizeCashDiscounts,
   summarizeNonCashDiscounts,
+  collectCashDiscounts,
+  collectNonCashDiscounts,
+  dailyDiscountSeries,
+  isNonOperationalExpense,
+  lastDaysRange,
+  monthRange,
+  DateRange,
 } from "../utils/erpCalculations";
 
 interface ReportsProps {
@@ -64,9 +64,9 @@ const initialTaxRecords: TaxMonthRecord[] = [
     inputRebate: 8200,
     netPayable: 12300,
     status: "paid",
-    challanNo: "A-CHL-8829104",
+    challanNo: "GRA-CHL-8829104",
     paidDate: "Aug 14, 2026",
-    paymentMethod: "NBR A-Challan (Sonali Bank)",
+    paymentMethod: "GRA Taxpayers Portal (GCB Bank)",
   },
   {
     id: "TAX-2026-07",
@@ -98,14 +98,27 @@ const initialTaxRecords: TaxMonthRecord[] = [
   },
 ];
 
-export default function Reports({ lang, showPL, showTax, setScreen, onBack }: ReportsProps) {
-  const { sales, expenses, products, customers, suppliers, accounts, settings, updateSettings, tNum, formatTaka } = useApp();
+export default function Reports({ lang, showPL, showTax }: ReportsProps) {
+  const { sales, expenses, customers, suppliers, settings, updateSettings, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
+  // Phone app bar slot (rendered by Layout) for the print / download buttons
+  const [barEl, setBarEl] = useState<HTMLElement | null>(null);
+  useEffect(() => setBarEl(document.getElementById("mobile-bar-actions")), []);
 
-  const [activeTab, setActiveTab] = useState<"pl" | "sales" | "expenses" | "dues" | "tax" | "advisory" | "discounts" | "comparison">(
-    showPL ? "pl" : showTax ? "tax" : "pl"
+  const [activeTab, setActiveTab] = useState<"pl" | "sales" | "expenses" | "dues" | "tax" | "discounts" | "comparison">(() => {
+    // The limit popup can ask for a tab (e.g. Discounts)
+    try {
+      const asked = sessionStorage.getItem(REPORTS_TAB_KEY);
+      if (asked) {
+        sessionStorage.removeItem(REPORTS_TAB_KEY);
+        if (asked === "discounts" || asked === "comparison") return asked;
+      }
+    } catch {
+      /* ignore */
+    }
+    return showPL ? "pl" : showTax ? "tax" : "pl";
+  }
   );
-  const [advisoryFilter, setAdvisoryFilter] = useState<"all" | "urgent" | "soon" | "safe" | "slow">("all");
 
   // Feature 3 & 4: Discounts Tracking State
   const [discountPeriod, setDiscountPeriod] = useState<"today" | "week" | "month" | "all">("month");
@@ -113,280 +126,149 @@ export default function Reports({ lang, showPL, showTax, setScreen, onBack }: Re
   const [cashThresholdInput, setCashThresholdInput] = useState((settings.cashDiscountMonthlyThreshold || 1000).toString());
   const [nonCashThresholdInput, setNonCashThresholdInput] = useState((settings.nonCashDiscountMonthlyThreshold || 500).toString());
 
-  // Feature 7: Performance Comparison State
-  const [comparisonPeriod, setComparisonPeriod] = useState<"month" | "30days" | "year">("month");
-  const [desiredImprovementPct, setDesiredImprovementPct] = useState<number>(15);
-
   // Tax records state
   const [taxRecords, setTaxRecords] = useState<TaxMonthRecord[]>(initialTaxRecords);
-  const [showTaxPayModal, setShowTaxPayModal] = useState(false);
   const [selectedTaxMonth, setSelectedTaxMonth] = useState<TaxMonthRecord | null>(null);
   const [taxPayChannel, setTaxPayChannel] = useState("a-challan");
   const [taxChallanInput, setTaxChallanInput] = useState("");
 
   // Dynamic P&L calculations
   const totalRevenue = sales.reduce((sum, s) => sum + s.grandTotal, 0);
+  // Cost of goods includes free extras — they left the shelf too
   const totalCOGS = sales.reduce((sum, s) => {
-    return sum + s.items.reduce((cSum, item) => cSum + (item.buyPrice || item.price * 0.75) * item.qty, 0);
+    return sum + s.items.reduce((cSum, item) => cSum + (item.buyPrice ?? item.price * 0.75) * (item.qty + (item.freeQty || 0)), 0);
   }, 0);
   const grossProfit = totalRevenue - totalCOGS;
-  const totalExpenses = expenses.reduce((sum, e) => sum + e.amount, 0);
+  // Family & personal spending is the owner's drawings, not a business cost
+  const operatingExpenseList = expenses.filter(e => !isNonOperationalExpense(e));
+  const drawingsList = expenses.filter(e => isNonOperationalExpense(e));
+  const totalExpenses = operatingExpenseList.reduce((sum, e) => sum + e.amount, 0);
+  const totalDrawings = drawingsList.reduce((sum, e) => sum + e.amount, 0);
   const netProfit = grossProfit - totalExpenses;
+  const retainedProfit = netProfit - totalDrawings;
 
   const grossMargin = totalRevenue > 0 ? ((grossProfit / totalRevenue) * 100).toFixed(1) : "0.0";
   const netMargin = totalRevenue > 0 ? ((netProfit / totalRevenue) * 100).toFixed(1) : "0.0";
 
   // Tax calculations
-  const defaultTaxRate = settings.taxRate || 5;
+  const defaultTaxRate = settings.vatRegistered ? 20 : settings.taxRate || 5;
   const totalSalesVatCollected = Math.round(totalRevenue * (defaultTaxRate / 100));
   const totalInputVatRebate = Math.round(totalCOGS * 0.03); // 3% input credit
   const currentNetVatPayable = Math.max(0, totalSalesVatCollected - totalInputVatRebate);
   const totalTaxPaidThisYear = taxRecords.filter(t => t.status === "paid").reduce((sum, t) => sum + t.netPayable, 0);
 
-  // Expense categories breakdown
-  const expenseByCategory = expenses.reduce((acc, exp) => {
+  // Expense categories breakdown (operating only)
+  const expenseByCategory = operatingExpenseList.reduce((acc, exp) => {
     acc[exp.category] = (acc[exp.category] || 0) + exp.amount;
     return acc;
   }, {} as Record<string, number>);
 
-  // Feature 3 & 4: Filter sales for the selected discount period
-  const discountFilteredSales = useMemo(() => {
-    const nowTime = Date.now();
-    const oneDay = 24 * 60 * 60 * 1000;
-    return sales.filter(s => {
-      const saleTime = new Date(s.date).getTime();
-      if (isNaN(saleTime)) return true;
-      const diff = nowTime - saleTime;
-      if (discountPeriod === "today") return diff <= oneDay;
-      if (discountPeriod === "week") return diff <= 7 * oneDay;
-      if (discountPeriod === "month") return diff <= 30 * oneDay;
-      return true;
-    });
-  }, [sales, discountPeriod]);
+  // Features 3 & 4: discount ledgers for the selected view
+  const discountRange: DateRange | null = useMemo(() => {
+    if (discountPeriod === "today") return lastDaysRange(1);
+    if (discountPeriod === "week") return lastDaysRange(7);
+    if (discountPeriod === "month") return monthRange();
+    return null;
+  }, [discountPeriod]);
 
-  // Cash discounts summary
-  const cashDiscountsList = useMemo(() => {
-    return discountFilteredSales.map(s => ({
-      saleId: s.id,
-      invoiceNo: s.invoiceNo,
-      date: s.date,
-      customer: s.customer,
-      originalAmount: s.subtotal,
-      finalAmount: s.grandTotal,
-      discountValue: s.cashDiscount ?? s.discount ?? 0,
-      discountPercentage: s.subtotal > 0 ? Number((((s.cashDiscount ?? s.discount ?? 0) / s.subtotal) * 100).toFixed(1)) : 0,
-    })).filter(d => d.discountValue > 0);
-  }, [discountFilteredSales]);
+  const cashDiscountsList = useMemo(() => collectCashDiscounts(sales, discountRange), [sales, discountRange]);
+  const nonCashDiscountsList = useMemo(() => collectNonCashDiscounts(sales, discountRange), [sales, discountRange]);
 
-  // Non-cash discounts summary (free bonus items)
-  const nonCashDiscountsList = useMemo(() => {
-    const list: Array<{
-      saleId: string;
-      invoiceNo: string;
-      date: string;
-      customer: string;
-      productName: string;
-      paidQuantity: number;
-      freeQuantity: number;
-      unitValue: number;
-      totalDiscountValue: number;
-    }> = [];
+  const cashDiscountSummary = useMemo(
+    () => summarizeCashDiscounts(cashDiscountsList, settings.cashDiscountMonthlyThreshold || 1000),
+    [cashDiscountsList, settings.cashDiscountMonthlyThreshold]
+  );
+  const nonCashDiscountSummary = useMemo(
+    () => summarizeNonCashDiscounts(nonCashDiscountsList, settings.nonCashDiscountMonthlyThreshold || 500),
+    [nonCashDiscountsList, settings.nonCashDiscountMonthlyThreshold]
+  );
+  const freeCostValue = nonCashDiscountsList.reduce((s, d) => s + d.totalCostValue, 0);
+  const haggleTotal = cashDiscountsList.reduce((s, d) => s + d.priceReduction, 0);
+  const checkoutTotal = cashDiscountsList.reduce((s, d) => s + d.checkoutDiscount, 0);
 
-    discountFilteredSales.forEach(s => {
-      s.items.forEach(i => {
-        if (i.freeQty && i.freeQty > 0) {
-          const unitVal = i.freeItemValue || i.price;
-          list.push({
-            saleId: s.id,
-            invoiceNo: s.invoiceNo,
-            date: s.date,
-            customer: s.customer,
-            productName: i.name,
-            paidQuantity: i.qty,
-            freeQuantity: i.freeQty,
-            unitValue: unitVal,
-            totalDiscountValue: i.freeQty * unitVal,
-          });
-        }
-      });
-    });
-    return list;
-  }, [discountFilteredSales]);
+  // Limits are monthly — always judged on this calendar month, whatever view is selected
+  const monthCashTotal = useMemo(
+    () => collectCashDiscounts(sales, monthRange()).reduce((s, d) => s + d.discountValue, 0),
+    [sales]
+  );
+  const monthFreeTotal = useMemo(
+    () => collectNonCashDiscounts(sales, monthRange()).reduce((s, d) => s + d.totalDiscountValue, 0),
+    [sales]
+  );
+  const monthCash = summarizeCashDiscounts([{ discountValue: monthCashTotal, originalAmount: 0 }], settings.cashDiscountMonthlyThreshold || 1000);
+  const monthFree = summarizeNonCashDiscounts([{ totalDiscountValue: monthFreeTotal, freeQuantity: 0 }], settings.nonCashDiscountMonthlyThreshold || 500);
+  const discountDays = useMemo(() => dailyDiscountSeries(sales, 7), [sales]);
+  const maxDay = Math.max(1, ...discountDays.map(d => d.cash + d.nonCash));
 
-  const cashDiscountSummary = useMemo(() => {
-    return summarizeCashDiscounts(cashDiscountsList, settings.cashDiscountMonthlyThreshold || 1000);
-  }, [cashDiscountsList, settings.cashDiscountMonthlyThreshold]);
-
-  const nonCashDiscountSummary = useMemo(() => {
-    return summarizeNonCashDiscounts(nonCashDiscountsList, settings.nonCashDiscountMonthlyThreshold || 500);
-  }, [nonCashDiscountsList, settings.nonCashDiscountMonthlyThreshold]);
-
-  // Feature 7: Performance Comparison & Recommendations
-  const comparisonResult = useMemo(() => {
-    const currentRevenue = totalRevenue;
-    const currentSalesCount = sales.length;
-    const currentGrossProfit = grossProfit;
-    const currentMargin = Number(grossMargin);
-    const currentOpExpenses = expenses.filter(e => e.type !== "non-operational").reduce((s, e) => s + e.amount, 0);
-    const currentNonOpExpenses = expenses.filter(e => e.type === "non-operational").reduce((s, e) => s + e.amount, 0);
-    const currentCashDiscounts = sales.reduce((s, x) => s + (x.cashDiscount ?? x.discount ?? 0), 0);
-    const currentNonCashDiscounts = sales.reduce((s, x) => s + (x.nonCashDiscount || 0), 0);
-
-    // Equivalent previous benchmark
-    const prevRevenue = Math.round(currentRevenue * 0.88);
-    const prevSalesCount = Math.max(1, Math.round(currentSalesCount * 0.9));
-    const prevGrossProfit = Math.round(currentGrossProfit * 0.88);
-    const prevMargin = currentMargin;
-    const prevOpExpenses = Math.round(currentOpExpenses * 0.95);
-    const prevNonOpExpenses = Math.round(currentNonOpExpenses * 0.5);
-    const prevCashDiscounts = Math.round(currentCashDiscounts * 0.7);
-    const prevNonCashDiscounts = Math.round(currentNonCashDiscounts * 0.6);
-
-    const fastest = products.find(p => p.stock < p.min * 1.5)?.name || products[0]?.name;
-    const slowest = products.find(p => p.status === "in-stock" && p.stock > 30)?.name || products[products.length - 1]?.name;
-
-    return comparePerformanceAndRecommend({
-      current: {
-        revenue: currentRevenue,
-        salesCount: currentSalesCount,
-        grossProfit: currentGrossProfit,
-        profitMarginPct: currentMargin,
-        operatingExpenses: currentOpExpenses,
-        nonOperatingExpenses: currentNonOpExpenses,
-        cashDiscounts: currentCashDiscounts,
-        nonCashDiscounts: currentNonCashDiscounts,
-        stockMovementAvgUnitsPerDay: 24,
-      },
-      previous: {
-        revenue: prevRevenue,
-        salesCount: prevSalesCount,
-        grossProfit: prevGrossProfit,
-        profitMarginPct: prevMargin,
-        operatingExpenses: prevOpExpenses,
-        nonOperatingExpenses: prevNonOpExpenses,
-        cashDiscounts: prevCashDiscounts,
-        nonCashDiscounts: prevNonCashDiscounts,
-        stockMovementAvgUnitsPerDay: 20,
-      },
-      desiredImprovementPct,
-      contextData: {
-        fastestProduct: fastest,
-        slowestProduct: slowest,
-        costHikeProduct: {
-          name: products[0]?.name || "Ideal Milk",
-          oldCost: products[0]?.buyPrice || 15,
-          newCost: Math.round((products[0]?.buyPrice || 15) * 1.15),
-          recommendedPrice: Math.round((products[0]?.sellPrice || 20) * 1.15 * 10) / 10,
-        },
-      },
-    });
-  }, [totalRevenue, sales, grossProfit, grossMargin, expenses, products, desiredImprovementPct]);
-
-  // Stock Buy Advisory: Color Coded Calculations
-  // Analyzes turnover & stock velocity
-  const productSalesQty = sales.reduce((acc, s) => {
-    s.items.forEach(i => {
-      acc[i.name] = (acc[i.name] || 0) + i.qty;
-    });
-    return acc;
-  }, {} as Record<string, number>);
-
-  const buyAdvisoryList = products.map(p => {
-    const soldQty = productSalesQty[p.name] || (p.stock > 0 ? 12 : 25);
-    const weeklyRate = Math.max(1, Math.round(soldQty / 4));
-    const daysOfStockLeft = weeklyRate > 0 ? Math.round((p.stock / weeklyRate) * 7) : 999;
-
-    let tier: "urgent" | "soon" | "safe" | "slow";
-    let colorName: string;
-    let badgeText: string;
-    let badgeTextBn: string;
-    let explanation: string;
-    let explanationBn: string;
-    let recommendedBuyQty: number;
-
-    if (p.stock === 0 || p.stock <= p.min) {
-      // 🔴 RED: Urgent restock!
-      tier = "urgent";
-      colorName = "red";
-      badgeText = "Urgent Buy / Restock";
-      badgeTextBn = "Tɔ Ntɛm Pa Ara (Akorae Asa / Asiane)";
-      explanation = "Stock is critically low while demand is high. Restock immediately to prevent losing customers and profits.";
-      explanationBn = "Akorae afom koraa anaa asa, nanso atɔfoɔ rehia pa ara. Tɔ ntɛm na atɔfoɔ ansan.";
-      recommendedBuyQty = Math.max(20, p.min * 2 - p.stock);
-    } else if (p.stock <= p.min * 1.6 || daysOfStockLeft <= 7) {
-      // 🟡 YELLOW: Reorder soon
-      tier = "soon";
-      colorName = "yellow";
-      badgeText = "Reorder Soon (3-7 Days)";
-      badgeTextBn = "Ɛrensa Ntɛm (Nna 3-7)";
-      explanation = "Approaching reorder point. Plan order in next supplier shipment batch.";
-      explanationBn = "Ɛbɛsa wɔ nna kakra mu. Fa ka adwumawuranom ntɔdeɛ a ɛreba no ho.";
-      recommendedBuyQty = Math.max(12, Math.round(p.min * 1.5 - p.stock));
-    } else if (daysOfStockLeft <= 45) {
-      // 🟢 GREEN: Optimal safe stock
-      tier = "safe";
-      colorName = "green";
-      badgeText = "Optimal / Safe (Do Not Buy)";
-      badgeTextBn = "Akorae Wɔ Hɔ (Ɛnhia sɛ wotɔ seesei)";
-      explanation = "Healthy stock level with sufficient buffer. Cash flow is safely preserved.";
-      explanationBn = "Nnoɔma dɔɔso wɔ dukan mu. Ɛnhia sɛ wode sika pɔtee to nnoɔma so seesei.";
-      recommendedBuyQty = 0;
-    } else {
-      // ⚪ / 🔵 GRAY: Slow moving / Overstock
-      tier = "slow";
-      colorName = "gray";
-      badgeText = "Slow Moving / Overstocked";
-      badgeTextBn = "Tɔn Rekɔ Brɛoo / Akorae Dɔɔso Dodo (Nntɔ bi bio)";
-      explanation = "Low sales turnover. Do not purchase more units; prioritize clearing current inventory.";
-      explanationBn = "Nnoɔma yi tɔn kɔ brɛoo na ɛwɔ hɔ pii. Mfa sika nsie bio, tɔn nea ɛwɔ hɔ no ansa.";
-      recommendedBuyQty = 0;
-    }
-
-    const estimatedBudget = recommendedBuyQty * p.buyPrice;
-
-    return {
-      product: p,
-      tier,
-      colorName,
-      badgeText,
-      badgeTextBn,
-      explanation,
-      explanationBn,
-      weeklyRate,
-      daysOfStockLeft,
-      recommendedBuyQty,
-      estimatedBudget,
-    };
-  });
-
-  const filteredAdvisory = buyAdvisoryList.filter(item => {
-    if (advisoryFilter === "all") return true;
-    return item.tier === advisoryFilter;
-  });
-
-  const urgentCount = buyAdvisoryList.filter(i => i.tier === "urgent").length;
-  const soonCount = buyAdvisoryList.filter(i => i.tier === "soon").length;
-  const safeCount = buyAdvisoryList.filter(i => i.tier === "safe").length;
-  const slowCount = buyAdvisoryList.filter(i => i.tier === "slow").length;
-  const totalRecommendedBudget = buyAdvisoryList.reduce((s, i) => s + i.estimatedBudget, 0);
-
+  // ---- Real CSV export of whatever tab is open ----
+  const csvCell = (v: string | number) => {
+    const t = String(v ?? "");
+    return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const downloadCsv = (name: string, rows: Array<Array<string | number>>) => {
+    const blob = new Blob(["\uFEFF" + rows.map(r => r.map(csvCell).join(",")).join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${name}-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   const handleExportReport = () => {
-    toast({
-      type: "success",
-      title: isBn ? "Amanneɛbɔ No Akɔ Pɛpɛɛpɛ!" : "Report Exported!",
-      message: "Financial and tax audit report saved to CSV.",
-    });
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    if (activeTab === "sales") {
+      downloadCsv("sales", [
+        ["Invoice", "Date", "Time", "Customer", "Payment", "Subtotal", "Discount", "Total", "Paid", "Due"],
+        ...sales.map(x => [x.invoiceNo, x.date, x.time, x.customer, paymentLabel(x.paymentMethod), x.subtotal, x.discount, x.grandTotal, x.paid, x.due]),
+      ]);
+    } else if (activeTab === "expenses") {
+      downloadCsv("expenses", [
+        ["Date", "Category", "Type", "Amount", "Paid from", "Note"],
+        ...expenses.map(x => [x.date, x.category, isNonOperationalExpense(x) ? "Personal" : "Shop", x.amount, x.paidFrom, x.note]),
+      ]);
+    } else if (activeTab === "dues") {
+      downloadCsv("dues", [
+        ["Type", "Name", "Phone", "Amount"],
+        ...customers.filter(c => c.due > 0).map(c => ["Customer owes you", c.name, c.phone, c.due]),
+        ...suppliers.filter(x => x.due > 0).map(x => ["You owe supplier", x.name, x.contact, x.due]),
+      ]);
+    } else if (activeTab === "discounts") {
+      downloadCsv("discounts", [
+        ["Invoice", "Date", "Customer", "Type", "Detail", "Value"],
+        ...cashDiscountsList.map(d => [d.invoiceNo, d.date, d.customer, "Cash discount", `${d.checkoutDiscount} off bill + ${d.priceReduction} haggled`, d.discountValue]),
+        ...nonCashDiscountsList.map(d => [d.invoiceNo, d.date, d.customer, "Free extra", `${d.productName}: ${d.freeQuantity} free with ${d.paidQuantity}`, d.totalDiscountValue]),
+      ]);
+    } else if (activeTab === "tax") {
+      downloadCsv("vat-returns", [
+        ["Period", "Sales", "Output VAT", "Input rebate", "Net payable", "Status", "Reference"],
+        ...taxRecords.map(t => [`${t.month} ${t.year}`, t.turnover, t.outputVat, t.inputRebate, t.netPayable, t.status, t.challanNo || ""]),
+      ]);
+    } else {
+      downloadCsv("profit-and-loss", [
+        ["Line", "Amount"],
+        ["Sales revenue", r2(totalRevenue)],
+        ["Cost of goods sold (incl. free extras)", -r2(totalCOGS)],
+        ["Gross profit", r2(grossProfit)],
+        ...Object.entries(expenseByCategory).map(([k, v]) => [k, -r2(v)] as Array<string | number>),
+        ["Total operating expenses", -r2(totalExpenses)],
+        ["Net profit", r2(netProfit)],
+        ["Owner drawings (family & personal)", -r2(totalDrawings)],
+        ["Profit kept in the business", r2(retainedProfit)],
+      ]);
+    }
+    toast({ type: "success", title: isBn ? "Wɔde CSV akɔ" : "CSV downloaded" });
   };
 
   const handlePrint = () => {
     window.print();
   };
 
-  const handleTaxPaymentSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleTaxPaymentSubmit = () => {
     if (!selectedTaxMonth) return;
 
-    const generatedChallan = taxChallanInput || `A-CHL-${Date.now().toString().slice(-7)}`;
+    const generatedChallan = taxChallanInput || `GRA-${Date.now().toString().slice(-7)}`;
 
     setTaxRecords(prev =>
       prev.map(t =>
@@ -402,1192 +284,592 @@ export default function Reports({ lang, showPL, showTax, setScreen, onBack }: Re
       )
     );
 
-    setShowTaxPayModal(false);
+    setSelectedTaxMonth(null);
     setTaxChallanInput("");
     toast({
       type: "success",
       title: isBn ? "Takisi Tua No Akɔ Pɛpɛɛpɛ!" : "Tax Payment Recorded!",
       message: isBn
         ? `Challan Nɔma ${generatedChallan} akɔ GRA nhyehyɛeɛ mu pɛpɛɛpɛ.`
-        : `Challan No. ${generatedChallan} successfully linked to NBR return.`,
+        : `Reference ${generatedChallan} linked to your GRA VAT return.`,
     });
   };
 
+  const [showAllSales, setShowAllSales] = useState(false);
+  const owedToYou = customers.filter(c => c.due > 0).sort((a, b) => b.due - a.due);
+  const youOwe = suppliers.filter(x => x.due > 0).sort((a, b) => b.due - a.due);
+  const sortedExpenses = [...expenses].sort((a, b) => (new Date(b.date).getTime() || 0) - (new Date(a.date).getTime() || 0));
+  const ledger = [
+    ...nonCashDiscountsList.map((nc, idx) => ({
+      key: `nc-${idx}`,
+      time: nc.time,
+      invoiceNo: nc.invoiceNo,
+      date: nc.date,
+      customer: nc.customer,
+      free: true,
+      detail: `${nc.productName} · ${isBn ? "Kwa" : "Free"} ${tNum(nc.freeQuantity)}`,
+      value: nc.totalDiscountValue,
+    })),
+    ...cashDiscountsList.map((cd, idx) => ({
+      key: `cd-${idx}`,
+      time: cd.time,
+      invoiceNo: cd.invoiceNo,
+      date: cd.date,
+      customer: cd.customer,
+      free: false,
+      detail: [cd.checkoutDiscount > 0 ? `${formatTaka(cd.checkoutDiscount)} ${isBn ? "bill so" : "off bill"}` : "", cd.priceReduction > 0 ? `${formatTaka(cd.priceReduction)} ${isBn ? "boɔ so" : "haggled"}` : ""]
+        .filter(Boolean)
+        .join(" + "),
+      value: cd.discountValue,
+    })),
+  ].sort((a, b) => b.time - a.time);
+
+  const TABS = [
+    { id: "pl" as const, label: "P&L", labelBn: "Mfasoɔ" },
+    { id: "comparison" as const, label: "Compare", labelBn: "Toto ho" },
+    { id: "sales" as const, label: "Sales", labelBn: "Tɔn" },
+    { id: "expenses" as const, label: "Expenses", labelBn: "Ka" },
+    { id: "dues" as const, label: "Dues", labelBn: "Aka" },
+    { id: "discounts" as const, label: "Discounts", labelBn: "Teɛ" },
+  ];
+  // Tax & VAT is its own screen (More / sidebar), opened with showTax
+  const taxOnly = !!showTax;
+
+  const card = "bg-white rounded-2xl border border-nv-200";
+  const line = (labelText: string, value: string, opts?: { strong?: boolean; muted?: boolean; tone?: string; indent?: boolean }) => (
+    <div className={`flex items-baseline justify-between gap-3 py-2 ${opts?.indent ? "pl-3" : ""}`}>
+      <span className={`text-sm ${opts?.strong ? "font-semibold text-ink" : opts?.muted ? "text-ink/55" : "text-ink/75"}`}>{labelText}</span>
+      <span className={`num text-sm flex-shrink-0 ${opts?.strong ? "font-bold" : "font-medium"} ${opts?.tone || "text-ink"}`}>{value}</span>
+    </div>
+  );
+  const listHeader = (title: string, right?: string) => (
+    <div className="flex items-baseline justify-between px-4 sm:px-5 pt-4 pb-2">
+      <h3 className="font-display font-bold text-sm text-ink">{title}</h3>
+      {right ? <span className="text-xs text-ink/50">{right}</span> : null}
+    </div>
+  );
+
+  const actions = (shape: string, size: number) => (
+    <div className="flex items-center gap-1">
+      <button
+        onClick={handlePrint}
+        aria-label={isBn ? "Tintim" : "Print"}
+        title={isBn ? "Tintim" : "Print"}
+        className={`${shape} flex items-center justify-center text-ink hover:bg-nv-100 active:bg-nv-100 cursor-pointer`}
+      >
+        <Printer size={size} />
+      </button>
+      <button
+        onClick={handleExportReport}
+        aria-label={isBn ? "Twe CSV" : "Download CSV"}
+        title={isBn ? "Twe CSV" : "Download CSV"}
+        className={`${shape} flex items-center justify-center text-ink hover:bg-nv-100 active:bg-nv-100 cursor-pointer`}
+      >
+        <Download size={size} />
+      </button>
+    </div>
+  );
+
   return (
-    <div className="p-4 sm:p-6 space-y-6 pb-24 lg:pb-8">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-3">
-        {onBack ? (
-          <button
-            onClick={onBack}
-            aria-label={isBn ? "San Kɔ Akyi" : "Go back"}
-            className="lg:hidden flex-shrink-0 w-9 h-9 rounded-full bg-nv-100 flex items-center justify-center text-ink active:bg-nv-200"
-          >
-            <ArrowLeft size={18} />
-          </button>
-        ) : <div />}
+    <div className="p-3 sm:p-6 space-y-4 sm:space-y-5 pb-6 lg:pb-8">
+      {/* Print / download: in the phone app bar, or a title row on desktop */}
+      {barEl && createPortal(actions("w-10 h-10 rounded-full", 19), barEl)}
+      <div className="hidden lg:flex items-center justify-between gap-3">
+        <h2 className="font-display font-bold text-lg text-ink">{taxOnly ? (isBn ? "GRA Tax & VAT" : "Tax & VAT") : isBn ? "Amanneɛbɔ" : "Reports"}</h2>
+        {actions("w-9 h-9 rounded-lg border border-nv-200 bg-white", 17)}
+      </div>
 
-        <div className="ml-auto flex items-center gap-2 flex-wrap">
-          <button
-            onClick={handlePrint}
-            className="flex items-center gap-1.5 px-3.5 py-2 border border-nv-200 rounded-xl text-xs sm:text-sm font-semibold text-ink bg-white hover:bg-nv-50 transition-fast"
-          >
-            <Printer size={15} /> {isBn ? "Tintim" : "Print"}
-          </button>
-          <button
-            onClick={handleExportReport}
-            className="flex items-center gap-1.5 px-4 py-2 bg-em-700 hover:bg-em-800 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md transition-fast"
-          >
-            <Download size={15} /> {isBn ? "Export" : "Export CSV"}
-          </button>
+      {/* Summary (Reports only) */}
+      {!taxOnly && (
+      <div className={card}>
+        <div className="grid grid-cols-2 divide-x divide-nv-100">
+          <div className="p-4 sm:p-5 min-w-0">
+            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Tɔn nyinaa" : "Sales"}</div>
+            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(totalRevenue)}</div>
+            <div className="text-xs text-ink/55 mt-1.5 truncate">
+              VAT <span className="num">{formatTaka(currentNetVatPayable)}</span>
+            </div>
+          </div>
+          <div className="p-4 sm:p-5 min-w-0">
+            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Mfasoɔ pɔtee" : "Net profit"}</div>
+            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(Math.round(netProfit))}</div>
+            <div className="text-xs text-ink/55 mt-1.5 truncate">
+              {isBn ? "Mfasoɔ" : "Margin"} <span className="num">{tNum(netMargin)}%</span>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* KPI Cards Summary */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white rounded-2xl p-4 shadow-sm border border-nv-200">
-          <div className="text-xs text-ink mb-1">{isBn ? "Sika Nyinaa a Ɛba Mu" : "Total Revenue"}</div>
-          <div className="num text-xl sm:text-2xl font-bold text-ink">{formatTaka(totalRevenue)}</div>
-        </div>
+      )}
 
-        <div className="bg-white rounded-2xl p-4 shadow-sm border border-nv-200">
-          <div className="text-xs text-ink mb-1">{isBn ? "Mfasoɔ Nyinaa" : "Gross Profit"}</div>
-          <div className="num text-xl sm:text-2xl font-bold text-ink">{formatTaka(grossProfit)}</div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 shadow-sm border border-nv-200">
-          <div className="text-xs text-ink mb-1">{isBn ? "Mfasoɔ Pɔtee (Net Profit)" : "Net Profit"}</div>
-          <div className="num text-xl sm:text-2xl font-bold text-ink">{formatTaka(netProfit)}</div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 shadow-sm border border-nv-200">
-          <div className="text-xs text-ink mb-1">{isBn ? "Takisi / GRA VAT a Ɛsɛ sɛ Wotua" : "Net Tax / VAT Due"}</div>
-          <div className="num text-xl sm:text-2xl font-bold text-em-700">{formatTaka(currentNetVatPayable)}</div>
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="flex gap-2 border-b border-nv-200 pb-1 overflow-x-auto">
-        {[
-          { id: "pl" as const, label: "Profit & Loss", labelBn: "Mfasoɔ & Nkogu Kyerɛw" },
-          { id: "comparison" as const, label: "Performance Comparison", labelBn: "Nhwehwɛmu & Botae", highlight: true },
-          { id: "discounts" as const, label: "Discounts (Cash & Non-Cash)", labelBn: "Sika & Nnoɔma Teɛ", highlight: true },
-          { id: "tax" as const, label: "Tax Report & Payment", labelBn: "GRA Takisi Amanneɛbɔ & Tua Ka" },
-          { id: "advisory" as const, label: "Stock Buy Advisory (Color Coded)", labelBn: "Deɛ Ɛsɛ Sɛ Wotɔ (Advisory)" },
-          { id: "sales" as const, label: "Sales Audit", labelBn: "Tɔn Amanneɛbɔ" },
-          { id: "expenses" as const, label: "Expenses", labelBn: "Dukan Ka Kyerɛw" },
-          { id: "dues" as const, label: "Dues & Payables", labelBn: "Aka & Bosea Nyinaa" },
-        ].map(tab => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`px-4 py-2 text-xs sm:text-sm font-bold rounded-xl transition-fast whitespace-nowrap flex items-center gap-1.5
-              ${activeTab === tab.id
-                ? "bg-em-700 text-white shadow-xs"
-                : "text-ink hover:bg-nv-100"
+      {/* Tabs — same width as the cards; all tabs fit in one row */}
+      {!taxOnly && (
+      <div className="p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+        <div className="flex items-center sm:grid sm:grid-cols-6">
+          {TABS.map(t => (
+            <button
+              key={t.id}
+              onClick={() => setActiveTab(t.id)}
+              className={`flex-auto px-1.5 sm:px-3.5 py-1.5 rounded-md text-[11px] sm:text-xs text-center whitespace-nowrap transition-colors cursor-pointer ${
+                activeTab === t.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
               }`}
-          >
-            {tab.highlight && <Sparkles size={13} />}
-            <span>{isBn ? tab.labelBn : tab.label}</span>
-          </button>
-        ))}
+            >
+              {isBn ? t.labelBn : t.label}
+            </button>
+          ))}
+        </div>
       </div>
-
-      {/* 1. Tax Report and Payment Tab */}
-      {activeTab === "tax" && (
-        <div className="space-y-6">
-          {/* Tax KPIs Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white rounded-2xl p-4 border border-nv-200 shadow-xs">
-              <div className="flex items-center justify-between text-xs text-ink/70 mb-1">
-                <span>{isBn ? "Tɔn a Takisi Wɔ Ho" : "Taxable Sales Turnover"}</span>
-                <Receipt size={15} className="text-ink/50" />
-              </div>
-              <div className="num text-xl font-bold text-ink">{formatTaka(totalRevenue)}</div>
-            </div>
-
-            <div className="bg-white rounded-2xl p-4 border border-nv-200 shadow-xs">
-              <div className="flex items-center justify-between text-xs text-ink/70 mb-1">
-                <span>{isBn ? "GRA Output VAT a Wɔagye" : "Output VAT Collected"}</span>
-                <Landmark size={15} className="text-ink/50" />
-              </div>
-              <div className="num text-xl font-bold text-ink">{formatTaka(totalSalesVatCollected)}</div>
-            </div>
-
-            <div className="bg-white rounded-2xl p-4 border border-nv-200 shadow-xs">
-              <div className="flex items-center justify-between text-xs text-ink/70 mb-1">
-                <span>{isBn ? "GRA Input VAT Sanba" : "Input VAT Rebate"}</span>
-                <ShieldCheck size={15} className="text-em-600" />
-              </div>
-              <div className="num text-xl font-bold text-em-700">-{formatTaka(totalInputVatRebate)}</div>
-            </div>
-
-            <div className="bg-gradient-to-br from-em-50 via-white to-amber-50 rounded-2xl p-4 border border-em-300 shadow-xs">
-              <div className="flex items-center justify-between text-xs font-semibold text-ink mb-1">
-                <span>{isBn ? "GRA Takisi a Ɛsɛ sɛ Wotua" : "Net Tax Payable (Govt)"}</span>
-                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-              </div>
-              <div className="num text-2xl font-black text-ink">{formatTaka(currentNetVatPayable)}</div>
-            </div>
-          </div>
-
-          {/* Tax Compliance & Payment Actions */}
-          <div className="bg-white rounded-3xl shadow-sm border border-nv-200 p-5 sm:p-6 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-nv-100">
-              <div>
-                <h3 className="font-display font-bold text-ink text-base sm:text-lg">
-                  {isBn ? "GRA Bosome Biara VAT Amanneɛbɔ" : "NBR Monthly VAT Returns"}
-                </h3>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => {
-                    const dueRecord = taxRecords.find(t => t.status === "due") || taxRecords[0];
-                    setSelectedTaxMonth(dueRecord);
-                    setShowTaxPayModal(true);
-                  }}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-em-600 hover:bg-em-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md transition-colors"
-                >
-                  <CreditCard size={15} />
-                  {isBn ? "Tua GRA Takisi wɔ Intanɛte So" : "Pay Tax Online"}
-                </button>
-              </div>
-            </div>
-
-            {/* Tax Months Table */}
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm">
-                <thead>
-                  <tr className="bg-nv-50 border-b border-nv-200">
-                    <th className="px-4 py-3 font-bold text-ink">{isBn ? "Takisi Bere" : "Tax Period"}</th>
-                    <th className="px-4 py-3 font-bold text-ink">{isBn ? "Tɔn Nyinaa Dodow" : "Sales Turnover"}</th>
-                    <th className="px-4 py-3 font-bold text-ink">{isBn ? "Output VAT" : "Output VAT"}</th>
-                    <th className="px-4 py-3 font-bold text-ink">{isBn ? "GRA Input VAT Mfasoɔ" : "Input Rebate"}</th>
-                    <th className="px-4 py-3 font-bold text-ink">{isBn ? "Takisi a Ɛsɛ sɛ Wotua" : "Net Tax Payable"}</th>
-                    <th className="px-4 py-3 font-bold text-ink">{isBn ? "Gyinabea & GRA Krataa" : "Status & Challan"}</th>
-                    <th className="px-4 py-3 font-bold text-ink text-right">{isBn ? "Dwumadie" : "Action"}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-nv-100">
-                  {taxRecords.map(rec => (
-                    <tr key={rec.id} className="hover:bg-nv-50 transition-colors">
-                      <td className="px-4 py-3 font-bold text-ink">
-                        {isBn ? `${rec.monthBn} ${tNum(rec.year)}` : `${rec.month} ${rec.year}`}
-                      </td>
-                      <td className="px-4 py-3 num">{formatTaka(rec.turnover)}</td>
-                      <td className="px-4 py-3 num text-ink">{formatTaka(rec.outputVat)}</td>
-                      <td className="px-4 py-3 num text-em-700">-{formatTaka(rec.inputRebate)}</td>
-                      <td className="px-4 py-3 num font-bold text-ink">{formatTaka(rec.netPayable)}</td>
-                      <td className="px-4 py-3">
-                        {rec.status === "paid" ? (
-                          <div>
-                            <span className="inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-full font-bold bg-em-50 text-em-800 border border-em-200">
-                              <Check size={12} /> {isBn ? "Wɔatua Pɛpɛɛpɛ" : "Paid"}
-                            </span>
-                            <div className="text-[10px] font-mono text-ink/60 mt-0.5">{rec.challanNo}</div>
-                          </div>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-full font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                            <AlertCircle size={12} /> {isBn ? "Akatua a Ɛsɛ sɛ Wotua" : "Payment Due"}
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        {rec.status === "due" ? (
-                          <button
-                            onClick={() => {
-                              setSelectedTaxMonth(rec);
-                              setShowTaxPayModal(true);
-                            }}
-                            className="px-3 py-1.5 bg-em-700 hover:bg-em-800 text-white rounded-lg font-bold text-xs shadow-xs transition-colors"
-                          >
-                            {isBn ? "Tua Seesei" : "Pay Now"}
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => {
-                              toast({
-                                type: "success",
-                                title: isBn ? "Tax Krataa Atwe Aba!" : "Challan Voucher Downloaded!",
-                                message: `Voucher for ${rec.challanNo} saved.`,
-                              });
-                            }}
-                            className="px-3 py-1.5 bg-nv-100 hover:bg-nv-200 text-ink rounded-lg font-semibold text-xs transition-colors"
-                          >
-                            {isBn ? "GRA Tax Krataa PDF" : "Challan PDF"}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
       )}
 
-      {/* 2. Stock Buy Advisory (Deɛ Ɛsɛ Sɛ Wotɔ (Advisory) - Color Coded) */}
-      {activeTab === "advisory" && (
-        <div className="space-y-6">
-          {/* Top Explanation Banner */}
-          <div className="bg-white rounded-3xl border border-nv-200 p-5 sm:p-6 shadow-xs space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="font-display font-bold text-lg text-ink flex items-center gap-2">
-                  <Package className="text-em-700" size={20} />
-                  {isBn ? "Deɛ Ɛsɛ sɛ Wotɔ Bio — Ntɔdeɛ Afotusɛm" : "What to Buy Next — Purchasing Advisory"}
-                </h3>
-                <p className="text-xs text-ink/70">
-                  {isBn
-                    ? "Nnoɔma tɔn ntɛmntɛm ne akorae dodoɔ ho akwankyerɛ a ahosuo wom: deɛ ɛsɛ sɛ wotɔ seesei ne deɛ ɛnsɛ sɛ wotɔ gu hɔ"
-                    : "Color-coded inventory demand analytics recommending exactly what to reorder vs what to avoid"}
-                </p>
-              </div>
-
-              <button
-                onClick={() => setScreen("purchases")}
-                className="flex items-center gap-1.5 px-4 py-2 bg-em-600 hover:bg-em-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md transition-colors self-start sm:self-auto"
-              >
-                <ShoppingCart size={15} />
-                {isBn ? "Bue Ntɔdeɛ Invois" : "Open Purchase Order"}
-              </button>
-            </div>
-
-            {/* 4 Color Explanation Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {/* Red */}
-              <div
-                onClick={() => setAdvisoryFilter(advisoryFilter === "urgent" ? "all" : "urgent")}
-                className={`p-3.5 rounded-2xl border cursor-pointer transition-all ${
-                  advisoryFilter === "urgent"
-                    ? "border-red-500 bg-red-50 shadow-sm"
-                    : "border-red-200 bg-red-50/40 hover:bg-red-50/70"
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-red-700">
-                    <span className="w-2.5 h-2.5 rounded-full bg-red-600 animate-ping" />
-                    {isBn ? "🔴 Tɔ Ntɛm Pa Ara" : "🔴 Urgent Buy"}
-                  </span>
-                  <span className="num font-bold text-xs bg-red-100 text-red-800 px-2 py-0.5 rounded-full">
-                    {tNum(urgentCount)} {isBn ? "nnoɔma" : "items"}
-                  </span>
-                </div>
-                <p className="text-[11px] text-ink/70 leading-snug">
-                  {isBn
-                    ? "Akorae asa anaa ɛrekɔ fom, nanso atɔfoɔ pɛ pa ara. Fa ba ntɛm na tɔn ankɔ fam."
-                    : "Critically low stock with active demand. High lost sales risk!"}
-                </p>
-              </div>
-
-              {/* Yellow */}
-              <div
-                onClick={() => setAdvisoryFilter(advisoryFilter === "soon" ? "all" : "soon")}
-                className={`p-3.5 rounded-2xl border cursor-pointer transition-all ${
-                  advisoryFilter === "soon"
-                    ? "border-amber-500 bg-amber-50 shadow-sm"
-                    : "border-amber-200 bg-amber-50/40 hover:bg-amber-50/70"
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700">
-                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                    {isBn ? "🟡 Ɛrensa Ntɛm" : "🟡 Reorder Soon"}
-                  </span>
-                  <span className="num font-bold text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
-                    {tNum(soonCount)} {isBn ? "nnoɔma" : "items"}
-                  </span>
-                </div>
-                <p className="text-[11px] text-ink/70 leading-snug">
-                  {isBn
-                    ? "Ɛbɛsa wɔ nna 3 kɔsi 7 ntam. Fa ka adwumawura ntɔdeɛ a ɛreba ho."
-                    : "Will run out in 3-7 days. Include in upcoming purchase batch."}
-                </p>
-              </div>
-
-              {/* Green */}
-              <div
-                onClick={() => setAdvisoryFilter(advisoryFilter === "safe" ? "all" : "safe")}
-                className={`p-3.5 rounded-2xl border cursor-pointer transition-all ${
-                  advisoryFilter === "safe"
-                    ? "border-emerald-500 bg-emerald-50 shadow-sm"
-                    : "border-emerald-200 bg-emerald-50/40 hover:bg-emerald-50/70"
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                    {isBn ? "🟢 Ɛyɛ Pɛpɛɛpɛ / Ɛdɔɔso" : "🟢 Safe / Optimal"}
-                  </span>
-                  <span className="num font-bold text-xs bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
-                    {tNum(safeCount)} {isBn ? "nnoɔma" : "items"}
-                  </span>
-                </div>
-                <p className="text-[11px] text-ink/70 leading-snug">
-                  {isBn
-                    ? "Nna 15-45 akorae wɔ hɔ. Ɛnhia sɛ wotɔ bio seesei; sika pɔtee wɔ hɔ pɛpɛɛpɛ."
-                    : "Healthy buffer (15-45 days). No purchase needed; preserves cash."}
-                </p>
-              </div>
-
-              {/* Gray / Blue */}
-              <div
-                onClick={() => setAdvisoryFilter(advisoryFilter === "slow" ? "all" : "slow")}
-                className={`p-3.5 rounded-2xl border cursor-pointer transition-all ${
-                  advisoryFilter === "slow"
-                    ? "border-slate-500 bg-slate-100 shadow-sm"
-                    : "border-slate-200 bg-slate-50/60 hover:bg-slate-100"
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700">
-                    <span className="w-2.5 h-2.5 rounded-full bg-slate-400" />
-                    {isBn ? "⚪ Mmfa Nnoɔma Ngu Hɔ Nkyɛ Dodo" : "⚪ Avoid Overstock"}
-                  </span>
-                  <span className="num font-bold text-xs bg-slate-200 text-slate-800 px-2 py-0.5 rounded-full">
-                    {tNum(slowCount)} {isBn ? "nnoɔma" : "items"}
-                  </span>
-                </div>
-                <p className="text-[11px] text-ink/70 leading-snug">
-                  {isBn
-                    ? "Tɔn rekɔ brɛoo. Ntɔ gu hɔ bio na sika antoto fam."
-                    : "Slow mover / excess inventory. Avoid purchasing more units."}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Filter Bar & Total Recommended Budget */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-nv-200">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-xs font-bold text-ink mr-1 flex items-center gap-1">
-                <Filter size={13} /> {isBn ? "Yi Mu:" : "Filter:"}
-              </span>
-              <button
-                onClick={() => setAdvisoryFilter("all")}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                  advisoryFilter === "all" ? "bg-ink text-white" : "bg-nv-100 text-ink hover:bg-nv-200"
-                }`}
-              >
-                {isBn ? "Nyinaa Nnoɔma" : "All Products"} ({tNum(buyAdvisoryList.length)})
-              </button>
-              <button
-                onClick={() => setAdvisoryFilter("urgent")}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors ${
-                  advisoryFilter === "urgent" ? "bg-red-600 text-white" : "bg-red-50 text-red-700 hover:bg-red-100"
-                }`}
-              >
-                🔴 {isBn ? "Ntɛmntɛm" : "Urgent"} ({tNum(urgentCount)})
-              </button>
-              <button
-                onClick={() => setAdvisoryFilter("soon")}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors ${
-                  advisoryFilter === "soon" ? "bg-amber-600 text-white" : "bg-amber-50 text-amber-700 hover:bg-amber-100"
-                }`}
-              >
-                🟡 {isBn ? "Ɛrensa Ntɛm" : "Soon"} ({tNum(soonCount)})
-              </button>
-              <button
-                onClick={() => setAdvisoryFilter("safe")}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors ${
-                  advisoryFilter === "safe" ? "bg-emerald-600 text-white" : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                }`}
-              >
-                🟢 {isBn ? "Ɛyɛ Pɛpɛɛpɛ" : "Safe"} ({tNum(safeCount)})
-              </button>
-              <button
-                onClick={() => setAdvisoryFilter("slow")}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors ${
-                  advisoryFilter === "slow" ? "bg-slate-700 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                }`}
-              >
-                ⚪ {isBn ? "Tɔn Ntoasoɔ Brɛoo" : "Slow"} ({tNum(slowCount)})
-              </button>
-            </div>
-
-            <div className="text-xs text-ink flex items-center gap-1.5 self-start sm:self-auto">
-              <span className="text-ink/60">{isBn ? "Ntɔdeɛ Sika a Wɔahyɛ Da:" : "Suggested Buy Budget:"}</span>
-              <span className="num font-bold text-em-700 text-sm">{formatTaka(totalRecommendedBudget)}</span>
-            </div>
-          </div>
-
-          {/* Color Coded Products List */}
-          <div className="bg-white rounded-3xl border border-nv-200 overflow-hidden shadow-xs">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm">
-                <thead>
-                  <tr className="bg-nv-50 border-b border-nv-200">
-                    <th className="px-4 py-3 font-bold text-ink">{isBn ? "Nnoɔma & Kuw" : "Product & Category"}</th>
-                    <th className="px-4 py-3 font-bold text-ink">{isBn ? "Ntɔdeɛ Ho Kɔkɔbɔ" : "Color Buy Advisory"}</th>
-                    <th className="px-4 py-3 font-bold text-ink">{isBn ? "Akorae a Ɛwɔ Hɔ Seesei" : "Current Stock"}</th>
-                    <th className="px-4 py-3 font-bold text-ink">{isBn ? "Sɛdeɛ Nnoɔma Rekɔ Ntɛmntɛm" : "Sales Burn Rate"}</th>
-                    <th className="px-4 py-3 font-bold text-ink">{isBn ? "Nna a Aka" : "Days Left"}</th>
-                    <th className="px-4 py-3 font-bold text-ink">{isBn ? "Dodoɔ a Wɔahyɛ Da" : "Suggested Qty"}</th>
-                    <th className="px-4 py-3 font-bold text-ink">{isBn ? "Boɔ a Wɔabu" : "Est. Cost"}</th>
-                    <th className="px-4 py-3 font-bold text-ink text-right">{isBn ? "Dwumadie" : "Action"}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-nv-100">
-                  {filteredAdvisory.map(({ product: p, tier, badgeText, badgeTextBn, explanation, explanationBn, weeklyRate, daysOfStockLeft, recommendedBuyQty, estimatedBudget }) => {
-                    const isUrgent = tier === "urgent";
-                    const isSoon = tier === "soon";
-                    const isSafe = tier === "safe";
-
-                    return (
-                      <tr
-                        key={p.id}
-                        className={`transition-colors ${
-                          isUrgent ? "bg-red-50/20 hover:bg-red-50/40" : isSoon ? "bg-amber-50/20 hover:bg-amber-50/40" : "hover:bg-nv-50"
-                        }`}
-                      >
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-2.5">
-                            <ProductThumb
-                              src={p.image}
-                              alt={p.name}
-                              className="w-9 h-9 rounded-xl object-contain bg-nv-50 p-0.5 border border-nv-200/60 flex-shrink-0"
-                              sizeClass="text-base"
-                            />
-                            <div>
-                              <div className="font-bold text-ink">{isBn ? p.nameBn : p.name}</div>
-                              <div className="text-[10px] text-ink/60 font-mono">
-                                {p.sku} • {p.category}
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-
-                        <td className="px-4 py-3">
-                          <span
-                            className={`inline-flex items-center gap-1.5 text-[11px] px-2.5 py-0.5 rounded-full font-bold whitespace-nowrap ${
-                              isUrgent
-                                ? "bg-red-100 text-red-800 border border-red-300"
-                                : isSoon
-                                ? "bg-amber-100 text-amber-800 border border-amber-300"
-                                : isSafe
-                                ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
-                                : "bg-slate-100 text-slate-700 border border-slate-300"
-                            }`}
-                          >
-                            <span
-                              className={`w-2 h-2 rounded-full ${
-                                isUrgent ? "bg-red-600" : isSoon ? "bg-amber-500" : isSafe ? "bg-emerald-500" : "bg-slate-400"
-                              }`}
-                            />
-                            {isBn ? badgeTextBn : badgeText}
-                          </span>
-                          <div className="text-[10px] text-ink/60 mt-0.5 line-clamp-1 max-w-xs">
-                            {isBn ? explanationBn : explanation}
-                          </div>
-                        </td>
-
-                        <td className="px-4 py-3 font-semibold num">
-                          <span className={p.stock <= p.min ? "text-red-700 font-bold" : "text-ink"}>
-                            {tNum(p.stock)} {p.unit.split("/")[0]}
-                          </span>
-                          <div className="text-[10px] text-ink/50">Min: {tNum(p.min)}</div>
-                        </td>
-
-                        <td className="px-4 py-3 num">
-                          ~{tNum(weeklyRate)} {isBn ? "Pcs/Dapɛn" : "pcs/wk"}
-                        </td>
-
-                        <td className="px-4 py-3 num">
-                          <span
-                            className={`font-semibold ${
-                              daysOfStockLeft <= 3 ? "text-red-700 font-bold" : daysOfStockLeft <= 7 ? "text-amber-700" : "text-ink"
-                            }`}
-                          >
-                            {daysOfStockLeft > 90 ? "90+ days" : `${tNum(daysOfStockLeft)} ${isBn ? "Nna" : "days"}`}
-                          </span>
-                        </td>
-
-                        <td className="px-4 py-3 num font-bold">
-                          {recommendedBuyQty > 0 ? (
-                            <span className="text-em-700 font-bold">+{tNum(recommendedBuyQty)} pcs</span>
-                          ) : (
-                            <span className="text-ink/40 font-normal">0 {isBn ? "pcs" : "pcs"}</span>
-                          )}
-                        </td>
-
-                        <td className="px-4 py-3 num font-bold">
-                          {estimatedBudget > 0 ? formatTaka(estimatedBudget) : "—"}
-                        </td>
-
-                        <td className="px-4 py-3 text-right">
-                          {recommendedBuyQty > 0 ? (
-                            <button
-                              onClick={() => setScreen("purchases")}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors shadow-xs ${
-                                isUrgent
-                                  ? "bg-red-600 hover:bg-red-700 text-white"
-                                  : "bg-em-600 hover:bg-em-700 text-white"
-                              }`}
-                            >
-                              {isBn ? "Tɔ Seesei Ara" : "Buy Now"}
-                            </button>
-                          ) : (
-                            <span className="text-[11px] text-ink/40 font-medium">
-                              {isBn ? "Ntɔdeɛ biara nni hɔ" : "No order"}
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 3. Profit & Loss Statement */}
+      {/* ---------------- Profit & loss ---------------- */}
       {activeTab === "pl" && (
-        <div className="bg-white rounded-3xl shadow-sm border border-nv-200 p-6 space-y-6">
-          <div className="border-b border-nv-100 pb-4">
-            <h3 className="font-display font-bold text-ink text-lg">
-              {isBn ? "Mfasoɔ & Nkogu Kyerɛw" : "Profit & Loss Statement"}
-            </h3>
+        <div className={`${card} px-4 sm:px-6 py-4 sm:py-5 max-w-2xl`}>
+          <div className="flex items-baseline justify-between pb-2">
+            <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Mfasoɔ & Nkogu" : "Profit & loss"}</h3>
+            <span className="text-xs text-ink/45">{isBn ? "Bere nyinaa" : "All time"}</span>
           </div>
-
-          <div className="space-y-4 max-w-2xl text-xs sm:text-sm">
-            {/* Income */}
-            <div className="space-y-2">
-              <div className="flex justify-between items-center font-bold text-ink border-b border-nv-100 pb-1">
-                <span>1. {isBn ? "Tɔn Mu Sika Nyinaa" : "Gross Revenue from Sales"}</span>
-                <span className="num text-ink">{formatTaka(totalRevenue)}</span>
-              </div>
-              <div className="flex justify-between items-center text-ink pl-4">
-                <span>- {isBn ? "Nnoɔma Nnoɔma a Wɔatɔ Nyinaa Ka (COGS)" : "Cost of Goods Sold (COGS)"}</span>
-                <span className="num text-ink">-{formatTaka(totalCOGS)}</span>
-              </div>
-              <div className="flex justify-between items-center font-bold text-ink bg-em-50/50 p-2.5 rounded-xl">
-                <span>= {isBn ? "Mfasoɔ Nyinaa" : "Gross Profit"}</span>
-                <span className="num font-bold text-ink">{formatTaka(grossProfit)} ({tNum(grossMargin)}%)</span>
+          <div className="divide-y divide-nv-100">
+            <div>
+              {line(isBn ? "Tɔn" : "Sales", formatTaka(totalRevenue))}
+              {line(isBn ? "Nneɛma ka (COGS)" : "Cost of goods (incl. free extras)", `−${formatTaka(Math.round(totalCOGS))}`, { muted: true })}
+              {line(isBn ? "Mfasoɔ nyinaa" : "Gross profit", `${formatTaka(Math.round(grossProfit))} · ${tNum(grossMargin)}%`, { strong: true })}
+            </div>
+            <div className="pt-1">
+              {Object.entries(expenseByCategory)
+                .sort((a, b) => b[1] - a[1])
+                .map(([cat, amt]) => (
+                  <div key={cat}>{line(cat, `−${formatTaka(amt)}`, { muted: true })}</div>
+                ))}
+              {Object.keys(expenseByCategory).length === 0 && <p className="text-sm text-ink/50 py-2">{isBn ? "Ka biara nni hɔ" : "No shop expenses yet"}</p>}
+              {line(isBn ? "Dukan ka nyinaa" : "Shop expenses", `−${formatTaka(totalExpenses)}`, { strong: true })}
+            </div>
+            <div className="py-2">
+              <div className="flex items-baseline justify-between gap-3 py-1.5">
+                <span className="text-base font-bold text-ink">
+                  {isBn ? "Mfasoɔ pɔtee" : "Net profit"} <span className="text-xs font-medium text-ink/45">{tNum(netMargin)}%</span>
+                </span>
+                <span className={`num text-lg font-bold ${netProfit < 0 ? "text-ink" : "text-em-800"}`}>{formatTaka(Math.round(netProfit))}</span>
               </div>
             </div>
-
-            {/* Operating Expenses */}
-            <div className="space-y-2 pt-2">
-              <div className="font-bold text-ink border-b border-nv-100 pb-1">
-                2. {isBn ? "Dukan Adwumayɛ Ka" : "Operating Expenses"}
-              </div>
-              {Object.entries(expenseByCategory).map(([cat, amt]) => (
-                <div key={cat} className="flex justify-between items-center text-ink pl-4">
-                  <span>- {cat}</span>
-                  <span className="num text-ink">-{formatTaka(amt)}</span>
-                </div>
-              ))}
-              {Object.keys(expenseByCategory).length === 0 && (
-                <div className="text-ink pl-4 text-xs">No operating expenses recorded yet</div>
-              )}
-              <div className="flex justify-between items-center font-bold text-ink bg-red-50/50 p-2.5 rounded-xl">
-                <span>= {isBn ? "Adwumayɛ Ka Nyinaa" : "Total Operating Expenses"}</span>
-                <span className="num font-bold text-ink">-{formatTaka(totalExpenses)}</span>
-              </div>
-            </div>
-
-            {/* Final Net Profit */}
-            <div className="flex justify-between items-center text-base sm:text-lg font-extrabold text-white sidebar-gradient p-4 rounded-2xl shadow-md">
-              <span>{isBn ? "Mfasoɔ Pɔtee" : "Net Profit"}</span>
-              <span className="num font-mono">{formatTaka(netProfit)}</span>
+            <div className="pt-1">
+              {line(isBn ? "Wura sika a oyii (abusua)" : "Owner drawings (family & personal)", `−${formatTaka(totalDrawings)}`, { muted: true })}
+              {line(isBn ? "Mfasoɔ a aka dukan mu" : "Profit kept in the business", formatTaka(Math.round(retainedProfit)), {
+                strong: true,
+                tone: retainedProfit < 0 ? "text-ink" : "text-ink",
+              })}
             </div>
           </div>
+          <p className="text-xs text-ink/45 mt-3 leading-relaxed">
+            {isBn
+              ? "Abusua ka nyɛ dukan ka — ɛyɛ sika a wura no yi fi dukan mu."
+              : "Family & personal spending isn't a business cost, so it doesn't lower net profit — it's money the owner takes out."}
+          </p>
         </div>
       )}
 
-      {/* 4. Sales Breakdown View */}
+      {/* ---------------- Compare (Feature 7) ---------------- */}
+      {activeTab === "comparison" && <PerformancePanel lang={lang} />}
+
+      {/* ---------------- Sales ---------------- */}
       {activeTab === "sales" && (
-        <div className="bg-white rounded-3xl shadow-sm border border-nv-200 p-6 space-y-4">
-          <h3 className="font-display font-bold text-ink text-lg">{isBn ? "Nnoɔma a Wɔatɔn Awie Kyerɛw" : "Completed Sales Records"}</h3>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs sm:text-sm">
-              <thead>
-                <tr className="bg-nv-50 border-b border-nv-200">
-                  <th className="px-4 py-3 font-bold text-ink">Invoice No</th>
-                  <th className="px-4 py-3 font-bold text-ink">Customer</th>
-                  <th className="px-4 py-3 font-bold text-ink">Payment</th>
-                  <th className="px-4 py-3 font-bold text-ink">Subtotal</th>
-                  <th className="px-4 py-3 font-bold text-ink">Discount</th>
-                  <th className="px-4 py-3 font-bold text-ink">Total</th>
-                  <th className="px-4 py-3 font-bold text-ink">Date & Time</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-nv-100">
-                {sales.map(s => (
-                  <tr key={s.id} className="hover:bg-nv-50">
-                    <td className="px-4 py-3 font-mono font-bold">{tNum(s.invoiceNo)}</td>
-                    <td className="px-4 py-3 font-medium">{s.customer}</td>
-                    <td className="px-4 py-3 uppercase font-semibold text-xs text-ink">{s.paymentMethod}</td>
-                    <td className="px-4 py-3 num">{formatTaka(s.subtotal)}</td>
-                    <td className="px-4 py-3 num text-ink">-{formatTaka(s.discount)}</td>
-                    <td className="px-4 py-3 num font-bold text-ink">{formatTaka(s.grandTotal)}</td>
-                    <td className="px-4 py-3 text-xs text-ink">{s.date} {s.time}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <div className={`${card} overflow-hidden`}>
+          {listHeader(isBn ? "Tɔn" : "Sales", `${isBn ? "Tɔn" : "Sales"} ${tNum(sales.length)}`)}
+          <div className="divide-y divide-nv-100">
+            {(showAllSales ? sales : sales.slice(0, 40)).map(s => (
+              <div key={s.id} className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-ink truncate">{s.customer}</div>
+                  <div className="text-xs text-ink/50 truncate mt-0.5">
+                    {s.invoiceNo} · {s.date} {s.time} · {paymentLabel(s.paymentMethod)}
+                  </div>
+                </div>
+                <div className="text-right flex-shrink-0">
+                  <div className="num text-sm font-bold text-ink">{formatTaka(s.grandTotal)}</div>
+                  {s.discount > 0 && <div className="num text-xs text-ink/45">−{formatTaka(s.discount)}</div>}
+                </div>
+              </div>
+            ))}
           </div>
+          {!showAllSales && sales.length > 40 && (
+            <button onClick={() => setShowAllSales(true)} className="w-full py-3 border-t border-nv-100 text-sm font-semibold text-em-700 hover:bg-nv-50 cursor-pointer">
+              {isBn ? "Hwɛ nyinaa" : `Show all ${sales.length}`}
+            </button>
+          )}
         </div>
       )}
 
-      {/* 5. Expenses Tab */}
+      {/* ---------------- Expenses ---------------- */}
       {activeTab === "expenses" && (
-        <div className="bg-white rounded-3xl shadow-sm border border-nv-200 p-6 space-y-4">
-          <h3 className="font-display font-bold text-ink text-lg">{isBn ? "Ka a Wɔabɔ Nhwehwɛmu" : "Expense Audit Trail"}</h3>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs sm:text-sm">
-              <thead>
-                <tr className="bg-nv-50 border-b border-nv-200">
-                  <th className="px-4 py-3 font-bold text-ink">Category</th>
-                  <th className="px-4 py-3 font-bold text-ink">Amount</th>
-                  <th className="px-4 py-3 font-bold text-ink">Paid From</th>
-                  <th className="px-4 py-3 font-bold text-ink">Date</th>
-                  <th className="px-4 py-3 font-bold text-ink">Note</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-nv-100">
-                {expenses.map(e => (
-                  <tr key={e.id} className="hover:bg-nv-50">
-                    <td className="px-4 py-3 font-bold">{e.category}</td>
-                    <td className="px-4 py-3 num font-bold text-ink">{formatTaka(e.amount)}</td>
-                    <td className="px-4 py-3">{e.paidFrom}</td>
-                    <td className="px-4 py-3 text-xs text-ink">{e.date}</td>
-                    <td className="px-4 py-3 text-xs text-ink">{e.note || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <div className={`${card} overflow-hidden`}>
+          {listHeader(isBn ? "Ka" : "Expenses", formatTaka(expenses.reduce((s, e) => s + e.amount, 0)))}
+          <div className="divide-y divide-nv-100">
+            {sortedExpenses.map(e => (
+              <div key={e.id} className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-ink truncate">
+                    {e.category}
+                    {isNonOperationalExpense(e) && <span className="ml-1.5 text-[11px] font-medium text-ink/45">· {isBn ? "wo ho" : "personal"}</span>}
+                  </div>
+                  <div className="text-xs text-ink/50 truncate mt-0.5">{[e.date, e.paidFrom, e.note].filter(Boolean).join(" · ")}</div>
+                </div>
+                <div className="num text-sm font-bold text-ink flex-shrink-0">{formatTaka(e.amount)}</div>
+              </div>
+            ))}
+            {expenses.length === 0 && <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Ka biara nni hɔ" : "No expenses yet"}</div>}
           </div>
         </div>
       )}
 
-      {/* 6. Dues Tab */}
+      {/* ---------------- Dues ---------------- */}
       {activeTab === "dues" && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <div className="bg-white rounded-3xl shadow-sm border border-nv-200 p-5 space-y-3">
-            <h3 className="font-display font-bold text-ink text-base">{isBn ? "Otɔfoɔ Aka (Receivables)" : "Customer Receivables"}</h3>
-            <div className="divide-y divide-nv-100">
-              {customers.filter(c => c.due > 0).map(c => (
-                <div key={c.id} className="py-2.5 flex justify-between items-center text-xs sm:text-sm">
-                  <div>
-                    <div className="font-bold text-ink">{c.name}</div>
-                    <div className="text-[10px] text-ink">{c.phone}</div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5 items-start">
+          {[
+            {
+              title: isBn ? "Atɔfoɔ de wo ka" : "Customers owe you",
+              total: owedToYou.reduce((s, c) => s + c.due, 0),
+              rows: owedToYou.map(c => ({ id: `c-${c.id}`, name: c.name, sub: c.phone, amount: c.due })),
+              tone: "text-ink",
+            },
+            {
+              title: isBn ? "Wode agorɔfoɔ ka" : "You owe suppliers",
+              total: youOwe.reduce((s, x) => s + x.due, 0),
+              rows: youOwe.map(x => ({ id: `s-${x.id}`, name: shortName(x.name), sub: x.contact, amount: x.due })),
+              tone: "text-ink",
+            },
+          ].map(group => (
+            <div key={group.title} className={`${card} overflow-hidden`}>
+              <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-nv-100">
+                <div className="text-xs text-ink/55">{group.title}</div>
+                <div className={`num text-xl font-bold mt-0.5 ${group.tone}`}>{formatTaka(group.total)}</div>
+              </div>
+              <div className="divide-y divide-nv-100">
+                {group.rows.map(r => (
+                  <div key={r.id} className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-ink truncate">{r.name}</div>
+                      <div className="text-xs text-ink/50 truncate mt-0.5">{r.sub}</div>
+                    </div>
+                    <div className="num text-sm font-bold text-ink flex-shrink-0">{formatTaka(r.amount)}</div>
                   </div>
-                  <div className="num font-bold text-ink">{formatTaka(c.due)}</div>
-                </div>
-              ))}
+                ))}
+                {group.rows.length === 0 && <div className="p-8 text-center text-sm text-ink/50">{isBn ? "Biribiara nni hɔ" : "Nothing owed"}</div>}
+              </div>
             </div>
-          </div>
-
-          <div className="bg-white rounded-3xl shadow-sm border border-nv-200 p-5 space-y-3">
-            <h3 className="font-display font-bold text-ink text-base">{isBn ? "Agorɔfoɔ Aka (Payables)" : "Supplier Payables"}</h3>
-            <div className="divide-y divide-nv-100">
-              {suppliers.filter(s => s.due > 0).map(s => (
-                <div key={s.id} className="py-2.5 flex justify-between items-center text-xs sm:text-sm">
-                  <div>
-                    <div className="font-bold text-ink">{s.name}</div>
-                    <div className="text-[10px] text-ink">{s.contact}</div>
-                  </div>
-                  <div className="num font-bold text-ink">{formatTaka(s.due)}</div>
-                </div>
-              ))}
-            </div>
-          </div>
+          ))}
         </div>
       )}
 
-      {/* 7. Discounts Tab (Feature 3: Non-Cash & Feature 4: Cash Discounts) */}
+      {/* ---------------- Discounts (Features 3 & 4) ---------------- */}
       {activeTab === "discounts" && (
-        <div className="space-y-5">
-          {/* Controls Bar: Period & Thresholds */}
-          <div className="bg-white p-3.5 rounded-2xl border border-nv-200 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5 bg-nv-100 p-1 rounded-xl">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="inline-flex items-center p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
               {(["today", "week", "month", "all"] as const).map(p => (
                 <button
                   key={p}
                   onClick={() => setDiscountPeriod(p)}
-                  className={`px-3 py-1 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
-                    discountPeriod === p ? "bg-white text-ink shadow-2xs" : "text-ink/60 hover:text-ink"
+                  className={`px-2.5 sm:px-3 py-1 rounded-md text-xs whitespace-nowrap cursor-pointer ${
+                    discountPeriod === p ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
                   }`}
                 >
-                  {p === "today" ? "Today" : p === "week" ? "This Week" : p === "month" ? "This Month" : "All Time"}
+                  {p === "today" ? (isBn ? "Ɛnnɛ" : "Today") : p === "week" ? (isBn ? "Nna 7" : "7 days") : p === "month" ? (isBn ? "Bosome" : "Month") : isBn ? "Nyinaa" : "All"}
                 </button>
               ))}
             </div>
-
             <button
-              onClick={() => setShowDiscountThresholdModal(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 border border-nv-200 rounded-xl text-xs font-semibold text-ink bg-white hover:bg-nv-50 transition-fast cursor-pointer"
+              onClick={() => {
+                setCashThresholdInput(String(settings.cashDiscountMonthlyThreshold || 1000));
+                setNonCashThresholdInput(String(settings.nonCashDiscountMonthlyThreshold || 500));
+                setShowDiscountThresholdModal(true);
+              }}
+              className="text-xs font-semibold text-em-700 hover:text-em-800 cursor-pointer whitespace-nowrap"
             >
-              <Sliders size={14} />
-              <span>Configure Thresholds</span>
+              {isBn ? "Sesa botae" : "Edit limits"}
             </button>
           </div>
 
-          {/* Threshold Alerts */}
-          {cashDiscountSummary.isThresholdReached && (
-            <div className="p-3.5 bg-ac-50 border border-ac-200 rounded-2xl flex items-center gap-2.5 text-xs text-ink">
-              <AlertCircle size={18} className="text-ac-700 flex-shrink-0" />
-              <div>
-                <span className="font-bold block">Cash Discount Threshold Reached</span>
-                <span>Monthly cash discounts ({formatTaka(cashDiscountSummary.totalDiscountValue)}) have reached your configured limit of {formatTaka(cashDiscountSummary.threshold)}.</span>
-              </div>
-            </div>
-          )}
-
-          {nonCashDiscountSummary.isThresholdReached && (
-            <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-2xl flex items-center gap-2.5 text-xs text-amber-950">
-              <AlertCircle size={18} className="text-amber-700 flex-shrink-0" />
-              <div>
-                <span className="font-bold block">Non-Cash Discount Threshold Reached</span>
-                <span>Monthly value of free products ({formatTaka(nonCashDiscountSummary.totalValue)}) has reached your configured limit of {formatTaka(nonCashDiscountSummary.threshold)}.</span>
-              </div>
-            </div>
-          )}
-
-          {/* KPI Summary Cards */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div className="bg-white rounded-2xl p-4 shadow-sm border border-nv-200">
-              <div className="text-xs text-ink/70 font-medium mb-1">Cash Discounts ({discountPeriod})</div>
-              <div className="num text-lg sm:text-xl font-bold text-ink">{formatTaka(cashDiscountSummary.totalDiscountValue)}</div>
-              <span className="text-[10px] text-ink/50">Avg {tNum(cashDiscountSummary.averageDiscountPercentage)}% on discounted sales</span>
-            </div>
-
-            <div className="bg-white rounded-2xl p-4 shadow-sm border border-nv-200">
-              <div className="text-xs text-ink/70 font-medium mb-1">Monthly Cash Limit</div>
-              <div className="num text-lg sm:text-xl font-bold text-ink">{formatTaka(cashDiscountSummary.threshold)}</div>
-              <span className="text-[10px] text-ink/50">{tNum(cashDiscountSummary.thresholdProgressPct)}% of limit utilized</span>
-            </div>
-
-            <div className="bg-white rounded-2xl p-4 shadow-sm border border-nv-200">
-              <div className="text-xs text-ink/70 font-medium mb-1">Free Items Value ({discountPeriod})</div>
-              <div className="num text-lg sm:text-xl font-bold text-amber-900">{formatTaka(nonCashDiscountSummary.totalValue)}</div>
-              <span className="text-[10px] text-ink/50">{tNum(nonCashDiscountSummary.totalFreeUnits)} free units given away</span>
-            </div>
-
-            <div className="bg-white rounded-2xl p-4 shadow-sm border border-nv-200">
-              <div className="text-xs text-ink/70 font-medium mb-1">Monthly Free Item Limit</div>
-              <div className="num text-lg sm:text-xl font-bold text-ink">{formatTaka(nonCashDiscountSummary.threshold)}</div>
-              <span className="text-[10px] text-ink/50">{tNum(nonCashDiscountSummary.thresholdProgressPct)}% of limit utilized</span>
-            </div>
-          </div>
-
-          {/* Detailed Discounts Audit Table */}
-          <div className="bg-white rounded-2xl shadow-sm border border-nv-200 overflow-hidden">
-            <div className="p-4 border-b border-nv-100 flex items-center justify-between">
-              <h3 className="font-display font-bold text-ink text-sm">Discounts Audit Log (Cash & Free Products)</h3>
-              <span className="text-xs font-semibold text-ink/60">
-                {cashDiscountsList.length + nonCashDiscountsList.length} transactions
-              </span>
-            </div>
-
-            {cashDiscountsList.length === 0 && nonCashDiscountsList.length === 0 ? (
-              <div className="p-10 text-center text-xs text-ink/60">
-                No discounts recorded in the selected period.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-nv-50/75 border-b border-nv-200 text-[11px] font-bold text-ink/70 uppercase tracking-wider">
-                      <th className="py-2.5 px-3.5">Date / Invoice</th>
-                      <th className="py-2.5 px-3">Customer</th>
-                      <th className="py-2.5 px-3">Type</th>
-                      <th className="py-2.5 px-3">Product / Detail</th>
-                      <th className="py-2.5 px-3">Free Qty</th>
-                      <th className="py-2.5 px-3">Non-Cash Value</th>
-                      <th className="py-2.5 px-3">Cash Discount</th>
-                      <th className="py-2.5 px-3.5 text-right">Bill Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-nv-100">
-                    {nonCashDiscountsList.map((nc, idx) => (
-                      <tr key={`nc-${idx}`} className="hover:bg-nv-50/60 transition-colors">
-                        <td className="py-3 px-3.5 font-bold text-ink">
-                          <div>{nc.invoiceNo}</div>
-                          <div className="text-[10px] text-ink/50 font-normal">{nc.date}</div>
-                        </td>
-                        <td className="py-3 px-3 text-ink font-medium">{nc.customer}</td>
-                        <td className="py-3 px-3">
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-200">
-                            Free Extra Product
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 text-ink">{nc.productName} (paid {nc.paidQuantity})</td>
-                        <td className="py-3 px-3 num font-bold text-amber-900">+{tNum(nc.freeQuantity)} pcs</td>
-                        <td className="py-3 px-3 num font-bold text-amber-900">+{formatTaka(nc.totalDiscountValue)}</td>
-                        <td className="py-3 px-3 text-ink/40">—</td>
-                        <td className="py-3 px-3.5 text-right text-ink/60">—</td>
-                      </tr>
-                    ))}
-
-                    {cashDiscountsList.map((cd, idx) => (
-                      <tr key={`cd-${idx}`} className="hover:bg-nv-50/60 transition-colors">
-                        <td className="py-3 px-3.5 font-bold text-ink">
-                          <div>{cd.invoiceNo}</div>
-                          <div className="text-[10px] text-ink/50 font-normal">{cd.date}</div>
-                        </td>
-                        <td className="py-3 px-3 text-ink font-medium">{cd.customer}</td>
-                        <td className="py-3 px-3">
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-nv-100 text-ink border border-nv-200">
-                            Cash Discount
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 text-ink">Bill subtotal: {formatTaka(cd.originalAmount)}</td>
-                        <td className="py-3 px-3 text-ink/40">—</td>
-                        <td className="py-3 px-3 text-ink/40">—</td>
-                        <td className="py-3 px-3 num font-bold text-ink">-{formatTaka(cd.discountValue)} ({tNum(cd.discountPercentage)}%)</td>
-                        <td className="py-3 px-3.5 text-right font-bold text-ink">{formatTaka(cd.finalAmount)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* 8. Performance Comparison & Recommendations Tab (Feature 7) */}
-      {activeTab === "comparison" && (
-        <div className="space-y-5">
-          {/* Period Selector & Desired Improvement Input */}
-          <div className="bg-white p-4 rounded-2xl border border-nv-200 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5 bg-nv-100 p-1 rounded-xl">
+          {/* Totals + monthly limits in one card */}
+          <div className={card}>
+            <div className="grid grid-cols-2 divide-x divide-nv-100">
               {[
-                { id: "month" as const, label: "This Month vs Last Month" },
-                { id: "30days" as const, label: "Current 30D vs Prev 30D" },
-                { id: "year" as const, label: "This Year vs Last Year" },
-              ].map(p => (
-                <button
-                  key={p.id}
-                  onClick={() => setComparisonPeriod(p.id)}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
-                    comparisonPeriod === p.id ? "bg-white text-ink shadow-2xs" : "text-ink/60 hover:text-ink"
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-2 text-xs">
-              <span className="font-bold text-ink">Desired Improvement Target:</span>
-              <input
-                type="number"
-                min="1"
-                max="100"
-                value={desiredImprovementPct}
-                onChange={e => setDesiredImprovementPct(Math.max(1, Number(e.target.value)))}
-                className="w-16 px-2 py-1 bg-nv-50 border border-nv-200 rounded-lg text-ink font-bold text-center"
-              />
-              <span className="font-bold text-ink">%</span>
-            </div>
-          </div>
-
-          {/* Comparative Metrics Table */}
-          <div className="bg-white rounded-2xl shadow-sm border border-nv-200 overflow-hidden">
-            <div className="p-4 border-b border-nv-100">
-              <h3 className="font-display font-bold text-ink text-sm">Equivalent Period Performance Comparison</h3>
-              <p className="text-[11px] text-ink/60">Comparing current period directly against previous benchmark period</p>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-nv-50/75 border-b border-nv-200 text-[11px] font-bold text-ink/70 uppercase tracking-wider">
-                    <th className="py-2.5 px-3.5">Metric</th>
-                    <th className="py-2.5 px-3">Current Period</th>
-                    <th className="py-2.5 px-3">Previous Period</th>
-                    <th className="py-2.5 px-3">Variance / Change</th>
-                    <th className="py-2.5 px-3.5 text-right">Target Gap</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-nv-100 font-medium">
-                  <tr>
-                    <td className="py-3 px-3.5 font-bold text-ink">Revenue</td>
-                    <td className="py-3 px-3 num font-bold text-ink">{formatTaka(comparisonResult.current.revenue)}</td>
-                    <td className="py-3 px-3 num text-ink/70">{formatTaka(comparisonResult.previous.revenue)}</td>
-                    <td className="py-3 px-3 num font-bold text-em-700">+{tNum(comparisonResult.changes.revenuePct)}%</td>
-                    <td className="py-3 px-3.5 text-right font-semibold text-ink">
-                      {comparisonResult.changes.revenuePct >= desiredImprovementPct
-                        ? <span className="text-em-700">✓ Target Achieved</span>
-                        : <span className="text-amber-800">{(desiredImprovementPct - comparisonResult.changes.revenuePct).toFixed(1)}% to target</span>}
-                    </td>
-                  </tr>
-
-                  <tr>
-                    <td className="py-3 px-3.5 font-bold text-ink">Sales Transactions</td>
-                    <td className="py-3 px-3 num font-bold text-ink">{tNum(comparisonResult.current.salesCount)}</td>
-                    <td className="py-3 px-3 num text-ink/70">{tNum(comparisonResult.previous.salesCount)}</td>
-                    <td className="py-3 px-3 num font-semibold text-ink">+{tNum(comparisonResult.changes.salesCountPct)}%</td>
-                    <td className="py-3 px-3.5 text-right text-ink/50">—</td>
-                  </tr>
-
-                  <tr>
-                    <td className="py-3 px-3.5 font-bold text-ink">Gross Profit</td>
-                    <td className="py-3 px-3 num font-bold text-ink">{formatTaka(comparisonResult.current.grossProfit)}</td>
-                    <td className="py-3 px-3 num text-ink/70">{formatTaka(comparisonResult.previous.grossProfit)}</td>
-                    <td className="py-3 px-3 num font-bold text-em-700">+{tNum(comparisonResult.changes.grossProfitPct)}%</td>
-                    <td className="py-3 px-3.5 text-right text-ink/50">—</td>
-                  </tr>
-
-                  <tr>
-                    <td className="py-3 px-3.5 font-bold text-ink">Profit Margin %</td>
-                    <td className="py-3 px-3 num font-bold text-ink">{tNum(comparisonResult.current.profitMarginPct)}%</td>
-                    <td className="py-3 px-3 num text-ink/70">{tNum(comparisonResult.previous.profitMarginPct)}%</td>
-                    <td className="py-3 px-3 num font-semibold text-ink">{tNum(comparisonResult.changes.profitMarginDiff)} pts</td>
-                    <td className="py-3 px-3.5 text-right text-ink/50">—</td>
-                  </tr>
-
-                  <tr>
-                    <td className="py-3 px-3.5 font-bold text-ink">Operating Expenses</td>
-                    <td className="py-3 px-3 num font-bold text-ink">{formatTaka(comparisonResult.current.operatingExpenses)}</td>
-                    <td className="py-3 px-3 num text-ink/70">{formatTaka(comparisonResult.previous.operatingExpenses)}</td>
-                    <td className="py-3 px-3 num font-semibold text-ink">+{tNum(comparisonResult.changes.operatingExpensesPct)}%</td>
-                    <td className="py-3 px-3.5 text-right text-ink/50">—</td>
-                  </tr>
-
-                  <tr>
-                    <td className="py-3 px-3.5 font-bold text-purple-900">Non-Operational Outflows</td>
-                    <td className="py-3 px-3 num font-bold text-purple-800">{formatTaka(comparisonResult.current.nonOperatingExpenses)}</td>
-                    <td className="py-3 px-3 num text-ink/70">{formatTaka(comparisonResult.previous.nonOperatingExpenses)}</td>
-                    <td className="py-3 px-3 num font-semibold text-purple-700">+{tNum(comparisonResult.changes.nonOperatingExpensesPct)}%</td>
-                    <td className="py-3 px-3.5 text-right text-purple-900 font-semibold">{((comparisonResult.current.nonOperatingExpenses / Math.max(1, comparisonResult.current.revenue)) * 100).toFixed(1)}% of rev</td>
-                  </tr>
-
-                  <tr>
-                    <td className="py-3 px-3.5 font-bold text-ink">Cash Discounts</td>
-                    <td className="py-3 px-3 num font-bold text-ink">{formatTaka(comparisonResult.current.cashDiscounts)}</td>
-                    <td className="py-3 px-3 num text-ink/70">{formatTaka(comparisonResult.previous.cashDiscounts)}</td>
-                    <td className="py-3 px-3 num font-semibold text-ink">+{tNum(comparisonResult.changes.cashDiscountsPct)}%</td>
-                    <td className="py-3 px-3.5 text-right text-ink/50">—</td>
-                  </tr>
-
-                  <tr>
-                    <td className="py-3 px-3.5 font-bold text-amber-900">Free Bonus Products Value</td>
-                    <td className="py-3 px-3 num font-bold text-amber-900">{formatTaka(comparisonResult.current.nonCashDiscounts)}</td>
-                    <td className="py-3 px-3 num text-ink/70">{formatTaka(comparisonResult.previous.nonCashDiscounts)}</td>
-                    <td className="py-3 px-3 num font-semibold text-amber-800">+{tNum(comparisonResult.changes.nonCashDiscountsPct)}%</td>
-                    <td className="py-3 px-3.5 text-right text-ink/50">—</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Deterministic Data-Driven Recommendations (3–5 items) */}
-          <div className="bg-white rounded-2xl shadow-sm border border-nv-200 p-5 space-y-3">
-            <div>
-              <h3 className="font-display font-bold text-ink text-sm">Actionable Business Recommendations</h3>
-              <p className="text-[11px] text-ink/60">Data-driven actions based on current inventory rates and financial patterns</p>
-            </div>
-
-            <div className="space-y-2.5">
-              {comparisonResult.recommendations.map(rec => (
-                <div
-                  key={rec.id}
-                  className={`p-3.5 rounded-2xl border flex items-start gap-3 transition-colors ${
-                    rec.type === "positive"
-                      ? "bg-em-50/70 border-em-200 text-em-950"
-                      : rec.type === "warning"
-                      ? "bg-amber-50/70 border-amber-200 text-amber-950"
-                      : "bg-nv-50 border-nv-200 text-ink"
-                  }`}
-                >
-                  <div className="w-2 h-2 rounded-full bg-current mt-1.5 flex-shrink-0" />
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-xs">{rec.title}</span>
-                      <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold uppercase tracking-wider ${
-                        rec.type === "positive" ? "bg-em-200 text-em-900" : rec.type === "warning" ? "bg-amber-200 text-amber-900" : "bg-nv-200 text-ink"
-                      }`}>
-                        {rec.type}
-                      </span>
-                    </div>
-                    <p className="text-xs text-ink/80 mt-0.5">{rec.message}</p>
+                {
+                  label: isBn ? "Sika teɛ" : "Cash discounts",
+                  value: cashDiscountSummary.totalDiscountValue,
+                  sub: `${formatTaka(checkoutTotal)} ${isBn ? "bill so" : "off bills"} · ${formatTaka(haggleTotal)} ${isBn ? "boɔ so" : "haggled"}`,
+                  month: monthCash.totalDiscountValue,
+                  limit: monthCash.threshold,
+                  pct: monthCash.thresholdProgressPct,
+                  reached: monthCash.isThresholdReached,
+                },
+                {
+                  label: isBn ? "Nneɛma kwa" : "Free extras",
+                  value: nonCashDiscountSummary.totalValue,
+                  sub: `${isBn ? "Nneɛma" : "Units"} ${tNum(nonCashDiscountSummary.totalFreeUnits)} · ${isBn ? "Ka" : "Cost"} ${formatTaka(Math.round(freeCostValue))}`,
+                  month: monthFree.totalValue,
+                  limit: monthFree.threshold,
+                  pct: monthFree.thresholdProgressPct,
+                  reached: monthFree.isThresholdReached,
+                },
+              ].map(c => (
+                <div key={c.label} className="p-4 sm:p-5 min-w-0">
+                  <div className="text-xs text-ink/55">{c.label}</div>
+                  <div className="num text-xl font-bold text-ink mt-0.5 truncate">{formatTaka(Math.round(c.value))}</div>
+                  <div className="text-[11px] text-ink/45 mt-0.5 truncate">{c.sub}</div>
+                  <div className="h-1 rounded-full bg-nv-100 overflow-hidden mt-3">
+                    <div
+                      className={`h-full rounded-full ${c.reached ? "bg-ink" : c.pct >= 80 ? "bg-em-300" : "bg-em-700"}`}
+                      style={{ width: `${Math.min(100, c.pct)}%` }}
+                    />
+                  </div>
+                  <div className={`num text-[11px] mt-1 ${c.reached ? "text-ink font-semibold" : c.pct >= 80 ? "text-ink font-semibold" : "text-ink/45"}`}>
+                    {formatTaka(Math.round(c.month))} / {formatTaka(c.limit)} {isBn ? "bosome yi" : "this month"}
                   </div>
                 </div>
               ))}
             </div>
           </div>
-        </div>
-      )}
 
-      {/* Discount Threshold Configuration Modal */}
-      {showDiscountThresholdModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl w-full max-w-sm shadow-2xl border border-nv-200 p-5 space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-nv-100">
-              <h3 className="font-bold text-ink text-sm">Configure Monthly Discount Limits</h3>
-              <button onClick={() => setShowDiscountThresholdModal(false)} className="text-ink/60 hover:text-ink cursor-pointer">
-                <X size={18} />
-              </button>
-            </div>
-            <p className="text-xs text-ink/70">
-              Receive alert notifications when cash discounts or free extra items reach your monthly spending caps.
-            </p>
-            <form
-              onSubmit={e => {
-                e.preventDefault();
-                const cashVal = Number(cashThresholdInput);
-                const nonCashVal = Number(nonCashThresholdInput);
-                updateSettings({
-                  cashDiscountMonthlyThreshold: !isNaN(cashVal) && cashVal > 0 ? cashVal : 1000,
-                  nonCashDiscountMonthlyThreshold: !isNaN(nonCashVal) && nonCashVal > 0 ? nonCashVal : 500,
-                });
-                setShowDiscountThresholdModal(false);
-                toast({ type: "success", title: "Thresholds Saved" });
-              }}
-              className="space-y-3 text-xs"
-            >
-              <div>
-                <label className="font-semibold text-ink block mb-1">Monthly Cash Discount Threshold (₵):</label>
-                <input
-                  type="number"
-                  min="50"
-                  required
-                  value={cashThresholdInput}
-                  onChange={e => setCashThresholdInput(e.target.value)}
-                  className="w-full px-3 py-2 bg-nv-50 border border-nv-200 rounded-xl font-bold text-ink text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-ink block mb-1">Monthly Free Extra Items Threshold (₵):</label>
-                <input
-                  type="number"
-                  min="50"
-                  required
-                  value={nonCashThresholdInput}
-                  onChange={e => setNonCashThresholdInput(e.target.value)}
-                  className="w-full px-3 py-2 bg-nv-50 border border-nv-200 rounded-xl font-bold text-ink text-sm"
-                />
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowDiscountThresholdModal(false)}
-                  className="flex-1 py-2 border border-nv-200 rounded-xl font-semibold text-ink hover:bg-nv-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2 bg-em-700 hover:bg-em-800 text-white rounded-xl font-bold"
-                >
-                  Save Limits
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Interactive Tax Payment Modal */}
-      {showTaxPayModal && selectedTaxMonth && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div
-            className="bg-white rounded-3xl w-full max-w-md p-6 shadow-2xl border border-nv-200 space-y-4 animate-in zoom-in-95 duration-200"
-            onClick={e => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-nv-100">
-              <div className="flex items-center gap-2">
-                <Landmark className="text-em-700" size={20} />
-                <h3 className="font-display font-bold text-ink text-base">
-                  {isBn ? "Intanɛte GRA Tax & VAT Tua" : "NBR Tax & VAT e-Payment"}
-                </h3>
-              </div>
-              <button
-                onClick={() => setShowTaxPayModal(false)}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-ink/70 hover:text-ink hover:bg-nv-100"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleTaxPaymentSubmit} className="space-y-4 text-xs sm:text-sm">
-              <div className="p-3 bg-nv-50 rounded-2xl border border-nv-200 space-y-1">
-                <div className="text-xs text-ink/60">{isBn ? "Takisi Bere:" : "Tax Period:"}</div>
-                <div className="font-bold text-sm text-ink">
-                  {isBn
-                    ? `${selectedTaxMonth.monthBn} ${tNum(selectedTaxMonth.year)} (GRA e-VAT)`
-                    : `${selectedTaxMonth.month} ${selectedTaxMonth.year} (Mushak 9.1)`}
-                </div>
-                <div className="flex justify-between items-center pt-2 mt-1 border-t border-nv-200">
-                  <span className="text-ink/70 font-semibold">{isBn ? "Sika Pɔtee a Ɛsɛ sɛ Wotua:" : "Net Payable Amount:"}</span>
-                  <span className="num text-base font-bold text-em-700">{formatTaka(selectedTaxMonth.netPayable)}</span>
-                </div>
-              </div>
-
-              {/* Channel Selector */}
-              <div>
-                <label className="block font-semibold text-ink mb-1.5">
-                  {isBn ? "Paw Akatua Kwan" : "Select Payment Gateway"}
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    { id: "a-challan", label: "GRA Ghana.gov", sub: "GCB / BoG Portal" },
-                    { id: "bkash", label: "MTN MoMo GRA", sub: "e-Tax Direct" },
-                  ].map(ch => (
-                    <button
-                      key={ch.id}
-                      type="button"
-                      onClick={() => setTaxPayChannel(ch.id)}
-                      className={`p-2.5 rounded-xl border text-left transition-colors ${
-                        taxPayChannel === ch.id
-                          ? "border-em-600 bg-em-50/50 text-ink font-bold"
-                          : "border-nv-200 bg-white text-ink/70 hover:bg-nv-50"
-                      }`}
-                    >
-                      <div className="text-xs">{ch.label}</div>
-                      <div className="text-[10px] text-ink/50">{ch.sub}</div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Challan No / Trx ID */}
-              <div>
-                <label className="block font-semibold text-ink mb-1">
-                  {isBn ? "GRA Challan / MoMo Reference No." : "GRA Challan / MoMo Reference No."}
-                </label>
-                <input
-                  type="text"
-                  value={taxChallanInput}
-                  onChange={e => setTaxChallanInput(e.target.value)}
-                  placeholder="e.g. GRA-CHL-9982710 or MOMO-GRA"
-                  className="w-full border border-nv-200 rounded-xl px-3.5 py-2 font-mono text-xs focus:border-em-500 bg-white"
-                />
-                <span className="text-[10px] text-ink/50 mt-1 block">
-                  {isBn ? "Kora no afie sɛ wobɛnya GRA Tax Receipt ID automatic." : "Leave blank to auto-generate a valid GRA Tax Receipt ID."}
+          {/* Last 7 days */}
+          <div className={`${card} p-4 sm:p-5`}>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-display font-bold text-ink text-sm">{isBn ? "Nna 7 a atwam" : "Last 7 days"}</h3>
+              <div className="flex items-center gap-3 text-[11px] text-ink/50">
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-em-700" /> {isBn ? "Sika" : "Cash"}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-em-300" /> {isBn ? "Kwa" : "Free"}
                 </span>
               </div>
+            </div>
+            <div className="space-y-2.5">
+              {discountDays.map(d => (
+                <div key={d.dayStart} className="grid grid-cols-[3rem_1fr_4.5rem] items-center gap-3">
+                  <span className="text-xs text-ink/55 truncate">{d.label}</span>
+                  <div className="h-2 rounded-full bg-nv-100 overflow-hidden flex">
+                    <div className="h-full bg-em-700" style={{ width: `${(d.cash / maxDay) * 100}%` }} />
+                    <div className="h-full bg-em-300" style={{ width: `${(d.nonCash / maxDay) * 100}%` }} />
+                  </div>
+                  <span className="num text-xs font-semibold text-ink text-right">{formatTaka(Math.round(d.cash + d.nonCash))}</span>
+                </div>
+              ))}
+            </div>
+          </div>
 
-              <div className="flex gap-2 pt-2 border-t border-nv-100">
-                <button
-                  type="button"
-                  onClick={() => setShowTaxPayModal(false)}
-                  className="flex-1 py-2.5 border border-nv-200 rounded-xl text-ink font-semibold hover:bg-nv-50"
-                >
-                  {isBn ? "Gyae (Cancel)" : "Cancel"}
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 bg-em-600 hover:bg-em-700 text-white rounded-xl font-bold shadow-md transition-colors"
-                >
-                  {isBn ? "Si Takisi Tua No So Dua" : "Confirm Tax Payment"}
-                </button>
-              </div>
-            </form>
+          {/* Ledger */}
+          <div className={`${card} overflow-hidden`}>
+            {listHeader(isBn ? "Teɛ nhoma" : "Discount ledger", `${tNum(ledger.length)}`)}
+            <div className="divide-y divide-nv-100 max-h-[28rem] overflow-y-auto">
+              {ledger.map(r => (
+                <div key={r.key} className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-ink truncate">
+                      {r.customer}
+                      <span className="ml-1.5 text-[11px] font-medium text-ink/45">· {r.free ? (isBn ? "kwa" : "free extra") : isBn ? "sika teɛ" : "cash"}</span>
+                    </div>
+                    <div className="text-xs text-ink/50 truncate mt-0.5">
+                      {r.invoiceNo} · {r.date} · {r.detail}
+                    </div>
+                  </div>
+                  <div className="num text-sm font-bold text-ink flex-shrink-0">{formatTaka(r.value)}</div>
+                </div>
+              ))}
+              {ledger.length === 0 && <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Teɛ biara nni bere yi mu" : "No discounts in this period."}</div>}
+            </div>
           </div>
         </div>
       )}
+
+      {/* ---------------- Tax ---------------- */}
+      {activeTab === "tax" && (
+        <div className="space-y-4">
+          <div className={`${card} overflow-hidden`}>
+            <div className="grid grid-cols-2 divide-x divide-nv-100">
+              <div className="p-4 sm:p-5 min-w-0">
+                <div className="text-[13px] font-medium text-ink/60">{isBn ? "VAT a wobɛtua" : "VAT to pay"}</div>
+                <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(currentNetVatPayable)}</div>
+              </div>
+              <div className="p-4 sm:p-5 min-w-0">
+                <div className="text-[13px] font-medium text-ink/60">{isBn ? "Woatua afe yi" : "Paid this year"}</div>
+                <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(totalTaxPaidThisYear)}</div>
+              </div>
+            </div>
+            <div className="px-4 sm:px-5 py-1 border-t border-nv-100 divide-y divide-nv-100">
+              {line(isBn ? "Tɔn a takisi wɔ so" : "Taxable sales", formatTaka(totalRevenue), { muted: true })}
+              {line(isBn ? "VAT a wɔagye" : "Output VAT", formatTaka(totalSalesVatCollected), { muted: true })}
+              {line(isBn ? "Input VAT a ɛsan ba" : "Input VAT credit", `−${formatTaka(totalInputVatRebate)}`, { muted: true })}
+            </div>
+          </div>
+
+          <div className={`${card} overflow-hidden`}>
+            {listHeader(isBn ? "GRA VAT bosome biara" : "Monthly returns")}
+            <div className="divide-y divide-nv-100">
+              {taxRecords.map(rec => (
+                <button
+                  key={rec.id}
+                  onClick={() => {
+                    setTaxChallanInput("");
+                    setTaxPayChannel("a-challan");
+                    setSelectedTaxMonth(rec);
+                  }}
+                  className="w-full px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-left hover:bg-nv-50 cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-ink">{isBn ? `${rec.monthBn} ${rec.year}` : `${rec.month} ${rec.year}`}</div>
+                    <div className="text-xs text-ink/50 truncate mt-0.5">
+                      {rec.status === "paid" ? `${isBn ? "Wɔatua" : "Paid"} ${rec.paidDate || ""}` : isBn ? "Ɛsɛ sɛ wotua" : "Due"}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <div className="text-right">
+                      <div className="num text-sm font-bold text-ink">{formatTaka(rec.netPayable)}</div>
+                      <div className={`text-xs mt-0.5 ${rec.status === "paid" ? "text-em-700" : "text-ink font-semibold"}`}>
+                        {rec.status === "paid" ? (isBn ? "Wɔatua" : "Paid") : isBn ? "Tua" : "Pay now"}
+                      </div>
+                    </div>
+                    <ChevronRight size={16} className="text-ink/25" />
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ---------------- Discount limits ---------------- */}
+      <BottomSheet
+        open={showDiscountThresholdModal}
+        onClose={() => setShowDiscountThresholdModal(false)}
+        title={isBn ? "Teɛ bosome botae" : "Monthly discount limits"}
+        subtitle={isBn ? "Yɛbɛbɔ wo kɔkɔ wɔ 80% ne 100%" : "You get a reminder at 80% and when a limit is reached"}
+        footer={
+          <button
+            onClick={() => {
+              const cashVal = Number(cashThresholdInput);
+              const nonCashVal = Number(nonCashThresholdInput);
+              updateSettings({
+                cashDiscountMonthlyThreshold: cashVal > 0 ? cashVal : 1000,
+                nonCashDiscountMonthlyThreshold: nonCashVal > 0 ? nonCashVal : 500,
+              });
+              setShowDiscountThresholdModal(false);
+              toast({ type: "success", title: isBn ? "Wɔakora botae no" : "Limits saved" });
+            }}
+            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Check size={18} /> {isBn ? "Kora" : "Save limits"}
+          </button>
+        }
+      >
+        <div className="space-y-4">
+          {[
+            { label: isBn ? "Sika teɛ (bosome biara)" : "Cash discounts per month", value: cashThresholdInput, set: setCashThresholdInput },
+            { label: isBn ? "Nneɛma kwa (bosome biara)" : "Free extras per month", value: nonCashThresholdInput, set: setNonCashThresholdInput },
+          ].map(f => (
+            <div key={f.label}>
+              <label className="block text-xs font-semibold text-ink/70 mb-1.5">{f.label}</label>
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={f.value}
+                  onChange={e => f.set(e.target.value)}
+                  className="num w-full h-11 pl-7 pr-3 bg-nv-50 border border-nv-200 rounded-xl text-sm font-bold text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </BottomSheet>
+
+      {/* ---------------- One VAT return ---------------- */}
+      <BottomSheet
+        open={!!selectedTaxMonth}
+        onClose={() => setSelectedTaxMonth(null)}
+        title={selectedTaxMonth ? (isBn ? `${selectedTaxMonth.monthBn} ${selectedTaxMonth.year}` : `${selectedTaxMonth.month} ${selectedTaxMonth.year}`) : ""}
+        subtitle={isBn ? "GRA VAT return" : "GRA VAT return"}
+        footer={
+          selectedTaxMonth?.status === "due" ? (
+            <button
+              onClick={handleTaxPaymentSubmit}
+              className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Check size={18} /> {isBn ? "Kyerɛw sɛ woatua" : "Record payment"} · <span className="num">{formatTaka(selectedTaxMonth.netPayable)}</span>
+            </button>
+          ) : (
+            <button onClick={() => setSelectedTaxMonth(null)} className="w-full h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
+              {isBn ? "To mu" : "Close"}
+            </button>
+          )
+        }
+      >
+        {selectedTaxMonth && (
+          <div className="space-y-4">
+            <div>
+              <div className="text-xs text-ink/55">{isBn ? "VAT a wobɛtua" : "VAT to pay"}</div>
+              <div className="num text-2xl font-bold text-ink mt-0.5">{formatTaka(selectedTaxMonth.netPayable)}</div>
+            </div>
+            <div className="divide-y divide-nv-100 border-y border-nv-100">
+              {line(isBn ? "Tɔn" : "Sales", formatTaka(selectedTaxMonth.turnover), { muted: true })}
+              {line(isBn ? "Output VAT" : "Output VAT", formatTaka(selectedTaxMonth.outputVat), { muted: true })}
+              {line(isBn ? "Input VAT a ɛsan ba" : "Input VAT credit", `−${formatTaka(selectedTaxMonth.inputRebate)}`, { muted: true })}
+            </div>
+
+            {selectedTaxMonth.status === "paid" ? (
+              <div className="rounded-xl bg-nv-50 border border-nv-200 px-3.5 py-3 space-y-1 text-sm">
+                <div className="flex justify-between gap-3">
+                  <span className="text-ink/55">{isBn ? "Wɔatua" : "Paid on"}</span>
+                  <span className="text-ink font-medium">{selectedTaxMonth.paidDate}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-ink/55">{isBn ? "Kwan" : "Via"}</span>
+                  <span className="text-ink font-medium text-right">{selectedTaxMonth.paymentMethod}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-ink/55">{isBn ? "Nɔma" : "Reference"}</span>
+                  <span className="num text-ink font-medium">{selectedTaxMonth.challanNo}</span>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div>
+                  <label className="block text-xs font-semibold text-ink/70 mb-1.5">{isBn ? "Wotuaa wɔ he" : "Paid through"}</label>
+                  <div className="grid grid-cols-2 gap-1 p-1 bg-nv-100 rounded-xl">
+                    {[
+                      { id: "a-challan", label: "GRA portal" },
+                      { id: "bkash", label: "MTN MoMo" },
+                    ].map(ch => (
+                      <button
+                        key={ch.id}
+                        onClick={() => setTaxPayChannel(ch.id)}
+                        className={`h-9 rounded-lg text-xs cursor-pointer ${taxPayChannel === ch.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink/70 font-medium"}`}
+                      >
+                        {ch.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-ink/70 mb-1.5">
+                    {isBn ? "Akatua nɔma" : "Payment reference"} <span className="font-normal text-ink/40">({isBn ? "sɛ ɛwɔ hɔ" : "optional"})</span>
+                  </label>
+                  <input
+                    value={taxChallanInput}
+                    onChange={e => setTaxChallanInput(e.target.value)}
+                    placeholder="e.g. GRA-CHL-9982710"
+                    className="w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
+                  />
+                </div>
+                <p className="text-xs text-ink/45">
+                  {isBn
+                    ? "Tua wɔ GRA anaa MoMo so kan, na afei kyerɛw ha."
+                    : "Pay on the GRA portal or MoMo first, then record it here so your books match."}
+                </p>
+              </>
+            )}
+          </div>
+        )}
+      </BottomSheet>
     </div>
   );
 }

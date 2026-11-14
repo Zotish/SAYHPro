@@ -13,7 +13,21 @@ import {
   summarizeNonOperationalExpenses,
   calculateSalePriceAdvisory,
   comparePerformanceAndRecommend,
+  calculateRestockAdvisory,
+  predictVolumeScenario,
+  collectCashDiscounts,
+  collectNonCashDiscounts,
+  evaluateThreshold,
+  monthRange,
+  productMarginHistory,
+  priceForMargin,
+  comparisonRanges,
+  customComparisonRanges,
+  computePeriodMetrics,
+  buildImprovementPlan,
+  productSalesRate,
 } from "../src/utils/erpCalculations.ts";
+import { matchProductsFromText, matchBarcode, tokenize } from "../src/utils/productRecognition.ts";
 
 let passed = 0;
 let failed = 0;
@@ -235,6 +249,147 @@ const fastRec = compResult.recommendations.find(r => r.id === "rec-fast-stock");
 assert(!!fastRec, "Includes fast stock recommendation");
 const nonOpRec = compResult.recommendations.find(r => r.id === "rec-non-op");
 assert(!!nonOpRec, "Includes non-op outflow recommendation");
+
+
+console.log("\n=== 8. TEST: EXTENDED FEATURES (restock, volume, discounts, history, periods) ===");
+
+const ref = new Date("2026-11-11T12:00:00");
+const dayIso = (daysBack: number) => new Date(ref.getTime() - daysBack * 86400000).toISOString();
+
+// Free units leave stock: velocity runway counts them; sold units stay separate
+const mv = calculateStockMovements({
+  products: [{ id: 1, name: "Potato", stock: 20, min: 5 }, { id: 9, name: "Tailoring", stock: 0, type: "service" }],
+  sales: [{ date: "x", createdAt: dayIso(1), items: [{ name: "Potato", productId: 1, qty: 8, freeQty: 2 }] }],
+  periodDays: 10,
+  referenceDate: ref,
+});
+assert(mv.length === 1, "Services are excluded from stock movement");
+assert(mv[0].quantitySold === 8 && mv[0].freeQuantity === 2 && mv[0].timesSold === 1, "Sold, free and frequency counted separately");
+assert(mv[0].estimatedStockDurationDays === 20, "Runway uses sold + free units (20 ÷ 1/day = 20 days)");
+
+// Restock tiers from the real rate
+const restock = calculateRestockAdvisory({
+  products: [
+    { id: 1, name: "Milk", stock: 4, min: 10, buyPrice: 9.5, packSize: 48 },
+    { id: 2, name: "Rice", stock: 100, min: 5, buyPrice: 85 },
+  ],
+  sales: [{ date: "x", createdAt: dayIso(2), items: [{ name: "Milk", productId: 1, qty: 30 }] }],
+  referenceDate: ref,
+});
+const milk = restock.find(r => r.productId === 1)!;
+assert(milk.tier === "urgent", "Below minimum → urgent");
+assert(milk.suggestedQty % 48 === 0 && milk.suggestedQty > 0, "Suggested quantity rounds up to whole cartons");
+assert(restock.find(r => r.productId === 2)!.tier === "slow", "Stock with no sales → slow, don't buy");
+
+// Sales rate spreads over the days actually observed
+const rate = productSalesRate({ id: 1, name: "Milk" }, [{ date: "x", createdAt: dayIso(2), items: [{ name: "Milk", productId: 1, qty: 30 }] }], 30, ref);
+assert(rate.observedDays === 3 && rate.ratePerDay === 10, "Short history: 30 units over 3 observed days = 10/day");
+
+// Buying scenario: 5 cartons × 48 tins
+const sc = predictVolumeScenario(
+  { productName: "Milk", packs: 5, unitsPerPack: 48, costPerPack: 456, sellPricePerUnit: 12, ratePerDay: 10 },
+  { horizonDays: 14, cashAvailable: 4560 }
+);
+assert(sc.units === 240 && sc.totalInvestment === 2280, "5 cartons = 240 tins costing ₵2,280");
+assert(sc.unitsSoldInHorizon === 140 && sc.leftoverUnits === 100, "14 days at 10/day sells 140, leaves 100");
+assert(sc.profitInHorizon === 350 && sc.capitalTiedAtHorizon === 950, "Profit in horizon ₵350, ₵950 still on the shelf");
+assert(sc.sellOutDays === 24 && sc.risk === "medium" && sc.cashSharePct === 50, "Sells out in 24 days (medium risk), uses 50% of cash");
+
+// Cash discounts include haggled prices; free items valued at price and cost
+const discSales = [
+  {
+    id: "s1", invoiceNo: "INV-1", date: "x", createdAt: dayIso(0), customer: "A", subtotal: 100, grandTotal: 95, discount: 5, cashDiscount: 5,
+    items: [{ name: "Oil", qty: 2, price: 50, originalPrice: 52, buyPrice: 40, freeQty: 1, freeItemValue: 52 }],
+  },
+  {
+    id: "s2", invoiceNo: "INV-2", date: "x", createdAt: dayIso(40), customer: "B", subtotal: 50, grandTotal: 48, discount: 2,
+    items: [{ name: "Oil", qty: 1, price: 50 }],
+  },
+];
+const cd = collectCashDiscounts(discSales, monthRange(ref));
+assert(cd.length === 1 && cd[0].checkoutDiscount === 5 && cd[0].priceReduction === 4 && cd[0].discountValue === 9, "Month view: ₵5 off the bill + ₵4 haggled = ₵9");
+const nc = collectNonCashDiscounts(discSales, null);
+assert(nc[0].totalDiscountValue === 52 && nc[0].totalCostValue === 40, "Free item worth ₵52, cost the shop ₵40");
+
+const th = evaluateThreshold(850, 1000);
+assert(th.approaching && !th.reached && th.pct === 85, "85% of a limit is 'approaching', not reached");
+
+// Margin history before the current cost
+const hist = productMarginHistory(
+  { id: 7, name: "Frytol" },
+  [
+    { date: "x", items: [{ name: "Frytol", productId: 7, price: 135, buyPrice: 100 }] },
+    { date: "x", items: [{ name: "Frytol", productId: 7, price: 133, buyPrice: 100 }] },
+    { date: "x", items: [{ name: "Frytol", productId: 7, price: 135, buyPrice: 110 }] },
+  ],
+  { excludeCost: 110 }
+);
+assert(hist.samples === 2 && hist.lowestPct === 24.8, "Lowest margin before the cost rise = (133−100)/133 = 24.8%");
+assert(priceForMargin(110, 24.8) === 146.28, "Price to keep 24.8% on ₵110 cost = ₵146.28");
+
+// Equal back-to-back periods
+const pair = comparisonRanges("30days", ref);
+assert(pair.current.end - pair.current.start === pair.previous.end - pair.previous.start, "Comparison periods are equal length");
+assert(pair.previous.end === pair.current.start, "Periods are back to back");
+
+// Custom: last N months / years vs the same length before
+const six = customComparisonRanges(6, "months", new Date(2026, 10, 13));
+assert(new Date(six.current.start).getMonth() === 4 && new Date(six.current.start).getDate() === 14, "Last 6 months starts May 14 (for Nov 13)");
+assert(six.previous.end === six.current.start && new Date(six.previous.start).getMonth() === 10 && new Date(six.previous.start).getFullYear() === 2025, "6 months before starts Nov 14, 2025");
+const two = customComparisonRanges(2, "years", new Date(2026, 10, 13));
+assert(new Date(two.current.start).getFullYear() === 2024 && new Date(two.previous.start).getFullYear() === 2022, "Last 2 years vs the 2 years before");
+
+const metrics = computePeriodMetrics({
+  sales: discSales,
+  expenses: [
+    { amount: 20, date: "x", createdAt: dayIso(1), category: "Rent", type: "operational" },
+    { amount: 30, date: "x", createdAt: dayIso(1), category: "School Fees", type: "non-operational" },
+  ],
+  range: pair.current,
+});
+assert(metrics.revenue === 95 && metrics.salesCount === 1, "Period metrics only count sales inside the period");
+assert(metrics.operatingExpenses === 20 && metrics.nonOperatingExpenses === 30, "Personal spending kept out of operating expenses");
+assert(metrics.grossProfit === 95 - 120 && metrics.netProfit === -45, "COGS includes the free unit: 3 × ₵40");
+
+const plan = buildImprovementPlan({
+  metric: "revenue",
+  targetPct: 10,
+  current: { ...metrics, revenue: 1000 },
+  products: [{ id: 1, name: "Oil", buyPrice: 40, sellPrice: 52, stock: 30, min: 5 }],
+  sales: discSales,
+  range: pair.current,
+  referenceDate: ref,
+});
+assert(plan.baseline === 1000 && plan.target === 1100 && plan.gap === 100, "+10% on ₵1,000 → target ₵1,100, gap ₵100");
+assert(plan.levers.length > 0 && plan.coveredAmount > 0, "Plan proposes costed actions");
+
+const lossPlan = buildImprovementPlan({
+  metric: "netProfit",
+  targetPct: 15,
+  current: { ...metrics, netProfit: -1000 },
+  products: [{ id: 1, name: "Oil", buyPrice: 40, sellPrice: 52, stock: 30, min: 5 }],
+  sales: discSales,
+  range: pair.current,
+  referenceDate: ref,
+});
+assert(lossPlan.target === -850 && lossPlan.gap === 150, "+15% on a −₵1,000 loss → cut it to −₵850 (gap ₵150)");
+
+// ── 9. Camera product recognition (barcode + label text) ──
+const shelf = [
+  { id: 1, name: "Frytol Cooking Oil 5L", brand: "Wilmar", sku: "OIL-001", barcode: "89411000101" },
+  { id: 2, name: "Indomie Instant Noodles", brand: "De-United Foods", sku: "NOD-002", barcode: "89411000102" },
+  { id: 3, name: "Ideal Evaporated Milk 160g", brand: "Nestlé Ghana", sku: "DAI-003", barcode: "89411000103" },
+  { id: 4, name: "Milo Drink 400g", brand: "Nestlé Ghana", sku: "BEV-004", barcode: "89411000104" },
+];
+assert(matchBarcode("8941100-0103", shelf)?.product.id === 3, "Barcode match ignores dashes/spaces");
+assert(matchBarcode("0000", shelf) === null, "Unknown barcode → no match (never guesses)");
+assert(!tokenize("Net Wt 400g PACK").length, "Unit sizes and generic pack words are ignored");
+const frytolText = "FRYT0L\nPURE VEGETABLE\nCOOKING OIL\n5 Litres";
+assert(matchProductsFromText("FRYTOL Vegetable Cooking Oil", shelf)[0]?.product.id === 1, "Label text 'FRYTOL … OIL' → Frytol");
+assert(matchProductsFromText(frytolText, shelf)[0]?.product.id === 1, "OCR misread 'FRYT0L' still matches Frytol (1-letter tolerance)");
+assert(matchProductsFromText("instant noodles chicken flavour indomie", shelf)[0]?.product.id === 2, "Indomie label → Indomie");
+assert(matchProductsFromText("evaporated milk", shelf).length === 0, "Only generic words (no brand/first word) → no guess");
+assert(matchProductsFromText("", shelf).length === 0, "Empty OCR text → no match");
 
 console.log(`\nResults: ${passed} passed, ${failed} failed.\n`);
 if (failed > 0) process.exit(1);

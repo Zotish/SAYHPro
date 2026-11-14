@@ -140,7 +140,7 @@ export default function BusinessRatingModal({ isOpen, onClose, lang }: BusinessR
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
       <div
         className="bg-white rounded-3xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl border border-nv-200 overflow-hidden animate-in zoom-in-95 duration-200"
         onClick={e => e.stopPropagation()}
@@ -148,7 +148,7 @@ export default function BusinessRatingModal({ isOpen, onClose, lang }: BusinessR
         {/* Header */}
         <div className="p-4 sm:p-6 border-b border-nv-100 flex items-center justify-between bg-nv-50/70">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600 shadow-xs">
+            <div className="w-10 h-10 rounded-2xl bg-em-50 border border-em-200 flex items-center justify-center text-ink shadow-xs">
               <Award size={22} />
             </div>
             <div>
@@ -177,16 +177,16 @@ export default function BusinessRatingModal({ isOpen, onClose, lang }: BusinessR
         {/* Scrollable Content */}
         <div className="p-4 sm:p-6 space-y-6 overflow-y-auto flex-1">
           {/* Main Rating Overview Banner */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 bg-gradient-to-br from-amber-50/50 via-white to-em-50/30 border border-amber-200/80 rounded-2xl p-4 sm:p-5">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 bg-gradient-to-br from-em-50/50 via-white to-em-50/30 border border-em-200/80 rounded-2xl p-4 sm:p-5">
             {/* Score & Stars */}
             <div className="sm:col-span-5 flex flex-col items-center justify-center text-center sm:border-r border-nv-200 sm:pr-4">
               <div className="text-4xl sm:text-5xl font-black font-display text-ink tracking-tight flex items-baseline gap-1">
                 <span>{tNum(averageRating)}</span>
                 <span className="text-base text-ink/40 font-normal">/ {tNum(5)}</span>
               </div>
-              <div className="flex items-center gap-1 my-1.5 text-amber-500">
+              <div className="flex items-center gap-1 my-1.5 text-ink">
                 {[...Array(5)].map((_, i) => (
-                  <Star key={i} size={18} className="fill-amber-400 text-amber-400" />
+                  <Star key={i} size={18} className="fill-em-600 text-em-600" />
                 ))}
               </div>
               <div className="text-xs font-semibold text-ink">
@@ -209,11 +209,11 @@ export default function BusinessRatingModal({ isOpen, onClose, lang }: BusinessR
                     className="flex items-center gap-2 text-xs group hover:opacity-90 transition-opacity text-left w-full"
                   >
                     <span className="w-9 font-mono font-medium text-ink flex items-center gap-0.5">
-                      {tNum(stars)} <Star size={11} className="fill-amber-400 text-amber-400" />
+                      {tNum(stars)} <Star size={11} className="fill-em-600 text-em-600" />
                     </span>
                     <div className="flex-1 h-2 bg-nv-100 rounded-full overflow-hidden">
                       <div
-                        className="h-full bg-amber-400 group-hover:bg-amber-500 transition-all rounded-full"
+                        className="h-full bg-em-400 group-hover:bg-em-500 transition-all rounded-full"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -263,7 +263,7 @@ export default function BusinessRatingModal({ isOpen, onClose, lang }: BusinessR
                   key={st}
                   onClick={() => setFilterRating(st)}
                   className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors ${
-                    filterRating === st ? "bg-amber-500 text-white" : "bg-nv-100 text-ink hover:bg-nv-200"
+                    filterRating === st ? "bg-em-500 text-white" : "bg-nv-100 text-ink hover:bg-nv-200"
                   }`}
                 >
                   {tNum(st)} ★
@@ -300,12 +300,12 @@ export default function BusinessRatingModal({ isOpen, onClose, lang }: BusinessR
                         {rev.channel}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1 text-amber-400 mt-0.5">
+                    <div className="flex items-center gap-1 text-em-600 mt-0.5">
                       {[...Array(5)].map((_, i) => (
                         <Star
                           key={i}
                           size={13}
-                          className={i < rev.rating ? "fill-amber-400 text-amber-400" : "text-nv-200"}
+                          className={i < rev.rating ? "fill-em-600 text-em-600" : "text-ink/15"}
                         />
                       ))}
                       <span className="text-[11px] text-ink/60 ml-1">{rev.date}</span>

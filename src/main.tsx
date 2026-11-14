@@ -3,23 +3,25 @@ import ReactDOM from 'react-dom/client'
 import App from './App'
 import './index.css'
 
-// Register PWA Service Worker immediately (ensures activation without missing load event)
+// PWA service worker — production builds only. In development it would serve
+// cached code and hide your latest changes, so remove any that is left over.
 if ('serviceWorker' in navigator) {
-  const registerSW = () => {
-    navigator.serviceWorker
-      .register('/sw.js')
-      .then((registration) => {
-        console.log('Rahim Store PWA ServiceWorker registered with scope:', registration.scope)
-      })
-      .catch((error) => {
-        console.warn('Rahim Store PWA ServiceWorker registration failed:', error)
-      })
-  }
-
-  if (document.readyState === 'complete' || document.readyState === 'interactive') {
-    registerSW()
+  if (import.meta.env.PROD) {
+    const registerSW = () => {
+      navigator.serviceWorker
+        .register('/sw.js')
+        .catch((error) => console.warn('ServiceWorker registration failed:', error))
+    }
+    if (document.readyState === 'complete' || document.readyState === 'interactive') {
+      registerSW()
+    } else {
+      window.addEventListener('load', registerSW)
+    }
   } else {
-    window.addEventListener('load', registerSW)
+    navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => r.unregister()))
+    if ('caches' in window) {
+      caches.keys().then((keys) => keys.filter((k) => k.startsWith('rahim-store-pwa') || k.startsWith('haid-pwa')).forEach((k) => caches.delete(k)))
+    }
   }
 }
 

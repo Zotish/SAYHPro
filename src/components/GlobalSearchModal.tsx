@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { Search, X, Package, Users, Receipt, LayoutDashboard, Scan, ShoppingCart, Truck, CreditCard, Wallet, UserCheck, BarChart2, Settings, ArrowRight, Sparkles, MessageSquare, Landmark, Store, Globe2, ShieldAlert, Clock, Calculator, Sliders, Target } from "lucide-react";
+import { Search, X, Package, Users, Receipt, LayoutDashboard, Scan, ShoppingCart, Truck, CreditCard, Wallet, UserCheck, BarChart2, Settings, ArrowRight, Sparkles, MessageSquare, Landmark, Store, Globe2, ShieldAlert, Target, UtensilsCrossed, Scissors, Sprout
+} from "lucide-react";
 import { useApp } from "../context/AppContext";
 import ProductThumb from "./ProductThumb";
 
@@ -10,7 +11,7 @@ interface GlobalSearchModalProps {
 }
 
 export default function GlobalSearchModal({ isOpen, onClose, setScreen }: GlobalSearchModalProps) {
-  const { lang, products, customers, sales, settings, tNum, formatTaka } = useApp();
+  const { lang, products, customers, sales, settings, setCurrentInvoice, tNum, formatTaka } = useApp();
   const [query, setQuery] = useState("");
   const isBn = lang === "bn";
 
@@ -59,12 +60,11 @@ export default function GlobalSearchModal({ isOpen, onClose, setScreen }: Global
 
   const navigationItems = [
     { id: "dashboard", label: "Dashboard", labelBn: "Dwumadie Bea", icon: LayoutDashboard },
-    { id: "marketing", label: "SMS & Facebook Marketing Hub", labelBn: "Dawubɔ & SMS Kampaen", icon: MessageSquare },
-    { id: "delivery", label: "Delivery Aggregator (Ghana Post EMS, FedEx, DHL, Bolt)", labelBn: "Delivery & Nnoɔma Maneɛ", icon: Truck },
-    { id: "fintech", label: "Banking, SME Loans & GhQR Digital Payments", labelBn: "Sikakorabea, Bosea & GhQR Tua Ka", icon: Landmark },
-    { id: "reselling", label: "Reselling & Drop-Shipping Wholesale Catalog", labelBn: "Tɔn-Bio & Nnoɔma Dodoɔ Katalɔg", icon: Store },
-    { id: "website", label: "No-Code Website & Online Storefront Builder", labelBn: "Intanɛte Dukan & Wɛbsaet Si", icon: Globe2 },
-    { id: "alerts", label: "Monitoring & Smart Business Alert System", labelBn: "Nhwɛsoɔ & Dukan Ho Kɔkɔbɔ", icon: ShieldAlert },
+    { id: "marketing", label: "Marketing - SMS & Facebook", labelBn: "Dawubɔ", icon: MessageSquare },
+    { id: "delivery", label: "Delivery Hub - couriers & parcels", labelBn: "Kɔmafoɔ Hub", icon: Truck },
+    { id: "fintech", label: "Banking & Loans - accounts, loans, payment links", labelBn: "Sikakorabea, Bosea & GhQR Tua Ka", icon: Landmark },
+    { id: "reselling", label: "Reselling - wholesale catalog", labelBn: "Tɔ Na Tɔn", icon: Store },
+    { id: "alerts", label: "Business Alerts - monitoring rules", labelBn: "Kɔkɔbɔ", icon: ShieldAlert },
     { id: "pos", label: "POS / New Sale", labelBn: "POS / Tɔn Nnoɔma", icon: Scan },
     { id: "inventory", label: "Stock / Inventory", labelBn: "Akorae (Stock)", icon: Package },
     { id: "dues", label: "Customer Dues", labelBn: "Atɔfoɔ Aka Nhoma", icon: CreditCard },
@@ -73,13 +73,13 @@ export default function GlobalSearchModal({ isOpen, onClose, setScreen }: Global
     { id: "customers", label: "Customers", labelBn: "Otɔfoɔ", icon: Users },
     { id: "cash", label: "Cash & Accounts", labelBn: "Sika & Akawnt", icon: Wallet },
     { id: "employees", label: "Employees", labelBn: "Adwumayɛfoɔ", icon: UserCheck },
-    { id: "stockvelocity", label: "Stock Velocity - Sellout Speed", labelBn: "Nnoɔma Kɔ Ntɛm", icon: Clock },
-    { id: "priceshock", label: "Wholesale Quoter - Margin Preserver", labelBn: "Holesela Boɔ Sesafoɔ", icon: Calculator },
-    { id: "volumesimulator", label: "Volume Simulator - Bulk vs Small Batch", labelBn: "Dodow Nhwehwɛmu", icon: Sliders },
-    { id: "targetprofit", label: "Target Profit - Growth Engine", labelBn: "Mfasoɔ Botae", icon: Target },
-    { id: "advisory", label: "Buy Advisory - What to Buy Next", labelBn: "Deɛ Ɛsɛ Sɛ Wotɔ (Advisory)", icon: Package },
-    { id: "analytics", label: "Business Analytics & Insights", labelBn: "Dukan Akontaabuo Ntianso", icon: BarChart2 },
-    { id: "reports", label: "Reports & Profit/Loss", labelBn: "Amanneɛbɔ", icon: BarChart2 },
+    { id: "targetprofit", label: "Performance Comparison - compare periods, grow by %", labelBn: "Dwumadie Ntoto", icon: Target },
+    { id: "advisory", label: "Restock Advisory - what to buy next", labelBn: "Deɛ Ɛsɛ Sɛ Wotɔ", icon: Package },
+    { id: "restaurant", label: "Restaurant - tables, kitchen, menu", labelBn: "Adidibea", icon: UtensilsCrossed },
+    { id: "jobs", label: "Job Orders - tailor, carpenter, mechanic", labelBn: "Adwuma", icon: Scissors },
+    { id: "farm", label: "Farm - crops, harvest, costs", labelBn: "Afuo", icon: Sprout },
+    { id: "analytics", label: "Business Analytics", labelBn: "Dukan Akontaabuo Ntianso", icon: BarChart2 },
+    { id: "reports", label: "Reports - profit & loss", labelBn: "Amanneɛbɔ", icon: BarChart2 },
     { id: "settings", label: "Settings", labelBn: "Nhyehyɛeɛ", icon: Settings },
   ].filter(item =>
     query.trim()
@@ -93,7 +93,7 @@ export default function GlobalSearchModal({ isOpen, onClose, setScreen }: Global
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-10 sm:pt-20 p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[60] flex items-start justify-center pt-10 sm:pt-20 p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="bg-white w-full max-w-xl rounded-2xl shadow-2xl border border-nv-200 overflow-hidden flex flex-col max-h-[85vh]">
         {/* Search Header */}
         <div className="p-4 border-b border-nv-200 flex items-center gap-3 bg-nv-50/50">
@@ -152,7 +152,7 @@ export default function GlobalSearchModal({ isOpen, onClose, setScreen }: Global
                     </div>
                     <div className="text-right">
                       <div className="num font-bold text-sm text-ink">{formatTaka(p.sellPrice)}</div>
-                      <div className="text-xs text-ink">{tNum(p.stock)} {isBn ? "wɔ akorae" : "in stock"}</div>
+                      <div className="text-xs text-ink">{isBn ? "Wɔ akorae" : "In stock"} {tNum(p.stock)}</div>
                     </div>
                   </button>
                 ))}
@@ -205,7 +205,10 @@ export default function GlobalSearchModal({ isOpen, onClose, setScreen }: Global
                 {filteredSales.map(s => (
                   <button
                     key={s.id}
-                    onClick={() => navigateTo("invoice")}
+                    onClick={() => {
+                      setCurrentInvoice(s);
+                      navigateTo("invoice");
+                    }}
                     className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-nv-100 transition-fast text-left group"
                   >
                     <div className="flex items-center gap-3">

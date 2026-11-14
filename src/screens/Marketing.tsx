@@ -1,17 +1,7 @@
 import { useState } from "react";
-import {
-  MessageSquare, Share2, Send, Plus, Users, Sparkles, CheckCircle2,
-  TrendingUp, RefreshCw, Smartphone, ExternalLink,
-  DollarSign, BarChart3, AlertCircle, ShoppingCart, ArrowLeft
-} from "lucide-react";
+import { Plus, Send, Check, RefreshCw, ExternalLink } from "lucide-react";
 import { useApp } from "../context/AppContext";
-import { toast } from "../components/Toast";
-
-const FacebookIcon = ({ size = 20 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
-    <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/>
-  </svg>
-);
+import BottomSheet from "../components/BottomSheet";
 
 interface MarketingProps {
   lang: "en" | "bn";
@@ -19,516 +9,333 @@ interface MarketingProps {
   onBack?: () => void;
 }
 
-export default function Marketing({ lang, setScreen, onBack }: MarketingProps) {
-  const {
-    smsCampaigns,
-    smsBalance,
-    metaAdSync,
-    sendSMSCampaign,
-    updateMetaSync,
-    topupSMSBalance,
-    customers,
-    products,
-    tNum,
-    formatTaka
-  } = useApp();
+type CampaignType = "promotional" | "due_reminder" | "festival" | "new_arrival";
+type Audience = "all" | "dues" | "vip";
 
+const TYPE_LABEL: Record<CampaignType, { en: string; bn: string }> = {
+  promotional: { en: "Offer", bn: "Dawubɔ" },
+  due_reminder: { en: "Due reminder", bn: "Aka nkaebɔ" },
+  festival: { en: "Festival", bn: "Afahyɛ" },
+  new_arrival: { en: "New stock", bn: "Nneɛma foforɔ" },
+};
+
+/** SMS credit packs — the price per SMS is what the cost estimate uses. */
+const PACKS = [
+  { count: 500, price: 200 },
+  { count: 1500, price: 550 },
+  { count: 5000, price: 1750 },
+];
+const PRICE_PER_SMS = PACKS[0].price / PACKS[0].count;
+
+const field =
+  "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
+const label = "block text-xs font-semibold text-ink/70 mb-1.5";
+
+export default function Marketing({ lang }: MarketingProps) {
+  const { smsCampaigns, smsBalance, metaAdSync, sendSMSCampaign, updateMetaSync, topupSMSBalance, customers, products, settings, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
-  const [tab, setTab] = useState<"sms" | "facebook" | "templates">("sms");
+  const shop = settings.shopName || "our shop";
 
-  // New SMS Campaign Modal
-  const [showNewSmsModal, setShowNewSmsModal] = useState(false);
-  const [showTopupModal, setShowTopupModal] = useState(false);
+  const [tab, setTab] = useState<"campaigns" | "templates" | "facebook">("campaigns");
+  const [sheet, setSheet] = useState<"new" | "buy" | null>(null);
 
-  // Form State
-  const [campaignTitle, setCampaignTitle] = useState("");
-  const [campaignTitleBn, setCampaignTitleBn] = useState("");
-  const [campaignType, setCampaignType] = useState<"promotional" | "due_reminder" | "festival" | "new_arrival">("promotional");
-  const [targetAudience, setTargetAudience] = useState<"all" | "dues" | "vip">("all");
-  const [smsText, setSmsText] = useState("");
-  const [smsTextBn, setSmsTextBn] = useState("");
+  // New campaign
+  const [title, setTitle] = useState("");
+  const [type, setType] = useState<CampaignType>("promotional");
+  const [audience, setAudience] = useState<Audience>("all");
+  const [message, setMessage] = useState("");
+  const [pack, setPack] = useState(1);
 
-  const recipientCount = targetAudience === "all"
-    ? Math.max(customers.length * 15, 120)
-    : targetAudience === "dues"
-    ? customers.filter(c => c.due > 0).length || 7
-    : customers.filter(c => c.status === "vip").length || 15;
-
-  const estimatedCost = (recipientCount * 0.40); // 40 paisa per SMS
-
-  const handleSendCampaign = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!smsText.trim() && !smsTextBn.trim()) return;
-
-    if (smsBalance < recipientCount) {
-      toast({
-        type: "error",
-        title: isBn ? "SMS Sika Nso Wɔ Akawnt Mu" : "Insufficient SMS Balance",
-        message: isBn ? "Yɛsrɛ wo, hyɛ wo SMS akawnt mu sika." : "Please recharge your SMS credit balance.",
-      });
-      setShowTopupModal(true);
-      return;
-    }
-
-    sendSMSCampaign({
-      title: campaignTitle || "Promotional Broadcast",
-      titleBn: campaignTitleBn || "Dawubɔ SMS",
-      type: campaignType,
-      recipientCount,
-      message: smsText || smsTextBn,
-      messageBn: smsTextBn || smsText,
-      cost: estimatedCost,
-    });
-
-    setShowNewSmsModal(false);
-    setCampaignTitle("");
-    setCampaignTitleBn("");
-    setSmsText("");
-    setSmsTextBn("");
+  const audienceCount: Record<Audience, number> = {
+    all: customers.length,
+    dues: customers.filter(c => c.due > 0).length,
+    vip: customers.filter(c => c.status === "vip").length,
   };
+  const recipients = audienceCount[audience];
+  const parts = Math.max(1, Math.ceil(message.length / 160));
+  const credits = recipients * parts;
+  const enoughCredits = credits <= smsBalance;
+  const canSend = message.trim().length > 0 && recipients > 0 && enoughCredits;
 
-  const templates = [
-    {
-      title: "Weekend Market Discount",
-      titleBn: "Weekend Special Nkabuom",
-      type: "promotional",
-      en: "Dear Customer, Get 10% flat discount on all items this Saturday at Kofi Provisions! Shop now.",
-      bn: "Mema wo akwaaba! Tɔ nnoɔma wɔ Kofi Provisions na nya 10% discount nnɛ Memeneda yi.",
-    },
-    {
-      title: "Due Payment Reminder",
-      titleBn: "Aka / Bosea Nkaebɔ",
-      type: "due_reminder",
-      en: "Dear Customer, your due balance at Kofi Provisions is pending. Kindly pay via MTN MoMo. Medaase!",
-      bn: "Yɛsrɛ wo, kae wo bosea a ɛda hɔ wɔ Kofi Provisions. Wubetumi atua wɔ MTN MoMo so. Medaase!",
-    },
-    {
-      title: "Akwasidae Greetings & Promo",
-      titleBn: "Akwasidae Afahyɛ Promo",
-      type: "festival",
-      en: "Happy Celebrations from Kofi Provisions! Enjoy free delivery on orders above ₵ 150.",
-      bn: "Afahyɛ pa firi Kofi Provisions! Yɛde nnoɔma bɛbrɛ wo kwa sɛ wotɔ boro ₵ 150 a.",
-    },
-    {
-      title: "Fresh Stock Arrival",
-      titleBn: "Nnoɔma Foforɔ Ahyɛase",
-      type: "new_arrival",
-      en: "Fresh Gino Jasmine Rice & Frytol Cooking Oil cartons are now in stock at Kofi Provisions!",
-      bn: "Gino Ɛmo ne Frytol Angwa foforɔ aba Kofi Provisions!",
-    },
+  const templates: Array<{ title: string; type: CampaignType; audience: Audience; text: string }> = [
+    { title: isBn ? "Weekend nkabuom" : "Weekend offer", type: "promotional", audience: "all", text: `Hello! Get 10% off everything this Saturday at ${shop}. See you soon!` },
+    { title: isBn ? "Aka nkaebɔ" : "Due reminder", type: "due_reminder", audience: "dues", text: `Hello, a friendly reminder that you have a balance at ${shop}. You can pay by MTN MoMo to ${settings.phone}. Medaase!` },
+    { title: isBn ? "Akwasidae nkyia" : "Akwasidae greetings", type: "festival", audience: "all", text: `Happy Akwasidae from ${shop}! Free delivery on orders above ₵150 this week.` },
+    { title: isBn ? "Nneɛma foforɔ aba" : "New stock arrived", type: "new_arrival", audience: "vip", text: `Fresh stock just arrived at ${shop} — Gino rice, Frytol oil and more. Come early!` },
   ];
 
+  const openNew = (tpl?: (typeof templates)[number]) => {
+    setTitle(tpl?.title || "");
+    setType(tpl?.type || "promotional");
+    setAudience(tpl?.audience || "all");
+    setMessage(tpl?.text || "");
+    setSheet("new");
+  };
+
+  const send = () => {
+    if (!canSend) return;
+    sendSMSCampaign({
+      title: title.trim() || TYPE_LABEL[type].en,
+      titleBn: title.trim() || TYPE_LABEL[type].bn,
+      type,
+      recipientCount: recipients,
+      message: message.trim(),
+      messageBn: message.trim(),
+      cost: Math.round(credits * PRICE_PER_SMS * 100) / 100,
+    });
+    setSheet(null);
+  };
+
+  const sentCampaigns = smsCampaigns.filter(c => c.status === "sent");
+  const totalSent = sentCampaigns.reduce((s, c) => s + c.recipientCount, 0);
+
   return (
-    <div className="p-4 sm:p-6 space-y-6 pb-28 lg:pb-8">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-2 sm:gap-4 flex-nowrap w-full">
-        <div className="flex-shrink-0">
-          {onBack ? (
-            <button
-              onClick={onBack}
-              aria-label={isBn ? "San Kɔ Akyi" : "Go back"}
-              className="lg:hidden flex-shrink-0 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-nv-100 flex items-center justify-center text-ink active:bg-nv-200"
-            >
-              <ArrowLeft size={18} />
-            </button>
-          ) : <div className="w-0" />}
-        </div>
+    <div className="p-3 sm:p-6 space-y-4 sm:space-y-5 pb-6 lg:pb-8">
+      {/* Primary action */}
+      <div className="flex sm:justify-end">
+        <button
+          onClick={() => openNew()}
+          className="w-full sm:w-auto h-12 sm:h-10 px-5 flex items-center justify-center gap-2 bg-em-700 hover:bg-em-800 active:bg-em-900 text-white rounded-xl text-sm font-bold cursor-pointer transition-colors whitespace-nowrap"
+        >
+          <Plus size={18} /> {isBn ? "SMS kampaen foforɔ" : "New SMS campaign"}
+        </button>
+      </div>
 
-        {/* Center: SMS Balance */}
-        <div className="flex-1 flex justify-center min-w-0">
-          <button
-            onClick={() => setShowTopupModal(true)}
-            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 border border-nv-200 rounded-xl text-[11px] sm:text-xs font-semibold text-ink bg-white hover:bg-nv-50 transition-fast shadow-2xs whitespace-nowrap"
-          >
-            <Smartphone size={13} className="text-ink flex-shrink-0" />
-            <span>{isBn ? "Sika a Aka: " : "SMS Balance: "} <strong className="text-ink">{tNum(smsBalance)}</strong></span>
+      {/* Summary */}
+      <div className="bg-white rounded-2xl border border-nv-200">
+        <div className="grid grid-cols-2 divide-x divide-nv-100">
+          <button onClick={() => setSheet("buy")} className="p-4 sm:p-5 min-w-0 text-left hover:bg-nv-50 rounded-tl-2xl cursor-pointer">
+            <div className="text-[13px] font-medium text-ink/60">{isBn ? "SMS a aka" : "SMS left"}</div>
+            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1">{tNum(smsBalance)}</div>
+            <div className="text-xs font-semibold text-em-700 mt-0.5">{isBn ? "Tɔ bi ka ho" : "Buy more"}</div>
           </button>
+          <div className="p-4 sm:p-5 min-w-0">
+            <div className="text-[13px] font-medium text-ink/60">{isBn ? "SMS a wɔamane" : "SMS sent"}</div>
+            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1">{tNum(totalSent)}</div>
+            <div className="text-xs text-ink/45 mt-0.5">
+              {isBn ? "Kampaen" : "Campaigns"} {tNum(sentCampaigns.length)}
+            </div>
+          </div>
         </div>
+      </div>
 
-        {/* Right: New Campaign */}
-        <div className="flex-shrink-0">
+      {/* Tabs — full width, equal parts */}
+      <div className="grid grid-cols-3 p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+        {([
+          { id: "campaigns", label: isBn ? "Kampaen" : "Campaigns" },
+          { id: "templates", label: isBn ? "Nhwɛsodeɛ" : "Templates" },
+          { id: "facebook", label: "Facebook" },
+        ] as const).map(t => (
           <button
-            onClick={() => setShowNewSmsModal(true)}
-            className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 bg-em-700 hover:bg-em-800 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md transition-fast whitespace-nowrap"
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            className={`px-2 py-1.5 rounded-md text-xs text-center whitespace-nowrap cursor-pointer ${
+              tab === t.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
+            }`}
           >
-            <Plus size={15} />
-            <span>{isBn ? "Kampaen Foforɔ" : "New Campaign"}</span>
+            {t.label}
           </button>
-        </div>
+        ))}
       </div>
 
-      {/* KPI Metric Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-nv-200">
-          <div className="text-xs text-ink/70 font-medium mb-1">{isBn ? "SMS Akɔ" : "SMS Sent"}</div>
-          <div className="text-xl sm:text-2xl font-extrabold text-ink">
-            {tNum(smsCampaigns.reduce((sum, c) => sum + c.recipientCount, 0))}
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-nv-200">
-          <div className="text-xs text-ink/70 font-medium mb-1">{isBn ? "SMS Dodoɔ" : "SMS Credits"}</div>
-          <div className="text-xl sm:text-2xl font-extrabold text-ink">
-            {tNum(smsBalance)}
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-nv-200">
-          <div className="text-xs text-ink/70 font-medium mb-1">{isBn ? "Katalɔg Nkabom" : "Catalog Sync"}</div>
-          <div className="text-xl sm:text-2xl font-extrabold text-ink">
-            {tNum(products.length)}
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-nv-200">
-          <div className="text-xs text-ink/70 font-medium mb-1">{isBn ? "Dawubɔ Ntɔdeɛ" : "Ad Orders"}</div>
-          <div className="text-xl sm:text-2xl font-extrabold text-ink">
-            {tNum(metaAdSync.conversions)}
-          </div>
-        </div>
-      </div>
-
-      {/* Tabs Switcher */}
-      <div className="flex gap-2 overflow-x-auto pb-1 border-b border-nv-200">
-        <button
-          onClick={() => setTab("sms")}
-          className={`flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all
-            ${tab === "sms" ? "bg-em-700 text-white shadow-xs" : "bg-white border border-nv-200 text-ink hover:bg-nv-50"}`}
-        >
-          <MessageSquare size={16} />
-          <span>{isBn ? "SMS" : "SMS"}</span>
-        </button>
-
-        <button
-          onClick={() => setTab("facebook")}
-          className={`flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all
-            ${tab === "facebook" ? "bg-em-700 text-white shadow-xs" : "bg-white border border-nv-200 text-ink hover:bg-nv-50"}`}
-        >
-          <FacebookIcon size={16} />
-          <span>{isBn ? "Facebook" : "Facebook"}</span>
-        </button>
-
-        <button
-          onClick={() => setTab("templates")}
-          className={`flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all
-            ${tab === "templates" ? "bg-em-700 text-white shadow-xs" : "bg-white border border-nv-200 text-ink hover:bg-nv-50"}`}
-        >
-          <Sparkles size={16} />
-          <span>{isBn ? "Nhwɛsodeɛ" : "Templates"}</span>
-        </button>
-      </div>
-
-      {/* TAB 1: SMS CAMPAIGNS */}
-      {tab === "sms" && (
-        <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-nv-200 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-display font-bold text-ink text-base whitespace-nowrap">{isBn ? "Kampaen Abakɔsɛm" : "Campaign History"}</h3>
-            <button
-              onClick={() => setShowNewSmsModal(true)}
-              className="text-xs text-ink font-bold hover:underline flex items-center gap-1 whitespace-nowrap"
-            >
-              <Plus size={14} /> {isBn ? "Mane SMS" : "Send SMS"}
-            </button>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs sm:text-sm">
-              <thead>
-                <tr className="bg-nv-50 border-b border-nv-200">
-                  <th className="px-4 py-3 font-bold text-ink">Campaign ID & Title</th>
-                  <th className="px-4 py-3 font-bold text-ink">Type</th>
-                  <th className="px-4 py-3 font-bold text-ink">Message Snippet</th>
-                  <th className="px-4 py-3 font-bold text-ink text-right">Recipients</th>
-                  <th className="px-4 py-3 font-bold text-ink text-right">Cost</th>
-                  <th className="px-4 py-3 font-bold text-ink text-right">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-nv-100">
-                {smsCampaigns.map(c => (
-                  <tr key={c.id} className="hover:bg-nv-50 transition-fast">
-                    <td className="px-4 py-3 font-semibold text-ink">
-                      <div>{isBn ? c.titleBn : c.title}</div>
-                      <span className="text-[10px] text-ink font-mono">{tNum(c.id)} · {tNum(c.date)}</span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-nv-100 text-ink">
-                        {c.type.replace("_", " ")}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-ink max-w-xs truncate">
-                      {isBn ? c.messageBn : c.message}
-                    </td>
-                    <td className="px-4 py-3 text-right font-bold text-ink">
-                      {tNum(c.recipientCount)} {isBn ? "adwumadifoɔ" : "users"}
-                    </td>
-                    <td className="px-4 py-3 text-right font-bold text-ink">
-                      {formatTaka(c.cost)}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold
-                        ${c.status === "sent" ? "bg-em-50 text-ink" : "bg-ac-50 text-ink"}`}>
-                        {c.status === "sent" ? (isBn ? "Wɔamane" : "Sent") : (isBn ? "Wɔahyehyɛ Bere" : "Scheduled")}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+      {/* Campaigns */}
+      {tab === "campaigns" && (
+        <div className="bg-white rounded-2xl border border-nv-200 divide-y divide-nv-100 overflow-hidden">
+          {smsCampaigns.map(c => (
+            <div key={c.id} className="px-4 sm:px-5 py-3.5">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-sm font-semibold text-ink truncate">{isBn ? c.titleBn : c.title}</span>
+                <span className={`text-xs flex-shrink-0 ${c.status === "sent" ? "text-ink/45" : "text-ink font-semibold"}`}>
+                  {c.status === "sent" ? c.date : isBn ? "Wɔahyehyɛ" : "Scheduled"}
+                </span>
+              </div>
+              <p className="text-xs text-ink/55 mt-1 line-clamp-1">{isBn ? c.messageBn : c.message}</p>
+              <div className="text-xs text-ink/45 mt-1">
+                {TYPE_LABEL[c.type] ? (isBn ? TYPE_LABEL[c.type].bn : TYPE_LABEL[c.type].en) : c.type} · {isBn ? "Nnipa" : "People"} {tNum(c.recipientCount)} ·{" "}
+                <span className="num">{formatTaka(c.cost)}</span>
+              </div>
+            </div>
+          ))}
+          {smsCampaigns.length === 0 && <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Kampaen biara nni hɔ" : "No campaigns yet"}</div>}
         </div>
       )}
 
-      {/* TAB 2: FACEBOOK & META ADS */}
-      {tab === "facebook" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* Meta Catalog & Pixel Integration */}
-          <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-nv-200 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-nv-100 gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-10 h-10 rounded-2xl bg-nv-600 text-white flex items-center justify-center shadow-md flex-shrink-0">
-                  <FacebookIcon size={20} />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="font-display font-bold text-ink text-base whitespace-nowrap">{isBn ? "Katalɔg Nkabom" : "Catalog Sync"}</h3>
-                  <span className="text-xs text-ink font-semibold flex items-center gap-1 whitespace-nowrap">
-                    <CheckCircle2 size={12} /> {isBn ? "Nkabom Reyɛ Adwuma" : "Sync Active"}
-                  </span>
-                </div>
-              </div>
-              <button
-                onClick={() => updateMetaSync({ catalogSynced: true })}
-                className="px-3 py-1.5 bg-nv-100 hover:bg-nv-200 text-ink rounded-xl text-xs font-bold transition-fast flex items-center gap-1 whitespace-nowrap flex-shrink-0"
-              >
-                <RefreshCw size={12} /> {isBn ? "San Nkabom Bio" : "Resync"}
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs sm:text-sm">
-              <div className="p-3 bg-nv-50 rounded-2xl flex items-center justify-between gap-3">
-                <span className="text-ink whitespace-nowrap">{isBn ? "Pixel ID" : "Pixel ID"}</span>
-                <span className="font-mono font-bold text-ink whitespace-nowrap">{metaAdSync.pixelId}</span>
-              </div>
-              <div className="p-3 bg-nv-50 rounded-2xl flex items-center justify-between gap-3">
-                <span className="text-ink whitespace-nowrap">{isBn ? "Nnoɔma a Wɔakabom" : "Synced Products"}</span>
-                <span className="font-bold text-ink whitespace-nowrap">{tNum(products.length)} {isBn ? "nnoɔma" : "Products"}</span>
-              </div>
-              <div className="p-3 bg-nv-50 rounded-2xl flex items-center justify-between gap-3">
-                <span className="text-ink whitespace-nowrap">{isBn ? "Dukan Link" : "Shop Link"}</span>
-                <a href="#" className="text-ink font-bold flex items-center gap-1 hover:underline whitespace-nowrap">
-                  fb.com/rahimstorebd <ExternalLink size={12} />
-                </a>
-              </div>
-            </div>
-          </div>
-
-          {/* Ad Campaign Booster */}
-          <div className="bg-nv-900 rounded-3xl p-6 text-white shadow-xl flex flex-col justify-between">
-            <div>
-              <div className="inline-flex items-center px-3 py-1 rounded-full bg-nv-500/30 text-nv-200 text-xs font-bold mb-3 border border-nv-400/30">
-                {isBn ? "Meta Dawubɔ" : "Meta Ads"}
-              </div>
-              <h3 className="font-display font-extrabold text-xl mb-2">{isBn ? "Ma Wo Nnoɔma Nnya Atɔfoɔ" : "Boost Your Product"}</h3>
-              <p className="text-xs text-nv-100 leading-relaxed mb-4">
-                {isBn
-                  ? "Fa Facebook ne Instagram dawubɔ nya atɔfoɔ ne ntɔdeɛ pii."
-                  : "Run Facebook & Instagram ads to get more customers and orders."}
-              </p>
-            </div>
-
-            <div className="pt-4 border-t border-white/10 flex items-center justify-between gap-3">
-              <div>
-                <span className="text-[10px] text-nv-200 uppercase">{isBn ? "Atɔfoɔ Dodoɔ a Wɔbɛhunu" : "Estimated Reach"}</span>
-                <div className="text-lg font-bold text-white">{isBn ? "25,000 - 50,000" : "25,000 - 50,000"}</div>
-              </div>
-              <button
-                onClick={() => toast({ type: "success", title: isBn ? "Kampaen No Afiri Aseɛ!" : "Campaign Launched!", message: "Meta Ad will go live after review." })}
-                className="px-4 py-2.5 bg-nv-500 hover:bg-nv-600 text-white rounded-xl text-xs sm:text-sm font-bold shadow-lg transition-all whitespace-nowrap"
-              >
-                {isBn ? "Hyɛ Dawubɔ Aseɛ" : "Launch Ad"} →
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 3: READY TEMPLATES */}
+      {/* Templates */}
       {tab === "templates" && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {templates.map((tpl, i) => (
-            <div key={i} className="bg-white rounded-3xl p-5 shadow-sm border border-nv-200 hover:border-em-400 transition-all flex flex-col justify-between space-y-3">
-              <div>
-                <div className="mb-2">
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-em-50 text-ink">
-                    {tpl.type.replace("_", " ")}
-                  </span>
-                </div>
-                <h4 className="font-bold text-sm text-ink mb-1">{isBn ? tpl.titleBn : tpl.title}</h4>
-                <p className="text-xs text-ink bg-nv-50 p-3 rounded-2xl leading-relaxed">
-                  "{isBn ? tpl.bn : tpl.en}"
-                </p>
+        <div className="bg-white rounded-2xl border border-nv-200 divide-y divide-nv-100 overflow-hidden">
+          {templates.map(tpl => (
+            <div key={tpl.title} className="px-4 sm:px-5 py-3.5 flex items-start gap-3">
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-semibold text-ink">{tpl.title}</div>
+                <p className="text-xs text-ink/55 mt-1 leading-relaxed line-clamp-2">{tpl.text}</p>
               </div>
-
-              <button
-                onClick={() => {
-                  setCampaignTitle(tpl.title);
-                  setCampaignTitleBn(tpl.titleBn);
-                  setSmsText(tpl.en);
-                  setSmsTextBn(tpl.bn);
-                  setCampaignType(tpl.type as any);
-                  setShowNewSmsModal(true);
-                }}
-                className="w-full py-2 bg-em-700 hover:bg-em-800 text-white rounded-xl text-xs font-bold transition-fast"
-              >
-                {isBn ? "Fa Nhwɛsodeɛ Yi Di Dwuma" : "Use This Template"} →
+              <button onClick={() => openNew(tpl)} className="h-8 px-3 rounded-lg border border-nv-200 text-xs font-semibold text-ink hover:bg-nv-50 cursor-pointer flex-shrink-0">
+                {isBn ? "Fa" : "Use"}
               </button>
             </div>
           ))}
         </div>
       )}
 
-      {/* MODAL: New SMS Campaign */}
-      {showNewSmsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-nv-200 p-6 space-y-4 max-h-[90vh] overflow-y-auto animate-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b border-nv-100">
-              <div className="flex items-center gap-2">
-                <MessageSquare size={20} className="text-ink" />
-                <h3 className="font-display font-bold text-ink text-lg">{isBn ? "Mane SMS Kampaen" : "Broadcast SMS Campaign"}</h3>
-              </div>
-              <button onClick={() => setShowNewSmsModal(false)} className="text-ink hover:text-ink">✕</button>
+      {/* Facebook */}
+      {tab === "facebook" && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
+            <div className="flex items-center justify-between gap-3 px-4 sm:px-5 pt-4 pb-2">
+              <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Facebook katalɔg" : "Facebook catalog"}</h3>
+              <button
+                onClick={() => updateMetaSync({ catalogSynced: true, syncedProductsCount: products.length })}
+                className="h-8 px-2.5 rounded-lg text-xs font-semibold text-em-700 hover:bg-em-50 flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw size={13} /> {isBn ? "San ka bom" : "Sync now"}
+              </button>
             </div>
-
-            <form onSubmit={handleSendCampaign} className="space-y-3.5 text-xs sm:text-sm">
-              <div>
-                <label className="block font-semibold text-ink mb-1">{isBn ? "Kampaen Din" : "Campaign Title"} *</label>
-                <input
-                  type="text"
-                  required
-                  value={isBn ? campaignTitleBn : campaignTitle}
-                  onChange={e => isBn ? setCampaignTitleBn(e.target.value) : setCampaignTitle(e.target.value)}
-                  placeholder="e.g. Weekend Flash Sale Discount"
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-semibold text-ink mb-1">{isBn ? "Ahosuo" : "Type"}</label>
-                  <select
-                    value={campaignType}
-                    onChange={e => setCampaignType(e.target.value as any)}
-                    className="w-full border border-nv-200 rounded-xl px-3 py-2 bg-white"
-                  >
-                    <option value="promotional">Promotional / Dawubɔ</option>
-                    <option value="due_reminder">Due Reminder / Aka Nkaebɔ</option>
-                    <option value="festival">Festival / Afahyɛ</option>
-                    <option value="new_arrival">New Arrival / Otɔfo Foforɔ Nnoɔma</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-ink mb-1">{isBn ? "Atɔfoɔ Pɔtee" : "Target Audience"}</label>
-                  <select
-                    value={targetAudience}
-                    onChange={e => setTargetAudience(e.target.value as any)}
-                    className="w-full border border-nv-200 rounded-xl px-3 py-2 bg-white"
-                  >
-                    <option value="all">All Customers / Nyinaa Otɔfoɔ ({tNum(Math.max(customers.length * 15, 120))})</option>
-                    <option value="dues">Owing Due / Atɔfoɔ a Wɔde Aka ({tNum(customers.filter(c => c.due > 0).length || 7)})</option>
-                    <option value="vip">VIP Customers / Otɔfo Titiriw (VIP) ({tNum(customers.filter(c => c.status === "vip").length || 15)})</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-ink mb-1">{isBn ? "SMS Mu Nsɛm" : "SMS Text Content"} *</label>
-                <textarea
-                  rows={3}
-                  required
-                  value={isBn ? smsTextBn : smsText}
-                  onChange={e => isBn ? setSmsTextBn(e.target.value) : setSmsText(e.target.value)}
-                  placeholder={isBn ? "Kyerɛw wo nkrasɛm wɔ ha..." : "Type your message here..."}
-                  className="w-full border border-nv-200 rounded-xl p-3 focus:border-em-500 font-sans"
-                />
-                <div className="flex justify-between text-[11px] text-ink mt-1">
-                  <span>1 SMS = 160 Chars</span>
-                  <span>{((isBn ? smsTextBn : smsText).length)} chars</span>
-                </div>
-              </div>
-
-              <div className="p-3 bg-em-50 rounded-2xl flex items-center justify-between text-xs">
-                <div>
-                  <span className="text-ink font-semibold">{isBn ? "Atɔfoɔ Dodoɔ: " : "Recipients: "} {tNum(recipientCount)}</span>
-                  <div className="text-[11px] text-ink">{isBn ? "Ka a Wɔabu: " : "Estimated Cost: "} {formatTaka(estimatedCost)}</div>
-                </div>
-                <div className="text-right">
-                  <span className="text-ink">{isBn ? "SMS Sika a Aka:" : "SMS Balance:"}</span>
-                  <div className="font-extrabold text-ink">{tNum(smsBalance)} SMS</div>
-                </div>
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowNewSmsModal(false)}
-                  className="flex-1 py-2.5 border border-nv-200 rounded-xl font-semibold text-ink hover:bg-nv-50"
-                >
-                  {isBn ? "Gyae (Cancel)" : "Cancel"}
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 bg-em-700 hover:bg-em-800 text-white rounded-xl font-bold shadow-md flex items-center justify-center gap-1.5"
-                >
-                  <Send size={15} />
-                  <span>{isBn ? "Mane SMS Pii" : "Broadcast SMS"}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: SMS Balance Topup */}
-      {showTopupModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-nv-200 p-6 space-y-4 animate-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b border-nv-100">
-              <div className="flex items-center gap-2">
-                <Smartphone size={20} className="text-ink" />
-                <h3 className="font-display font-bold text-ink text-lg">{isBn ? "Recharge SMS Sika" : "Recharge SMS Balance"}</h3>
-              </div>
-              <button onClick={() => setShowTopupModal(false)} className="text-ink hover:text-ink">✕</button>
-            </div>
-
-            <div className="space-y-3 text-xs sm:text-sm">
+            <div className="divide-y divide-nv-100">
               {[
-                { count: 500, price: 200, label: "Starter Pack" },
-                { count: 1500, price: 550, label: "Business Value Pack", popular: true },
-                { count: 5000, price: 1750, label: "Mega Enterprise Pack" },
-              ].map(pkg => (
-                <div
-                  key={pkg.count}
-                  onClick={() => {
-                    topupSMSBalance(pkg.count);
-                    setShowTopupModal(false);
-                  }}
-                  className={`p-4 rounded-2xl border cursor-pointer transition-all flex items-center justify-between
-                    ${pkg.popular ? "border-em-500 bg-em-50/50 shadow-xs" : "border-nv-200 hover:border-em-300"}`}
-                >
-                  <div>
-                    <div className="font-bold text-ink text-base">{tNum(pkg.count)} SMS Credits</div>
-                    <span className="text-xs text-ink">{pkg.label}</span>
-                  </div>
-                  <div className="text-right">
-                    <div className="font-extrabold text-ink text-base">{formatTaka(pkg.price)}</div>
-                    <span className="text-[10px] text-ink">MTN MoMo / Telecel</span>
-                  </div>
+                [isBn ? "Gyinabea" : "Status", metaAdSync.catalogSynced ? (isBn ? "Ɛreyɛ adwuma" : "Synced") : isBn ? "Ɛnka bom" : "Not synced"],
+                [isBn ? "Nneɛma" : "Products", `${tNum(products.length)}`],
+                ["Pixel ID", metaAdSync.pixelId],
+                [isBn ? "Nkrataa a ɛfiri dawubɔ" : "Orders from ads", tNum(metaAdSync.conversions)],
+              ].map(([k, v]) => (
+                <div key={k} className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
+                  <span className="text-sm text-ink/60">{k}</span>
+                  <span className="text-sm font-medium text-ink truncate">{v}</span>
                 </div>
               ))}
             </div>
           </div>
+
+          <div className="bg-white rounded-2xl border border-nv-200 px-4 sm:px-5 py-4 flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-ink">{isBn ? "Yɛ dawubɔ" : "Run an ad"}</div>
+              <p className="text-xs text-ink/55 mt-0.5">{isBn ? "Facebook & Instagram so" : "Promote your products on Facebook & Instagram"}</p>
+            </div>
+            <a
+              href="https://adsmanager.facebook.com/"
+              target="_blank"
+              rel="noreferrer"
+              className="h-10 px-3.5 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 flex items-center gap-1.5 flex-shrink-0"
+            >
+              {isBn ? "Bue" : <><span className="sm:hidden">Open</span><span className="hidden sm:inline">Open Ads Manager</span></>} <ExternalLink size={14} />
+            </a>
+          </div>
         </div>
       )}
+
+      {/* ---------------- New campaign ---------------- */}
+      <BottomSheet
+        open={sheet === "new"}
+        onClose={() => setSheet(null)}
+        title={isBn ? "SMS kampaen foforɔ" : "New SMS campaign"}
+        footer={
+          <div className="space-y-2">
+            {!enoughCredits && recipients > 0 && (
+              <button onClick={() => setSheet("buy")} className="w-full text-xs font-semibold text-ink text-center cursor-pointer">
+                {isBn ? "SMS nnɔɔso — tɔ bi ka ho" : `Not enough credits (${tNum(smsBalance)}) — buy more`}
+              </button>
+            )}
+            <button
+              onClick={send}
+              disabled={!canSend}
+              className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+            >
+              <Send size={17} />
+              {recipients > 0 ? (isBn ? `Mane kɔ nnipa ${tNum(recipients)}` : `Send to ${tNum(recipients)} ${recipients === 1 ? "person" : "people"}`) : isBn ? "Obiara nni hɔ" : "No one to send to"}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label className={label}>{isBn ? "Kɔ hwan" : "Send to"}</label>
+            <div className="grid grid-cols-3 gap-1 p-1 bg-nv-100 rounded-xl">
+              {([
+                { id: "all", label: isBn ? "Nyinaa" : "Everyone" },
+                { id: "dues", label: isBn ? "Wɔde ka" : "Owe you" },
+                { id: "vip", label: "VIP" },
+              ] as const).map(a => (
+                <button
+                  key={a.id}
+                  onClick={() => setAudience(a.id)}
+                  className={`h-9 rounded-lg text-xs whitespace-nowrap cursor-pointer ${audience === a.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink/70 font-medium"}`}
+                >
+                  {a.label} · {tNum(audienceCount[a.id])}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className={label}>
+              {isBn ? "Din" : "Name"} <span className="font-normal text-ink/40">({isBn ? "wo nko ara hunu" : "only you see this"})</span>
+            </label>
+            <input value={title} onChange={e => setTitle(e.target.value)} placeholder={isBn ? "sɛ: Weekend nkabuom" : "e.g. Weekend offer"} className={field} />
+          </div>
+          <div>
+            <label className={label}>{isBn ? "Nkrasɛm" : "Message"}</label>
+            <textarea
+              rows={4}
+              value={message}
+              onChange={e => setMessage(e.target.value)}
+              placeholder={isBn ? "Kyerɛw wo nkrasɛm..." : "Write your message..."}
+              className="w-full px-3 py-2.5 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden resize-none"
+            />
+            <div className="flex justify-between text-[11px] text-ink/45 mt-1">
+              <span>
+                {parts > 1 ? (isBn ? `SMS ${parts} biara` : `${parts} SMS each`) : isBn ? "SMS 1" : "1 SMS each"}
+              </span>
+              <span className="num">{message.length}/160</span>
+            </div>
+          </div>
+          <div className="rounded-xl bg-nv-50 border border-nv-200 px-3.5 py-3 flex items-center justify-between text-sm">
+            <span className="text-ink/60">
+              {tNum(credits)} {isBn ? "SMS" : "credits"} · {isBn ? "aka" : "you have"} {tNum(smsBalance)}
+            </span>
+            <span className="num font-semibold text-ink">≈ {formatTaka(Math.round(credits * PRICE_PER_SMS * 100) / 100)}</span>
+          </div>
+        </div>
+      </BottomSheet>
+
+      {/* ---------------- Buy credits ---------------- */}
+      <BottomSheet
+        open={sheet === "buy"}
+        onClose={() => setSheet(null)}
+        title={isBn ? "Tɔ SMS" : "Buy SMS credits"}
+        subtitle={isBn ? `Aka: ${tNum(smsBalance)}` : `You have ${tNum(smsBalance)} credits`}
+        footer={
+          <button
+            onClick={() => {
+              topupSMSBalance(PACKS[pack].count);
+              setSheet(null);
+            }}
+            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Check size={18} /> {isBn ? "Tɔ" : "Buy"} {tNum(PACKS[pack].count)} · <span className="num">{formatTaka(PACKS[pack].price)}</span>
+          </button>
+        }
+      >
+        <div className="space-y-2">
+          {PACKS.map((p, i) => (
+            <button
+              key={p.count}
+              onClick={() => setPack(i)}
+              className={`w-full px-4 py-3.5 rounded-xl border flex items-center justify-between gap-3 text-left cursor-pointer ${
+                pack === i ? "border-em-500 bg-em-50/60 ring-2 ring-em-500/10" : "border-nv-200 hover:bg-nv-50"
+              }`}
+            >
+              <div>
+                <div className="num text-sm font-semibold text-ink">
+                  {tNum(p.count)} {isBn ? "SMS" : "credits"}
+                </div>
+                <div className="num text-xs text-ink/50">
+                  {formatTaka(Math.round((p.price / p.count) * 100) / 100)} {isBn ? "baako" : "each"}
+                </div>
+              </div>
+              <span className="num text-sm font-bold text-ink">{formatTaka(p.price)}</span>
+            </button>
+          ))}
+          <p className="text-xs text-ink/45 pt-1">{isBn ? "Tua wɔ MTN MoMo anaa Telecel Cash so." : "Pay with MTN MoMo or Telecel Cash."}</p>
+        </div>
+      </BottomSheet>
     </div>
   );
 }

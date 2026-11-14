@@ -1,5 +1,5 @@
 /**
- * Service Worker Registration for SAYHPro & Storefront PWA
+ * Service Worker Registration for HAID & Storefront PWA
  */
 export function registerServiceWorker() {
   if (typeof window !== "undefined" && "serviceWorker" in navigator) {

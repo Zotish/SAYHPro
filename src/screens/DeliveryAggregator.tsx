@@ -1,11 +1,7 @@
 import { useState } from "react";
-import {
-  Truck, Plus, Search, CheckCircle, MapPin,
-  Phone, User, ArrowRight, ExternalLink, RefreshCw, Filter,
-  DollarSign, AlertCircle, Navigation, ArrowLeft
-} from "lucide-react";
+import { Plus, Phone, Check, ChevronRight } from "lucide-react";
 import { useApp, CourierParcel } from "../context/AppContext";
-import { toast } from "../components/Toast";
+import BottomSheet from "../components/BottomSheet";
 
 interface DeliveryAggregatorProps {
   lang: "en" | "bn";
@@ -13,317 +9,343 @@ interface DeliveryAggregatorProps {
   onBack?: () => void;
 }
 
-export default function DeliveryAggregator({ lang, setScreen, onBack }: DeliveryAggregatorProps) {
-  const {
-    courierParcels,
-    bookCourierParcel,
-    updateParcelStatus,
-    sales,
-    tNum,
-    formatTaka
-  } = useApp();
+type Courier = CourierParcel["courier"];
+type Status = CourierParcel["status"];
+type Zone = "accra" | "greater" | "upcountry";
 
+// Ids match the courier values stored on each parcel.
+const COURIERS: Array<{ id: Courier; name: string }> = [
+  { id: "steadfast", name: "Yango" },
+  { id: "pathao", name: "Bolt" },
+  { id: "redx", name: "Glovo" },
+  { id: "ecourier", name: "Swift" },
+];
+const courierName = (id: string) => COURIERS.find(c => c.id === id)?.name ?? id;
+
+const ZONES: Array<{ id: Zone; label: string; fee: number }> = [
+  { id: "accra", label: "Accra", fee: 20 },
+  { id: "greater", label: "Greater Accra", fee: 30 },
+  { id: "upcountry", label: "Upcountry", fee: 45 },
+];
+
+const STEPS: Status[] = ["booked", "picked_up", "in_transit", "delivered"];
+const STATUS_LABEL: Record<Status, { en: string; bn: string }> = {
+  booked: { en: "Booked", bn: "Wɔakora" },
+  picked_up: { en: "Picked up", bn: "Wɔafa" },
+  in_transit: { en: "On the way", bn: "Ɛrekɔ" },
+  delivered: { en: "Delivered", bn: "Aduru" },
+  returned: { en: "Returned", bn: "Asan aba" },
+};
+const NEXT_ACTION: Partial<Record<Status, { en: string; bn: string }>> = {
+  booked: { en: "Mark picked up", bn: "Wɔafa" },
+  picked_up: { en: "Mark on the way", bn: "Ɛrekɔ" },
+  in_transit: { en: "Mark delivered", bn: "Aduru" },
+};
+
+const field =
+  "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
+const label = "block text-xs font-semibold text-ink/70 mb-1.5";
+
+export default function DeliveryAggregator({ lang }: DeliveryAggregatorProps) {
+  const { courierParcels, bookCourierParcel, updateParcelStatus, sales, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
-  const [activeCourier, setActiveCourier] = useState<string>("all");
-  const [showBookModal, setShowBookModal] = useState(false);
 
-  // Form State
+  const [filter, setFilter] = useState<"active" | "delivered" | "returned" | "all">("active");
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  // Book a parcel
+  const [showBook, setShowBook] = useState(false);
+  const [saleId, setSaleId] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [destination, setDestination] = useState("");
-  const [courier, setCourier] = useState<"steadfast" | "pathao" | "redx" | "ecourier">("steadfast");
+  const [courier, setCourier] = useState<Courier>("steadfast");
+  const [zone, setZone] = useState<Zone>("accra");
   const [codAmount, setCodAmount] = useState("");
-  const [zone, setZone] = useState<"inside_dhaka" | "sub_dhaka" | "outside_dhaka">("inside_dhaka");
+  const fee = ZONES.find(z => z.id === zone)!.fee;
 
-  const deliveryFee = zone === "inside_dhaka" ? 20 : zone === "sub_dhaka" ? 30 : 45;
+  const isActive = (p: CourierParcel) => p.status !== "delivered" && p.status !== "returned";
+  const active = courierParcels.filter(isActive);
+  const delivered = courierParcels.filter(p => p.status === "delivered");
+  const returned = courierParcels.filter(p => p.status === "returned");
+  // Cash the couriers still have to bring in — returned parcels bring nothing
+  const codToCollect = active.reduce((s, p) => s + p.codAmount, 0);
 
-  const handleBookParcel = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!customerName || !customerPhone || !destination) return;
+  const list = filter === "all" ? courierParcels : filter === "active" ? active : filter === "delivered" ? delivered : returned;
 
-    bookCourierParcel({
-      customerName,
-      customerPhone,
-      destination,
-      courier,
-      codAmount: Number(codAmount) || 0,
-      deliveryFee,
-      invoiceNo: `INV-${Date.now().toString().slice(-4)}`,
-    });
-
-    setShowBookModal(false);
+  const recentSales = sales.slice(0, 25);
+  const openBook = () => {
+    setSaleId("");
     setCustomerName("");
     setCustomerPhone("");
     setDestination("");
+    setCourier("steadfast");
+    setZone("accra");
     setCodAmount("");
+    setShowBook(true);
+  };
+  const pickSale = (id: string) => {
+    setSaleId(id);
+    const s = sales.find(x => x.id === id);
+    if (!s) return;
+    setCustomerName(s.customer);
+    if (s.customerPhone) setCustomerPhone(s.customerPhone);
+    setCodAmount(s.due > 0 ? String(s.due) : "0");
+  };
+  const canBook = customerName.trim().length > 1 && customerPhone.replace(/\D/g, "").length >= 9 && destination.trim().length > 1;
+  const book = () => {
+    if (!canBook) return;
+    const s = sales.find(x => x.id === saleId);
+    bookCourierParcel({
+      customerName: customerName.trim(),
+      customerPhone: customerPhone.trim(),
+      destination: destination.trim(),
+      courier,
+      codAmount: Math.max(0, Number(codAmount) || 0),
+      deliveryFee: fee,
+      invoiceNo: s?.invoiceNo || "—",
+    });
+    setShowBook(false);
+    setFilter("active");
   };
 
-  const filteredParcels = courierParcels.filter(p =>
-    activeCourier === "all" ? true : p.courier === activeCourier
-  );
-
-  const couriersList = [
-    { id: "all", name: "All Couriers", nameBn: "Nyinaa Kɔmafoɔ", logo: "📦" },
-    { id: "ems", name: "Ghana Post EMS", nameBn: "Ghana Post EMS", logo: "📮", active: true },
-    { id: "fedex", name: "FedEx Ghana", nameBn: "FedEx Ghana", logo: "⚡", active: true },
-    { id: "dhl", name: "DHL Express Ghana", nameBn: "DHL Ghana", logo: "🟡", active: true },
-    { id: "bolt", name: "Bolt Send Ghana", nameBn: "Bolt Send", logo: "🛵", active: true },
-  ];
-
-  const totalCodPending = courierParcels
-    .filter(p => !p.codSettled)
-    .reduce((sum, p) => sum + p.codAmount, 0);
+  const open = courierParcels.find(p => p.id === openId) || null;
+  const statusTone = (st: Status) => (st === "delivered" ? "text-em-700" : st === "returned" ? "text-ink" : "text-ink/55");
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 pb-28 lg:pb-8">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-3">
-        {onBack ? (
-          <button
-            onClick={onBack}
-            aria-label={isBn ? "San Kɔ Akyi" : "Go back"}
-            className="lg:hidden flex-shrink-0 w-9 h-9 rounded-full bg-nv-100 flex items-center justify-center text-ink active:bg-nv-200"
-          >
-            <ArrowLeft size={18} />
-          </button>
-        ) : <div />}
-
+    <div className="p-3 sm:p-6 space-y-4 sm:space-y-5 pb-6 lg:pb-8">
+      {/* Primary action */}
+      <div className="flex sm:justify-end">
         <button
-          onClick={() => setShowBookModal(true)}
-          className="ml-auto flex items-center gap-1.5 px-4 py-2 bg-em-700 hover:bg-em-800 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md transition-fast"
+          onClick={openBook}
+          className="w-full sm:w-auto h-12 sm:h-10 px-5 flex items-center justify-center gap-2 bg-em-700 hover:bg-em-800 active:bg-em-900 text-white rounded-xl text-sm font-bold cursor-pointer transition-colors whitespace-nowrap"
         >
-          <Plus size={16} />
-          <span>{isBn ? "Kora Parcel Foforɔ" : "Book New Parcel"}</span>
+          <Plus size={18} /> {isBn ? "Kora parcel" : "Book a parcel"}
         </button>
       </div>
 
-      {/* KPI Metrics */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white rounded-2xl p-4 shadow-sm border border-nv-200">
-          <div className="text-xs text-ink/70 font-medium mb-1">{isBn ? "Delivery Parcels Nyinaa" : "Total Parcels"}</div>
-          <div className="num text-xl sm:text-2xl font-bold text-ink">
-            {tNum(courierParcels.length)}
+      {/* Summary — parcel counts show on the filter below */}
+      <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden">
+        <div className="grid grid-cols-2 divide-x divide-nv-100">
+          <div className="p-4 sm:p-5 min-w-0">
+            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Sika a ɛbɛba" : "To collect"}</div>
+            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(codToCollect)}</div>
           </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 shadow-sm border border-nv-200">
-          <div className="text-xs text-ink/70 font-medium mb-1">{isBn ? "Cash on Delivery a Ɛretwɛn" : "Pending COD"}</div>
-          <div className="num text-xl sm:text-2xl font-bold text-ink">
-            {formatTaka(totalCodPending)}
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 shadow-sm border border-nv-200">
-          <div className="text-xs text-ink/70 font-medium mb-1">{isBn ? "Mpuntuo Gyinabea" : "Success Rate"}</div>
-          <div className="num text-xl sm:text-2xl font-bold text-ink">
-            {tNum("96.8")}
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl p-4 shadow-sm border border-nv-200">
-          <div className="text-xs text-ink/70 font-medium mb-1">{isBn ? "Bere a Ɛbɛduru" : "Delivery Time"}</div>
-          <div className="num text-xl sm:text-2xl font-bold text-ink">
-            {tNum("24")}
-          </div>
+          <button onClick={() => setFilter("active")} className="p-4 sm:p-5 min-w-0 text-left hover:bg-nv-50 cursor-pointer">
+            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Ɛrekɔ" : "On the way"}</div>
+            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1">{tNum(active.length)}</div>
+          </button>
         </div>
       </div>
 
-      {/* Courier Filter Chips */}
-      <div className="flex gap-2 overflow-x-auto pb-1 border-b border-nv-200">
-        {couriersList.map(c => (
+      {/* Filter — full width, equal parts, with counts */}
+      <div className="grid grid-cols-4 p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+        {([
+          { id: "active", label: isBn ? "Ɛrekɔ" : "Active", n: active.length },
+          { id: "delivered", label: isBn ? "Aduru" : "Delivered", n: delivered.length },
+          { id: "returned", label: isBn ? "Asan" : "Returned", n: returned.length },
+          { id: "all", label: isBn ? "Nyinaa" : "All", n: courierParcels.length },
+        ] as const).map(f => (
           <button
-            key={c.id}
-            onClick={() => setActiveCourier(c.id)}
-            className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all
-              ${activeCourier === c.id ? "bg-em-700 text-white shadow-xs" : "bg-white border border-nv-200 text-ink hover:bg-nv-50"}`}
+            key={f.id}
+            onClick={() => setFilter(f.id)}
+            className={`px-1 py-1.5 rounded-md text-xs text-center whitespace-nowrap cursor-pointer ${
+              filter === f.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
+            }`}
           >
-            {isBn ? c.nameBn : c.name}
+            {f.label} <span className="num text-ink/50">{tNum(f.n)}</span>
           </button>
         ))}
       </div>
 
-      {/* Parcels List Table */}
-      <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-nv-200 space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="font-display font-bold text-ink text-base">{isBn ? "Nhwehwɛmu" : "Tracking"}</h3>
-          <span className="text-xs text-ink font-semibold">{tNum(filteredParcels.length)} {isBn ? "parcels" : "parcels"}</span>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs sm:text-sm">
-            <thead>
-              <tr className="bg-nv-50 border-b border-nv-200">
-                <th className="px-4 py-3 font-bold text-ink">Tracking Code & Courier</th>
-                <th className="px-4 py-3 font-bold text-ink">Customer & Destination</th>
-                <th className="px-4 py-3 font-bold text-ink text-right">COD Amount</th>
-                <th className="px-4 py-3 font-bold text-ink text-right">Delivery Fee</th>
-                <th className="px-4 py-3 font-bold text-ink text-center">Status</th>
-                <th className="px-4 py-3 font-bold text-ink text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-nv-100">
-              {filteredParcels.map(p => (
-                <tr key={p.id} className="hover:bg-nv-50 transition-fast">
-                  <td className="px-4 py-3 font-semibold text-ink">
-                    <div className="font-mono font-bold">{p.trackingCode}</div>
-                    <span className="text-[10px] uppercase font-bold text-ink bg-em-50 px-2 py-0.5 rounded-full">
-                      {p.courier}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="font-bold text-ink">{p.customerName}</div>
-                    <div className="text-[11px] text-ink flex items-center gap-1">
-                      <MapPin size={11} /> {p.destination} ({p.customerPhone})
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-right font-extrabold text-ink">
-                    {formatTaka(p.codAmount)}
-                  </td>
-                  <td className="px-4 py-3 text-right text-ink font-bold">
-                    {formatTaka(p.deliveryFee)}
-                  </td>
-                  <td className="px-4 py-3 text-center">
-                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold capitalize
-                      ${p.status === "delivered" ? "bg-em-50 text-ink" :
-                        p.status === "in_transit" ? "bg-nv-50 text-ink" :
-                        p.status === "picked_up" ? "bg-nv-50 text-ink" : "bg-ac-50 text-ink"}`}>
-                      {p.status.replace("_", " ")}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <select
-                      value={p.status}
-                      onChange={e => updateParcelStatus(p.id, e.target.value as any)}
-                      className="border border-nv-200 rounded-lg text-xs px-2 py-1 bg-white font-semibold"
-                    >
-                      <option value="booked">Booked</option>
-                      <option value="picked_up">Picked Up</option>
-                      <option value="in_transit">In Transit</option>
-                      <option value="delivered">Delivered</option>
-                      <option value="returned">Returned</option>
-                    </select>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {/* Parcels */}
+      <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
+        <div className="divide-y divide-nv-100">
+          {list.map(p => (
+            <button key={p.id} onClick={() => setOpenId(p.id)} className="w-full px-4 py-3.5 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer">
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-semibold text-ink truncate">{p.customerName}</div>
+                <div className="text-xs text-ink/50 truncate mt-0.5">
+                  {p.destination} · {courierName(p.courier)}
+                </div>
+              </div>
+              <div className="text-right flex-shrink-0">
+                <div className="num text-sm font-bold text-ink">{p.codAmount > 0 ? formatTaka(p.codAmount) : isBn ? "Wɔatua" : "Prepaid"}</div>
+                <div className={`text-xs mt-0.5 ${statusTone(p.status)}`}>{isBn ? STATUS_LABEL[p.status].bn : STATUS_LABEL[p.status].en}</div>
+              </div>
+              <ChevronRight size={16} className="hidden sm:block text-ink/25 flex-shrink-0" />
+            </button>
+          ))}
+          {list.length === 0 && <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Parcel biara nni hɔ." : "No parcels here."}</div>}
         </div>
       </div>
 
-      {/* MODAL: Book Courier Parcel */}
-      {showBookModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-nv-200 p-6 space-y-4 max-h-[90vh] overflow-y-auto animate-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b border-nv-100">
-              <div className="flex items-center gap-2">
-                <Truck size={20} className="text-ink" />
-                <h3 className="font-display font-bold text-ink text-lg">{isBn ? "Kora Delivery Parcel" : "Book Courier Parcel"}</h3>
+      {/* ---------------- One parcel ---------------- */}
+      <BottomSheet
+        open={!!open}
+        onClose={() => setOpenId(null)}
+        title={open?.customerName || ""}
+        subtitle={open ? `${open.trackingCode} · ${courierName(open.courier)}` : ""}
+        footer={
+          open && NEXT_ACTION[open.status] ? (
+            <div className="flex gap-2">
+              <button
+                onClick={() => updateParcelStatus(open.id, "returned")}
+                className="h-12 px-4 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer"
+              >
+                {isBn ? "Asan aba" : "Returned"}
+              </button>
+              <button
+                onClick={() => updateParcelStatus(open.id, STEPS[STEPS.indexOf(open.status) + 1])}
+                className="flex-1 h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Check size={18} /> {isBn ? NEXT_ACTION[open.status]!.bn : NEXT_ACTION[open.status]!.en}
+              </button>
+            </div>
+          ) : (
+            <button onClick={() => setOpenId(null)} className="w-full h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
+              {isBn ? "To mu" : "Close"}
+            </button>
+          )
+        }
+      >
+        {open && (
+          <div className="space-y-5">
+            {/* Progress */}
+            {open.status === "returned" ? (
+              <div className="rounded-xl bg-em-50 border border-em-100 px-3.5 py-3 text-sm text-ink">
+                {isBn ? "Parcel no asan aba. Sika biara mmaeɛ." : "This parcel came back — no cash was collected."}
               </div>
-              <button onClick={() => setShowBookModal(false)} className="text-ink hover:text-ink">✕</button>
+            ) : (
+              <div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {STEPS.map((st, i) => (
+                    <div key={st} className={`h-1.5 rounded-full ${i <= STEPS.indexOf(open.status) ? "bg-em-600" : "bg-nv-200"}`} />
+                  ))}
+                </div>
+                <div className="grid grid-cols-4 gap-1.5 mt-1.5">
+                  {STEPS.map((st, i) => (
+                    <span key={st} className={`text-[11px] ${i <= STEPS.indexOf(open.status) ? "text-ink font-medium" : "text-ink/40"}`}>
+                      {isBn ? STATUS_LABEL[st].bn : STATUS_LABEL[st].en}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="divide-y divide-nv-100 border-y border-nv-100">
+              {[
+                [isBn ? "Kɔ" : "Deliver to", open.destination],
+                [isBn ? "Sika a wɔbɛgye (COD)" : "Cash to collect", open.codAmount > 0 ? formatTaka(open.codAmount) : isBn ? "Wɔatua dada" : "Prepaid"],
+                [isBn ? "Delivery ka" : "Delivery fee", formatTaka(open.deliveryFee)],
+                [isBn ? "Invois" : "Invoice", open.invoiceNo],
+                [isBn ? "Da" : "Booked", open.date],
+              ].map(([k, v]) => (
+                <div key={k} className="py-2.5 flex items-baseline justify-between gap-3">
+                  <span className="text-sm text-ink/55">{k}</span>
+                  <span className="text-sm font-medium text-ink text-right">{v}</span>
+                </div>
+              ))}
             </div>
 
-            <form onSubmit={handleBookParcel} className="space-y-3.5 text-xs sm:text-sm">
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-semibold text-ink mb-1">{isBn ? "Paw Deliveryfoɔ" : "Select Courier"} *</label>
-                  <select
-                    value={courier}
-                    onChange={e => setCourier(e.target.value as any)}
-                    className="w-full border border-nv-200 rounded-xl px-3 py-2 bg-white font-semibold"
-                  >
-                    <option value="steadfast">Yango Delivery (Express COD)</option>
-                    <option value="pathao">Bolt Courier Ghana</option>
-                    <option value="redx">Glovo Business Logistics</option>
-                    <option value="ecourier">Swift Ghana Delivery</option>
-                  </select>
-                </div>
+            <a
+              href={`tel:${open.customerPhone.replace(/\s/g, "")}`}
+              className="w-full h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 flex items-center justify-center gap-1.5"
+            >
+              <Phone size={16} /> {isBn ? "Frɛ" : "Call"} {open.customerPhone}
+            </a>
+          </div>
+        )}
+      </BottomSheet>
 
-                <div>
-                  <label className="block font-semibold text-ink mb-1">{isBn ? "Kɔmafoɔ Beaeɛ" : "Delivery Zone"}</label>
-                  <select
-                    value={zone}
-                    onChange={e => setZone(e.target.value as any)}
-                    className="w-full border border-nv-200 rounded-xl px-3 py-2 bg-white font-medium"
-                  >
-                    <option value="inside_dhaka">Inside Accra (₵ 20)</option>
-                    <option value="sub_dhaka">Greater Accra / Tema / Spintex (₵ 30)</option>
-                    <option value="outside_dhaka">Upcountry / Kumasi / Takoradi (₵ 45)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-ink mb-1">{isBn ? "Otɔfo Din" : "Customer Name"} *</label>
-                <input
-                  type="text"
-                  required
-                  value={customerName}
-                  onChange={e => setCustomerName(e.target.value)}
-                  placeholder="e.g. Kwame Mensah"
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500 font-medium"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-ink mb-1">{isBn ? "Otɔfo Fon Nɔmba" : "Customer Phone"} *</label>
-                <input
-                  type="tel"
-                  required
-                  value={customerPhone}
-                  onChange={e => setCustomerPhone(e.target.value)}
-                  placeholder="024 412 3456"
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500 font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-ink mb-1">{isBn ? "Beaeɛ Pɔtee a Yɛde Bɛkɔ" : "Full Delivery Address"} *</label>
-                <textarea
-                  rows={2}
-                  required
-                  value={destination}
-                  onChange={e => setDestination(e.target.value)}
-                  placeholder="House No, Street name, Area (e.g. Osu, East Legon, Cantonments, Accra)..."
-                  className="w-full border border-nv-200 rounded-xl p-3 focus:border-em-500"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-ink mb-1">{isBn ? "Cash on Delivery (COD) Sika Dodoɔ (₵) *" : "Cash on Delivery (COD) Amount (₵) *"}</label>
-                <input
-                  type="number"
-                  required
-                  value={codAmount}
-                  onChange={e => setCodAmount(e.target.value)}
-                  placeholder="e.g. 240"
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2 font-bold text-ink text-base"
-                />
-              </div>
-
-              <div className="p-3 bg-nv-50 rounded-2xl flex items-center justify-between text-xs font-semibold">
-                <span>{isBn ? "Kɔmafoɔ Ka:" : "Courier Charge:"} {formatTaka(deliveryFee)}</span>
-                <span className="text-ink">{isBn ? "SMS tracking bɛkɔ otɔfo nkyɛn" : "Auto SMS tracking enabled"}</span>
-              </div>
-
-              <div className="flex gap-2 pt-2">
+      {/* ---------------- Book a parcel ---------------- */}
+      <BottomSheet
+        open={showBook}
+        onClose={() => setShowBook(false)}
+        title={isBn ? "Kora parcel" : "Book a parcel"}
+        footer={
+          <div className="flex gap-2">
+            <button onClick={() => setShowBook(false)} className="h-12 px-5 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
+              {isBn ? "Gyae" : "Cancel"}
+            </button>
+            <button
+              onClick={book}
+              disabled={!canBook}
+              className="flex-1 h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+            >
+              <Check size={18} /> {isBn ? "Kora" : "Book"} · {courierName(courier)} · <span className="num">{formatTaka(fee)}</span>
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label className={label}>
+              {isBn ? "Fi tɔn bi mu" : "From a sale"} <span className="font-normal text-ink/40">({isBn ? "sɛ ɛwɔ hɔ" : "optional"})</span>
+            </label>
+            <select value={saleId} onChange={e => pickSale(e.target.value)} className={`${field} cursor-pointer`}>
+              <option value="">{isBn ? "Paw tɔn" : "Choose a sale to fill in details"}</option>
+              {recentSales.map(s => (
+                <option key={s.id} value={s.id}>
+                  {s.invoiceNo} · {s.customer} · {formatTaka(s.grandTotal)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="min-w-0">
+              <label className={label}>{isBn ? "Otɔfoɔ" : "Customer"}</label>
+              <input value={customerName} onChange={e => setCustomerName(e.target.value)} placeholder="e.g. Ama Serwaa" className={field} />
+            </div>
+            <div className="min-w-0">
+              <label className={label}>{isBn ? "Fon" : "Phone"}</label>
+              <input type="tel" inputMode="tel" value={customerPhone} onChange={e => setCustomerPhone(e.target.value)} placeholder="024 412 3456" className={`${field} num`} />
+            </div>
+          </div>
+          <div>
+            <label className={label}>{isBn ? "Kɔ he" : "Deliver to"}</label>
+            <input value={destination} onChange={e => setDestination(e.target.value)} placeholder="e.g. East Legon, Accra" className={field} />
+          </div>
+          <div>
+            <label className={label}>{isBn ? "Kɔmafoɔ" : "Courier"}</label>
+            <div className="grid grid-cols-4 gap-1 p-1 bg-nv-100 rounded-xl">
+              {COURIERS.map(c => (
                 <button
-                  type="button"
-                  onClick={() => setShowBookModal(false)}
-                  className="flex-1 py-2.5 border border-nv-200 rounded-xl font-semibold text-ink hover:bg-nv-50"
+                  key={c.id}
+                  onClick={() => setCourier(c.id)}
+                  className={`h-9 rounded-lg text-xs cursor-pointer ${courier === c.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink/70 font-medium"}`}
                 >
-                  {isBn ? "Gyae (Cancel)" : "Cancel"}
+                  {c.name}
                 </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className={label}>{isBn ? "Mmeaeɛ" : "Area"}</label>
+            <div className="grid grid-cols-3 gap-1 p-1 bg-nv-100 rounded-xl">
+              {ZONES.map(z => (
                 <button
-                  type="submit"
-                  className="flex-1 py-2.5 bg-em-700 hover:bg-em-800 text-white rounded-xl font-bold shadow-md"
+                  key={z.id}
+                  onClick={() => setZone(z.id)}
+                  className={`h-11 rounded-lg text-xs cursor-pointer leading-tight ${zone === z.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink/70 font-medium"}`}
                 >
-                  {isBn ? "Si Booking No So Dua" : "Confirm Booking"}
+                  {z.label}
+                  <span className="block num text-[11px] text-ink/50 font-medium">{formatTaka(z.fee)}</span>
                 </button>
-              </div>
-            </form>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className={label}>
+              {isBn ? "Sika a kɔmafoɔ no bɛgye (COD)" : "Cash the courier collects (COD)"} <span className="font-normal text-ink/40">({isBn ? "0 sɛ wɔatua" : "0 if prepaid"})</span>
+            </label>
+            <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
+              <input type="number" min="0" step="any" value={codAmount} onChange={e => setCodAmount(e.target.value)} placeholder="0" className={`${field} num pl-7`} />
+            </div>
           </div>
         </div>
-      )}
+      </BottomSheet>
     </div>
   );
 }

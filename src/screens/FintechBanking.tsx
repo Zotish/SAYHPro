@@ -1,11 +1,9 @@
-import { useState } from "react";
-import {
-  Landmark, QrCode, CreditCard, DollarSign, CheckCircle2,
-  Plus, ArrowRight, Copy, ExternalLink, Sparkles,
-  Percent, FileText, Building2, Send, Smartphone, Clock, ArrowLeft
-} from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { useMemo, useState } from "react";
+import { ChevronRight, Copy, Plus, Share2 } from "lucide-react";
+import { useApp, BankAccountApplication, SMELoanOffer, PaymentLinkItem } from "../context/AppContext";
 import { toast } from "../components/Toast";
+import BottomSheet from "../components/BottomSheet";
+import { toWhatsAppNumber } from "../utils/receiptPdf";
 
 interface FintechBankingProps {
   lang: "en" | "bn";
@@ -13,516 +11,633 @@ interface FintechBankingProps {
   onBack?: () => void;
 }
 
-export default function FintechBanking({ lang, setScreen, onBack }: FintechBankingProps) {
+type Tab = "accounts" | "loans" | "paid";
+
+const field =
+  "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
+const label = "block text-xs font-semibold text-ink/70 mb-1.5";
+
+const BANKS = [
+  { name: "Ecobank Ghana Business Account", hint: "Current account · branches nationwide", hintBn: "Akawnt · wɔ baabiara" },
+  { name: "GCB Bank SME Account", hint: "For small and growing shops", hintBn: "Ma nnwumakuo nketewa" },
+  { name: "MTN MoMo Enterprise Wallet", hint: "Merchant wallet · instant MoMo", hintBn: "MoMo ntɛmntɛm" },
+  { name: "Telecel Cash Merchant Wallet", hint: "Merchant wallet · Telecel Cash", hintBn: "Telecel Cash" },
+];
+
+const ACCOUNT_TYPES: { id: BankAccountApplication["accountType"]; en: string; bn: string }[] = [
+  { id: "current", en: "Current", bn: "Current" },
+  { id: "merchant_wallet", en: "Merchant wallet", bn: "MoMo wallet" },
+  { id: "islamic_business", en: "Business", bn: "Adwuma" },
+];
+
+const shortBank = (name: string) =>
+  name
+    .replace(/ (Merchant|Business|SME|Enterprise) .*$/, "")
+    .replace(/ (Account|Wallet|Commercial)$/, "")
+    .trim();
+
+export default function FintechBanking({ lang }: FintechBankingProps) {
   const {
     bankApplications,
     smeLoanOffers,
     digitalPayments,
     paymentLinks,
+    customers,
+    sales,
+    settings,
     applyBankKYC,
     applySMELoan,
     createPaymentLink,
-    updatePaymentConfig,
-    sales,
     tNum,
-    formatTaka
+    formatTaka,
   } = useApp();
-
   const isBn = lang === "bn";
-  const [activeTab, setActiveTab] = useState<"banking" | "loans" | "payments">("banking");
+  const [tab, setTab] = useState<Tab>("accounts");
 
-  // Modals
-  const [showKycModal, setShowKycModal] = useState(false);
-  const [showLoanModal, setShowLoanModal] = useState(false);
-  const [showLinkModal, setShowLinkModal] = useState(false);
-  const [selectedLoanOffer, setSelectedLoanOffer] = useState(smeLoanOffers[0]);
+  // Sheets
+  const [openAccount, setOpenAccount] = useState<BankAccountApplication | null>(null);
+  const [openLoan, setOpenLoan] = useState<SMELoanOffer | null>(null);
+  const [openLink, setOpenLink] = useState<PaymentLinkItem | null>(null);
+  const [showKyc, setShowKyc] = useState(false);
+  const [showNewLink, setShowNewLink] = useState(false);
 
-  // Form State: Bank KYC
-  const [bankName, setBankName] = useState("BRAC Bank Digital Merchant");
-  const [accountType, setAccountType] = useState<"current" | "merchant_wallet" | "islamic_business">("current");
-  const [nidNumber, setNidNumber] = useState("");
-  const [tradeLicense, setTradeLicense] = useState("");
+  // KYC form
+  const [bankName, setBankName] = useState(BANKS[0].name);
+  const [accountType, setAccountType] = useState<BankAccountApplication["accountType"]>("current");
+  const [ghanaCard, setGhanaCard] = useState("");
+  const [rgdNo, setRgdNo] = useState("");
 
-  // Form State: Payment Link
+  // Payment link form
   const [custName, setCustName] = useState("");
   const [linkAmount, setLinkAmount] = useState("");
   const [linkPurpose, setLinkPurpose] = useState("");
 
-  const monthlyTurnover = sales.reduce((sum, s) => sum + s.grandTotal, 0) * 12; // annualized estimate
+  // Real numbers
+  const activeLoans = smeLoanOffers.filter(l => l.status === "disbursed");
+  const loanOwed = activeLoans.reduce(
+    (s, l) => s + Math.max(0, (l.totalInstallments || l.tenureMonths) - (l.paidInstallments || 0)) * l.monthlyEMI,
+    0
+  );
+  const pendingLinks = paymentLinks.filter(l => l.status === "pending");
+  const waiting = pendingLinks.reduce((s, l) => s + l.amount, 0);
 
-  const handleCreateBankKYC = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!nidNumber || !tradeLicense) return;
+  const monthlySales = useMemo(() => {
+    const since = Date.now() - 30 * 86400000;
+    return sales.filter(s => new Date(s.date).getTime() >= since).reduce((sum, s) => sum + s.grandTotal, 0);
+  }, [sales]);
 
-    applyBankKYC(bankName, accountType, nidNumber, tradeLicense);
-    setShowKycModal(false);
-    setNidNumber("");
-    setTradeLicense("");
+  const debtors = useMemo(
+    () => customers.filter(c => c.due > 0).sort((a, b) => b.due - a.due).slice(0, 4),
+    [customers]
+  );
+
+  const copy = (text: string, what: string) => {
+    navigator.clipboard?.writeText(text);
+    toast({ type: "success", title: isBn ? "Wɔakɔpi" : "Copied", message: what });
   };
 
-  const handleCreateLink = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!custName || !linkAmount) return;
+  const payDetailsText = () =>
+    `${settings.shopName}\n` +
+    `MTN MoMo: ${digitalPayments.bkashMerchantNumber}\n` +
+    `Telecel Cash: ${digitalPayments.nagadMerchantNumber}\n` +
+    (isBn ? "Medaase!" : "Thank you!");
 
-    createPaymentLink(custName, Number(linkAmount), linkPurpose || "Store Order");
-    setShowLinkModal(false);
+  const sharePayDetails = async () => {
+    const text = payDetailsText();
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: settings.shopName, text });
+        return;
+      }
+    } catch {
+      return; // user closed the share sheet
+    }
+    copy(text, isBn ? "Akatua nsɛm" : "Payment details");
+  };
+
+  const submitKyc = () => {
+    if (!ghanaCard.trim() || !rgdNo.trim()) return;
+    applyBankKYC(bankName, accountType, ghanaCard.trim(), rgdNo.trim());
+    setShowKyc(false);
+    setGhanaCard("");
+    setRgdNo("");
+  };
+
+  const submitLink = () => {
+    const amt = Number(linkAmount);
+    if (!custName.trim() || !(amt > 0)) return;
+    createPaymentLink(custName.trim(), amt, linkPurpose.trim() || (isBn ? "Adetɔ" : "Shop order"));
+    setShowNewLink(false);
     setCustName("");
     setLinkAmount("");
     setLinkPurpose("");
   };
 
-  const handleConfirmLoan = () => {
-    if (!selectedLoanOffer) return;
-    applySMELoan(selectedLoanOffer.id, selectedLoanOffer.eligibleAmount);
-    setShowLoanModal(false);
+  const accountTypeText = (t: BankAccountApplication["accountType"]) => {
+    const found = ACCOUNT_TYPES.find(a => a.id === t);
+    return found ? (isBn ? found.bn : found.en) : t;
   };
 
-  const getShortBankName = (name: string) => {
-    if (name.includes("Ecobank")) return isBn ? "Ecobank Ghana" : "Ecobank Ghana";
-    if (name.includes("MTN MoMo")) return isBn ? "MTN MoMo Enterprise" : "MTN MoMo Enterprise";
-    if (name.includes("GCB")) return isBn ? "GCB Bank" : "GCB Bank";
-    return name;
-  };
-
-  const formatAccountType = (type: string) => {
-    if (type === "current") return isBn ? "Current Account" : "Current";
-    if (type === "merchant_wallet") return isBn ? "Merchant MoMo Wallet" : "Merchant Wallet";
-    if (type === "islamic_business") return isBn ? "Commercial Business" : "Islamic Business";
-    return type.replace("_", " ");
-  };
+  const tabs: { id: Tab; en: string; bn: string }[] = [
+    { id: "accounts", en: "Accounts", bn: "Akawnt" },
+    { id: "loans", en: "Loans", bn: "Bosea" },
+    { id: "paid", en: "Get paid", bn: "Gye akatua" },
+  ];
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 pb-28 lg:pb-8">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-3">
-        {onBack ? (
-          <button
-            onClick={onBack}
-            aria-label={isBn ? "San Kɔ Akyi" : "Go back"}
-            className="lg:hidden flex-shrink-0 w-9 h-9 rounded-full bg-nv-100 flex items-center justify-center text-ink active:bg-nv-200"
-          >
-            <ArrowLeft size={18} />
-          </button>
-        ) : <div />}
-
-        <div className="ml-auto flex items-center gap-2">
-          {activeTab === "banking" && (
-            <button
-              onClick={() => setShowKycModal(true)}
-              className="flex items-center gap-1.5 px-4 py-2 bg-em-700 hover:bg-em-800 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md transition-fast whitespace-nowrap"
-            >
-              <Plus size={16} />
-              <span>{isBn ? "Bue Sikakorabea Akawnt Foforɔ" : "Open Bank Account"}</span>
-            </button>
-          )}
-
-          {activeTab === "payments" && (
-            <button
-              onClick={() => setShowLinkModal(true)}
-              className="flex items-center gap-1.5 px-4 py-2 bg-em-700 hover:bg-em-800 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md transition-fast whitespace-nowrap"
-            >
-              <Plus size={16} />
-              <span>{isBn ? "Yɛ Payment Link Foforɔ" : "Create Payment Link"}</span>
-            </button>
-          )}
+    <div className="max-w-3xl mx-auto p-3 sm:p-5 space-y-4 pb-6 lg:pb-8">
+      {/* Summary */}
+      <div className="bg-white rounded-2xl border border-nv-200">
+        <div className="grid grid-cols-2 divide-x divide-nv-100">
+          <div className="p-4 sm:p-5 min-w-0">
+            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Bosea a aka" : "Loan left"}</div>
+            <div className={`num text-lg sm:text-xl font-medium tracking-tight mt-1 truncate ${loanOwed > 0 ? "text-ink" : "text-ink"}`}>
+              {formatTaka(Math.round(loanOwed))}
+            </div>
+          </div>
+          <div className="p-4 sm:p-5 min-w-0">
+            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Sika a ɛbɛba" : "To receive"}</div>
+            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(waiting)}</div>
+          </div>
+        </div>
+        <div className="flex items-center justify-between gap-4 px-4 sm:px-5 py-2.5 border-t border-nv-100 text-xs text-ink/55">
+          <span>
+            {isBn ? "Akawnt" : "Accounts"} <span className="num font-semibold text-ink">{tNum(bankApplications.length)}</span>
+          </span>
+          <span>
+            {isBn ? "Link a wɔntuaeɛ" : "Unpaid links"} <span className="num font-semibold text-ink">{tNum(pendingLinks.length)}</span>
+          </span>
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-2 overflow-x-auto pb-1 border-b border-nv-200">
-        <button
-          onClick={() => setActiveTab("banking")}
-          className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all
-            ${activeTab === "banking" ? "bg-em-700 text-white shadow-xs" : "bg-white border border-nv-200 text-ink hover:bg-nv-50"}`}
-        >
-          <span>{isBn ? "Sikakorabea Dwumadie" : "Banking"}</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab("loans")}
-          className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all
-            ${activeTab === "loans" ? "bg-em-700 text-white shadow-xs" : "bg-white border border-nv-200 text-ink hover:bg-nv-50"}`}
-        >
-          <span>{isBn ? "Bosea" : "Loans"}</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab("payments")}
-          className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all
-            ${activeTab === "payments" ? "bg-em-700 text-white shadow-xs" : "bg-white border border-nv-200 text-ink hover:bg-nv-50"}`}
-        >
-          <span>{isBn ? "Akatua Nyinaa" : "Payments"}</span>
-        </button>
+      <div className="flex p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+        {tabs.map(t => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            className={`flex-1 h-9 rounded-md text-sm whitespace-nowrap cursor-pointer ${
+              tab === t.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink/70 font-medium"
+            }`}
+          >
+            {isBn ? t.bn : t.en}
+          </button>
+        ))}
       </div>
 
-      {/* TAB 1: BANK ACCOUNT CREATION */}
-      {activeTab === "banking" && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {bankApplications.map(app => (
-              <div key={app.id} className="bg-white rounded-3xl p-5 shadow-sm border border-nv-200 space-y-4 hover:border-em-400 transition-all flex flex-col justify-between">
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="font-bold text-base text-ink">{getShortBankName(app.bankName)}</h3>
-                      <span className="text-xs text-ink/70 capitalize block mt-0.5">{formatAccountType(app.accountType)}</span>
+      {/* ACCOUNTS */}
+      {tab === "accounts" && (
+        <>
+          <button
+            onClick={() => setShowKyc(true)}
+            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Plus size={17} /> {isBn ? "Bue akawnt foforɔ" : "Open a bank account"}
+          </button>
+
+          <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
+            <div className="px-4 py-3 border-b border-nv-100 flex items-center justify-between">
+              <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Wo akawnt" : "Your accounts"}</h3>
+              <span className="text-xs text-ink/45 num">{tNum(bankApplications.length)}</span>
+            </div>
+            {bankApplications.length === 0 ? (
+              <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Akawnt biara nni hɔ." : "No accounts yet."}</div>
+            ) : (
+              <div className="divide-y divide-nv-100">
+                {bankApplications.map(a => (
+                  <button
+                    key={a.id}
+                    onClick={() => setOpenAccount(a)}
+                    className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer"
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-semibold text-ink truncate">{shortBank(a.bankName)}</div>
+                      <div className="text-xs text-ink/50 truncate mt-0.5">
+                        {accountTypeText(a.accountType)} · <span className="num">{a.accountNumber || "—"}</span>
+                      </div>
                     </div>
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-em-50 text-ink flex items-center gap-1 flex-shrink-0">
-                      <CheckCircle2 size={12} /> {isBn ? (app.status === "active" ? "Ɛreyɛ Adwuma" : "Wɔapene So") : app.status}
+                    <span className={`text-xs font-semibold flex-shrink-0 ${a.status === "active" ? "text-em-700" : "text-ink/50"}`}>
+                      {a.status === "active" ? (isBn ? "Ɛreyɛ adwuma" : "Active") : a.status === "approved" ? (isBn ? "Wɔapene so" : "Approved") : (isBn ? "Ɛretwɛn" : "Pending")}
                     </span>
-                  </div>
-
-                  <div className="mt-4 p-3 bg-nv-50 rounded-2xl space-y-1">
-                    <span className="text-[10px] text-ink/70 uppercase font-semibold">{isBn ? "Akawnt Nɔma" : "Account No"}</span>
-                    <div className="font-mono font-bold text-sm text-ink">{app.accountNumber}</div>
-                  </div>
-                </div>
-
-                <div className="pt-3 border-t border-nv-100 flex items-center justify-between text-xs">
-                  <span className="text-ink/70">{isBn ? "KYC:" : "KYC:"}</span>
-                  <span className="font-bold text-ink">{isBn ? "100% Wɔahwɛ Mu Paara" : "100% Verified"}</span>
-                </div>
+                    <ChevronRight size={16} className="text-ink/25 flex-shrink-0" />
+                  </button>
+                ))}
               </div>
-            ))}
+            )}
           </div>
+        </>
+      )}
 
-          <div className="bg-nv-900 rounded-3xl p-6 text-white shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div className="space-y-1.5">
-              <h3 className="font-display font-extrabold text-xl">{isBn ? "Bue Sikakorabea Akawnt" : "Open Bank Account"}</h3>
-              <p className="text-xs text-nv-100 max-w-xl leading-relaxed">
-                {isBn
-                  ? "Fa Ghana Card ne GRA TIN bue akawnt ntɛmntɛm."
-                  : "Upload NID and trade license to activate your account instantly."}
+      {/* LOANS */}
+      {tab === "loans" && (
+        <>
+          <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
+            <div className="px-4 py-3 border-b border-nv-100">
+              <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Bosea a wobɛtumi anya" : "Loans you can get"}</h3>
+              <p className="text-xs text-ink/50 mt-0.5">
+                {isBn ? "Wo tɔn nna 30:" : "Your sales, last 30 days:"} <span className="num font-semibold text-ink/70">{formatTaka(Math.round(monthlySales))}</span>
               </p>
             </div>
-
-            <button
-              onClick={() => setShowKycModal(true)}
-              className="self-start md:self-auto px-5 py-3 bg-em-700 hover:bg-em-800 text-white rounded-xl text-xs sm:text-sm font-bold shadow-lg transition-all whitespace-nowrap"
-            >
-              {isBn ? "Bisa Seesei" : "Apply Now"} →
-            </button>
+            <div className="divide-y divide-nv-100">
+              {smeLoanOffers.map(l => {
+                const active = l.status === "disbursed";
+                return (
+                  <button
+                    key={l.id}
+                    onClick={() => setOpenLoan(l)}
+                    className="w-full px-4 py-3.5 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer"
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-semibold text-ink truncate">{l.bankPartner}</div>
+                      <div className="text-xs text-ink/50 truncate mt-0.5 num">
+                        {l.interestRate}% · {tNum(l.tenureMonths)} {isBn ? "bosome" : "months"} · {formatTaka(l.monthlyEMI)}/{isBn ? "bosome" : "mo"}
+                      </div>
+                    </div>
+                    <div className="text-right flex-shrink-0">
+                      <div className="num text-sm font-bold text-ink">{formatTaka(l.eligibleAmount)}</div>
+                      <div className={`text-xs ${active ? "text-em-700 font-semibold" : "text-ink/45"}`}>
+                        {active ? (isBn ? "Wɔagye" : "Active") : isBn ? "Wɔapene so" : "Pre-approved"}
+                      </div>
+                    </div>
+                    <ChevronRight size={16} className="text-ink/25 flex-shrink-0" />
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        </>
       )}
 
-      {/* TAB 2: SME LOANS */}
-      {activeTab === "loans" && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {smeLoanOffers.map(loan => (
-              <div key={loan.id} className="bg-white rounded-3xl p-5 shadow-sm border border-nv-200 hover:border-nv-400 transition-all flex flex-col justify-between space-y-4">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-nv-50 text-ink">
-                      {loan.status === "disbursed" ? (isBn ? "Bosea a Wɔagye" : "Active Disbursed") : (isBn ? "Wɔapene So Dedaw" : "Pre-Approved")}
-                    </span>
-                    <span className="text-xs font-mono font-bold text-ink">{loan.interestRate}% Interest</span>
-                  </div>
-
-                  <h3 className="font-bold text-base text-ink mt-3">{loan.bankPartner}</h3>
-                  <div className="text-2xl font-extrabold text-ink mt-1">
-                    {formatTaka(loan.eligibleAmount)}
-                  </div>
-
-                  <div className="mt-4 pt-3 border-t border-nv-100 flex items-center justify-between text-xs">
-                    <div>
-                      <span className="text-ink/70">{isBn ? "Bere a Wɔde Bɛtua" : "Tenure"}</span>
-                      <div className="font-bold text-ink text-sm mt-0.5">{tNum(loan.tenureMonths)} {isBn ? "Bosome" : "Months"}</div>
-                    </div>
-                    <div className="text-right">
-                      <span className="text-ink/70">{isBn ? "Bosome Biara Tua Ka" : "Monthly EMI"}</span>
-                      <div className="font-bold text-ink text-sm mt-0.5">{formatTaka(loan.monthlyEMI)}</div>
-                    </div>
-                  </div>
-                </div>
-
-                <button
-                  disabled={loan.status === "disbursed"}
-                  onClick={() => {
-                    setSelectedLoanOffer(loan);
-                    setShowLoanModal(true);
-                  }}
-                  className={`w-full py-2.5 rounded-xl font-bold text-xs transition-fast
-                    ${loan.status === "disbursed" ? "bg-nv-100 text-ink cursor-not-allowed" : "bg-em-700 hover:bg-em-800 text-white shadow-md"}`}
-                >
-                  {loan.status === "disbursed" ? (isBn ? "Bosea Reyɛ Adwuma" : "Loan Active") : (isBn ? "Bisa Ntɛm Pa Ara" : "Apply Instantly")}
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* TAB 3: DIGITAL PAYMENTS & GhQR Universal QR */}
-      {activeTab === "payments" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Dynamic GhQR Card */}
-          <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-nv-200 flex flex-col items-center text-center space-y-4">
-            <div className="inline-flex items-center px-3 py-0.5 rounded-full bg-white border border-nv-200 text-ink text-xs font-bold">
-              GhQR Universal QR
+      {/* GET PAID */}
+      {tab === "paid" && (
+        <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+          {/* Pay me card */}
+          <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
+            <div className="px-4 py-3 border-b border-nv-100">
+              <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Sɛ wobɛtua me a" : "How customers pay you"}</h3>
+              <p className="text-xs text-ink/50 mt-0.5 truncate">{settings.shopName}</p>
             </div>
-
-            {/* QR Visual */}
-            <div className="p-4 bg-white border-2 border-dashed border-em-300 rounded-3xl shadow-sm flex flex-col items-center">
-              <div className="w-48 h-48 bg-nv-900 rounded-2xl flex items-center justify-center p-3 text-white">
-                <div className="w-full h-full border-4 border-white rounded-xl flex items-center justify-center font-mono text-[10px] text-center p-2 bg-nv-900">
-                  <div className="space-y-1">
-                    <QrCode size={64} className="mx-auto text-em-400" />
-                    <span className="font-bold text-white tracking-widest">GhQR</span>
+            <div className="divide-y divide-nv-100">
+              {[
+                { k: "MTN MoMo", v: digitalPayments.bkashMerchantNumber },
+                { k: "Telecel Cash", v: digitalPayments.nagadMerchantNumber },
+              ].map(r => (
+                <div key={r.k} className="px-4 py-3 flex items-center gap-3">
+                  <div className="flex-1 min-w-0">
+                    <div className="text-xs text-ink/50">{r.k}</div>
+                    <div className="num text-sm font-semibold text-ink">{r.v}</div>
                   </div>
-                </div>
-              </div>
-              <span className="text-xs font-bold text-ink mt-2">Kofi Provisions Mart (GhQR Merchant ID: 89410)</span>
-            </div>
-
-            <button
-              onClick={() => toast({ type: "success", title: isBn ? "GhQR Print Asiesie!" : "Print Ready!", message: "GhQR downloaded for store counter display." })}
-              className="px-4 py-2 border border-nv-200 hover:bg-nv-50 text-ink rounded-xl text-xs font-bold transition-fast"
-            >
-              {isBn ? "Tintim GhQR Standee" : "Download GhQR Standee Print"}
-            </button>
-          </div>
-
-          {/* Payment Links List */}
-          <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-nv-200 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-nv-100">
-              <h3 className="font-display font-bold text-ink text-base">{isBn ? "Payment Links a Ɛreyɛ Adwuma" : "Active Payment Links"}</h3>
-              <button
-                onClick={() => setShowLinkModal(true)}
-                className="text-xs text-ink font-bold hover:underline flex items-center gap-1"
-              >
-                <Plus size={14} /> {isBn ? "Yɛ Link Foforɔ" : "Create Link"}
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              {paymentLinks.map(link => (
-                <div
-                  key={link.id}
-                  className="p-4 rounded-2xl bg-nv-50 border border-nv-200/60 flex items-center justify-between gap-3 sm:gap-4"
-                >
-                  <div className="flex-1 min-w-0 space-y-0.5">
-                    <div className="font-bold text-sm text-ink truncate">{link.customerName}</div>
-                    <div className="text-xs text-ink/70 truncate">{link.purpose} ({tNum(link.createdDate)})</div>
-                    <div className="font-mono text-[11px] text-ink mt-1 flex items-center gap-1.5 min-w-0">
-                      <span className="truncate">{link.linkUrl}</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard?.writeText(link.linkUrl);
-                          toast({ type: "success", title: "Copied!", message: "Link copied to clipboard" });
-                        }}
-                        className="cursor-pointer text-ink/60 hover:text-ink flex-shrink-0"
-                        title="Copy link"
-                      >
-                        <Copy size={12} />
-                      </button>
-                    </div>
-                  </div>
-                  <div className="text-right flex-shrink-0 flex flex-col items-end justify-center">
-                    <div className="font-extrabold text-base text-ink whitespace-nowrap">{formatTaka(link.amount)}</div>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase inline-block mt-0.5 whitespace-nowrap
-                      ${link.status === "paid" ? "bg-em-50 text-ink" : "bg-ac-50 text-ink"}`}>
-                      {link.status}
-                    </span>
-                  </div>
+                  <button
+                    onClick={() => copy(r.v, r.k)}
+                    className="h-8 px-3 rounded-lg border border-nv-200 text-xs font-semibold text-ink hover:bg-nv-50 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Copy size={13} /> {isBn ? "Kɔpi" : "Copy"}
+                  </button>
                 </div>
               ))}
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: Bank Account KYC */}
-      {showKycModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-nv-200 p-6 space-y-4 animate-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b border-nv-100">
-              <div className="flex items-center gap-2">
-                <Landmark size={20} className="text-ink" />
-                <h3 className="font-display font-bold text-ink text-lg">{isBn ? "Bue Digital Sikakorabea Akawnt" : "Open Digital Bank Account"}</h3>
-              </div>
-              <button onClick={() => setShowKycModal(false)} className="text-ink hover:text-ink">✕</button>
+            <div className="p-3 border-t border-nv-100">
+              <button
+                onClick={sharePayDetails}
+                className="w-full h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Share2 size={15} /> {isBn ? "Kyɛ akatua nsɛm" : "Share payment details"}
+              </button>
             </div>
-
-            <form onSubmit={handleCreateBankKYC} className="space-y-3.5 text-xs sm:text-sm">
-              <div>
-                <label className="block font-semibold text-ink mb-1">{isBn ? "Paw Sikakorabea" : "Select Bank / Partner"} *</label>
-                <select
-                  value={bankName}
-                  onChange={e => setBankName(e.target.value)}
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2 bg-white font-medium"
-                >
-                  <option value="Ecobank Ghana Business Account">Ecobank Ghana Business Account</option>
-                  <option value="GCB Bank SME Account">GCB Bank SME Account</option>
-                  <option value="MTN MoMo Enterprise Wallet">MTN MoMo Enterprise Wallet</option>
-                  <option value="Telecel Cash Merchant Wallet">Telecel Cash Merchant Wallet</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-ink mb-1">{isBn ? "Ghana Card PIN (GHA-...)" : "Ghana Card PIN (GHA-...)"} *</label>
-                <input
-                  type="text"
-                  required
-                  value={nidNumber}
-                  onChange={e => setNidNumber(e.target.value)}
-                  placeholder="e.g. GHA-721094821-4"
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2 font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-ink mb-1">{isBn ? "RGD Adwuma Krataa Nɔmba" : "RGD Business Registration No."} *</label>
-                <input
-                  type="text"
-                  required
-                  value={tradeLicense}
-                  onChange={e => setTradeLicense(e.target.value)}
-                  placeholder="e.g. CS-99412-2024"
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2 font-mono"
-                />
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowKycModal(false)}
-                  className="flex-1 py-2.5 border border-nv-200 rounded-xl font-semibold text-ink hover:bg-nv-50"
-                >
-                  {isBn ? "Gyae (Cancel)" : "Cancel"}
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 bg-em-700 hover:bg-em-800 text-white rounded-xl font-bold shadow-md"
-                >
-                  {isBn ? "Mane Wo KYC Nkrataa" : "Submit KYC"}
-                </button>
-              </div>
-            </form>
           </div>
-        </div>
-      )}
 
-      {/* MODAL: Apply SME Loan */}
-      {showLoanModal && selectedLoanOffer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-nv-200 p-6 space-y-4 animate-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b border-nv-100">
-              <div className="flex items-center gap-2">
-                <Percent size={20} className="text-ink" />
-                <h3 className="font-display font-bold text-ink text-lg">{isBn ? "SME Bosea Ntɛmntɛm" : "Instant SME Loan Disbursal"}</h3>
+          {/* Payment links */}
+          <div className="space-y-3">
+            <button
+              onClick={() => setShowNewLink(true)}
+              className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Plus size={17} /> {isBn ? "Yɛ payment link" : "Create a payment link"}
+            </button>
+            <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
+              <div className="px-4 py-3 border-b border-nv-100 flex items-center justify-between">
+                <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Payment links" : "Payment links"}</h3>
+                <span className="text-xs text-ink/45 num">{tNum(paymentLinks.length)}</span>
               </div>
-              <button onClick={() => setShowLoanModal(false)} className="text-ink hover:text-ink">✕</button>
-            </div>
-
-            <div className="space-y-3 text-xs sm:text-sm">
-              <div className="p-4 bg-em-50 rounded-2xl space-y-1">
-                <span className="text-xs text-ink font-semibold">{selectedLoanOffer.bankPartner}</span>
-                <div className="text-2xl font-extrabold text-ink">{formatTaka(selectedLoanOffer.eligibleAmount)}</div>
-                <p className="text-[11px] text-ink">Pre-approved based on Rahim Store POS turnover</p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="p-3 bg-nv-50 rounded-xl">
-                  <span className="text-ink">Monthly EMI</span>
-                  <div className="font-bold text-sm text-ink">{formatTaka(selectedLoanOffer.monthlyEMI)}</div>
+              {paymentLinks.length === 0 ? (
+                <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Link biara nni hɔ." : "No links yet."}</div>
+              ) : (
+                <div className="divide-y divide-nv-100">
+                  {paymentLinks.map(l => (
+                    <button
+                      key={l.id}
+                      onClick={() => setOpenLink(l)}
+                      className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer"
+                    >
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-semibold text-ink truncate">{l.customerName}</div>
+                        <div className="text-xs text-ink/50 truncate mt-0.5">
+                          {l.purpose} · {l.createdDate}
+                        </div>
+                      </div>
+                      <div className="text-right flex-shrink-0">
+                        <div className="num text-sm font-bold text-ink">{formatTaka(l.amount)}</div>
+                        <div className={`text-xs ${l.status === "paid" ? "text-em-700 font-semibold" : "text-ink/45"}`}>
+                          {l.status === "paid" ? (isBn ? "Wɔatua" : "Paid") : l.status === "expired" ? (isBn ? "Atwam" : "Expired") : isBn ? "Ɛretwɛn" : "Waiting"}
+                        </div>
+                      </div>
+                    </button>
+                  ))}
                 </div>
-                <div className="p-3 bg-nv-50 rounded-xl">
-                  <span className="text-ink">Tenure</span>
-                  <div className="font-bold text-sm text-ink">{tNum(selectedLoanOffer.tenureMonths)} Months</div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SHEET: account details */}
+      <BottomSheet
+        open={!!openAccount}
+        onClose={() => setOpenAccount(null)}
+        title={openAccount ? shortBank(openAccount.bankName) : ""}
+        subtitle={openAccount ? accountTypeText(openAccount.accountType) : undefined}
+      >
+        {openAccount && (
+          <div className="divide-y divide-nv-100 -my-1">
+            <div className="py-3 flex items-center gap-3">
+              <div className="flex-1 min-w-0">
+                <div className="text-xs text-ink/50">{isBn ? "Akawnt nɔma" : "Account number"}</div>
+                <div className="num text-lg font-bold text-ink">{openAccount.accountNumber || "—"}</div>
+              </div>
+              {openAccount.accountNumber && (
+                <button
+                  onClick={() => copy(openAccount.accountNumber!, isBn ? "Akawnt nɔma" : "Account number")}
+                  className="h-9 px-3 rounded-lg border border-nv-200 text-xs font-semibold text-ink hover:bg-nv-50 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Copy size={13} /> {isBn ? "Kɔpi" : "Copy"}
+                </button>
+              )}
+            </div>
+            {[
+              { k: isBn ? "Bank" : "Bank", v: openAccount.bankName },
+              { k: isBn ? "Tebea" : "Status", v: openAccount.status === "active" ? (isBn ? "Ɛreyɛ adwuma" : "Active") : openAccount.status === "approved" ? (isBn ? "Wɔapene so" : "Approved") : isBn ? "Ɛretwɛn" : "Pending" },
+              { k: "Ghana Card", v: openAccount.nidNumber },
+              { k: isBn ? "RGD nɔma" : "RGD number", v: openAccount.tradeLicense },
+            ].map(r => (
+              <div key={r.k} className="py-3 flex items-center justify-between gap-3 text-sm">
+                <span className="text-ink/60">{r.k}</span>
+                <span className="text-ink font-medium text-right truncate">{r.v}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </BottomSheet>
+
+      {/* SHEET: loan */}
+      <BottomSheet
+        open={!!openLoan}
+        onClose={() => setOpenLoan(null)}
+        title={openLoan?.bankPartner || ""}
+        subtitle={openLoan?.status === "disbursed" ? (isBn ? "Bosea a wɔagye" : "Active loan") : isBn ? "Wɔapene so dedaw" : "Pre-approved offer"}
+        footer={
+          openLoan && openLoan.status !== "disbursed" ? (
+            <div className="flex gap-2">
+              <button
+                onClick={() => setOpenLoan(null)}
+                className="flex-1 h-12 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer"
+              >
+                {isBn ? "Gyae" : "Cancel"}
+              </button>
+              <button
+                onClick={() => {
+                  applySMELoan(openLoan.id, openLoan.eligibleAmount);
+                  setOpenLoan(null);
+                }}
+                className="flex-[2] h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer"
+              >
+                {isBn ? "Gye" : "Take"} {formatTaka(openLoan.eligibleAmount)}
+              </button>
+            </div>
+          ) : undefined
+        }
+      >
+        {openLoan && (() => {
+          const total = openLoan.monthlyEMI * openLoan.tenureMonths;
+          const interest = Math.max(0, total - openLoan.eligibleAmount);
+          const share = monthlySales > 0 ? Math.round((openLoan.monthlyEMI / monthlySales) * 100) : null;
+          const left = Math.max(0, (openLoan.totalInstallments || openLoan.tenureMonths) - (openLoan.paidInstallments || 0));
+          return (
+            <div className="space-y-4">
+              <div>
+                <div className="text-xs text-ink/50">{isBn ? "Sika a wobɛnya" : "You get"}</div>
+                <div className="num text-3xl font-bold text-ink">{formatTaka(openLoan.eligibleAmount)}</div>
+              </div>
+              <div className="rounded-xl border border-nv-200 divide-y divide-nv-100">
+                {[
+                  { k: isBn ? "Bosome biara" : "Every month", v: formatTaka(openLoan.monthlyEMI) },
+                  { k: isBn ? "Bere" : "For", v: `${tNum(openLoan.tenureMonths)} ${isBn ? "bosome" : "months"}` },
+                  { k: isBn ? "Mfɛntom" : "Interest rate", v: `${openLoan.interestRate}%` },
+                  { k: isBn ? "Mfɛntom sika" : "Interest you pay", v: formatTaka(interest) },
+                  { k: isBn ? "Nyinaa a wobɛtua" : "Total you repay", v: formatTaka(total), strong: true },
+                  ...(openLoan.status === "disbursed"
+                    ? [{ k: isBn ? "Ka a aka" : "Payments left", v: `${tNum(left)} × ${formatTaka(openLoan.monthlyEMI)}`, strong: true }]
+                    : []),
+                ].map(r => (
+                  <div key={r.k} className="px-3.5 py-2.5 flex items-center justify-between text-sm">
+                    <span className="text-ink/60">{r.k}</span>
+                    <span className={`num text-ink ${"strong" in r && r.strong ? "font-bold" : "font-medium"}`}>{r.v}</span>
+                  </div>
+                ))}
+              </div>
+              {share !== null && openLoan.status !== "disbursed" && (
+                <p className={`text-xs ${share > 30 ? "text-ink" : "text-ink/55"}`}>
+                  {isBn
+                    ? `Ka a wobɛtua bosome biara yɛ wo tɔn ${share}%.`
+                    : `The monthly payment is ${share}% of your last 30 days of sales.`}
+                  {share > 30 ? (isBn ? " Ɛyɛ pii." : " That is a lot.") : ""}
+                </p>
+              )}
+            </div>
+          );
+        })()}
+      </BottomSheet>
+
+      {/* SHEET: payment link */}
+      <BottomSheet
+        open={!!openLink}
+        onClose={() => setOpenLink(null)}
+        title={openLink?.customerName || ""}
+        subtitle={openLink ? `${openLink.purpose} · ${openLink.createdDate}` : undefined}
+      >
+        {openLink && (() => {
+          const phone = customers.find(c => c.name === openLink.customerName)?.phone;
+          const msg = isBn
+            ? `Akwaaba ${openLink.customerName}, tua ${formatTaka(openLink.amount)} wɔ ha: ${openLink.linkUrl} — ${settings.shopName}`
+            : `Hello ${openLink.customerName}, please pay ${formatTaka(openLink.amount)} here: ${openLink.linkUrl} — ${settings.shopName}`;
+          const wa = phone ? `https://wa.me/${toWhatsAppNumber(phone)}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+          return (
+            <div className="space-y-4">
+              <div className="flex items-end justify-between gap-3">
+                <div>
+                  <div className="text-xs text-ink/50">{isBn ? "Sika" : "Amount"}</div>
+                  <div className="num text-3xl font-bold text-ink">{formatTaka(openLink.amount)}</div>
                 </div>
+                <span className={`text-sm font-semibold ${openLink.status === "paid" ? "text-em-700" : "text-ink/50"}`}>
+                  {openLink.status === "paid" ? (isBn ? "Wɔatua" : "Paid") : openLink.status === "expired" ? (isBn ? "Atwam" : "Expired") : isBn ? "Ɛretwɛn" : "Waiting"}
+                </span>
               </div>
+              <div className="flex items-center gap-2 p-3 rounded-xl bg-nv-50 border border-nv-200">
+                <span className="flex-1 min-w-0 truncate text-xs font-mono text-ink/70">{openLink.linkUrl}</span>
+                <button
+                  onClick={() => copy(openLink.linkUrl, isBn ? "Link" : "Link")}
+                  className="h-8 px-3 rounded-lg bg-white border border-nv-200 text-xs font-semibold text-ink flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Copy size={13} /> {isBn ? "Kɔpi" : "Copy"}
+                </button>
+              </div>
+              {openLink.status === "pending" && (
+                <a
+                  href={wa}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-2"
+                >
+                  {isBn ? "Fa WhatsApp mane" : "Send on WhatsApp"}
+                </a>
+              )}
+            </div>
+          );
+        })()}
+      </BottomSheet>
 
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowLoanModal(false)}
-                  className="flex-1 py-2.5 border border-nv-200 rounded-xl font-semibold text-ink hover:bg-nv-50"
-                >
-                  {isBn ? "Gyae (Cancel)" : "Cancel"}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmLoan}
-                  className="flex-1 py-2.5 bg-em-700 hover:bg-em-800 text-white rounded-xl font-bold shadow-md"
-                >
-                  {isBn ? "Gye Sika No Wɔ Sikakorabea" : "Disburse to Bank"}
-                </button>
+      {/* SHEET: new payment link */}
+      <BottomSheet
+        open={showNewLink}
+        onClose={() => setShowNewLink(false)}
+        title={isBn ? "Payment link foforɔ" : "New payment link"}
+        subtitle={isBn ? "Otɔfoɔ betumi atua wɔ MoMo anaa kaad so" : "Your customer pays by MoMo or card"}
+        footer={
+          <button
+            onClick={submitLink}
+            disabled={!custName.trim() || !(Number(linkAmount) > 0)}
+            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold cursor-pointer disabled:cursor-not-allowed"
+          >
+            {isBn ? "Yɛ link" : "Create link"}
+            {Number(linkAmount) > 0 ? ` · ${formatTaka(Number(linkAmount))}` : ""}
+          </button>
+        }
+      >
+        <div className="space-y-4">
+          {debtors.length > 0 && (
+            <div>
+              <div className={label}>{isBn ? "Wɔn a wɔde wo ka" : "Customers who owe you"}</div>
+              <div className="flex flex-wrap gap-2">
+                {debtors.map(c => (
+                  <button
+                    key={c.id}
+                    onClick={() => {
+                      setCustName(c.name);
+                      setLinkAmount(String(c.due));
+                      setLinkPurpose(isBn ? "Ka a wobɛtua" : "Pay what you owe");
+                    }}
+                    className={`h-8 px-3 rounded-full border text-xs font-medium cursor-pointer ${
+                      custName === c.name ? "bg-em-50 border-em-600 text-ink" : "bg-white border-nv-200 text-ink/70 hover:bg-nv-50"
+                    }`}
+                  >
+                    {c.name} · <span className="num">{formatTaka(c.due)}</span>
+                  </button>
+                ))}
               </div>
             </div>
+          )}
+          <div>
+            <label className={label}>{isBn ? "Otɔfoɔ din" : "Customer name"}</label>
+            <input value={custName} onChange={e => setCustName(e.target.value)} placeholder="e.g. Kwame Mensah" className={field} />
+          </div>
+          <div>
+            <label className={label}>{isBn ? "Sika (₵)" : "Amount (₵)"}</label>
+            <input
+              type="number"
+              inputMode="decimal"
+              value={linkAmount}
+              onChange={e => setLinkAmount(e.target.value)}
+              placeholder="0"
+              className={`${field} h-14 font-bold num`}
+              style={{ fontSize: 24 }}
+            />
+          </div>
+          <div>
+            <label className={label}>
+              {isBn ? "Deɛ nti" : "What for"} <span className="font-normal text-ink/40">({isBn ? "ɛnhia" : "optional"})</span>
+            </label>
+            <input value={linkPurpose} onChange={e => setLinkPurpose(e.target.value)} placeholder="e.g. Provisions delivery" className={field} />
           </div>
         </div>
-      )}
+      </BottomSheet>
 
-      {/* MODAL: Payment Link */}
-      {showLinkModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-nv-200 p-6 space-y-4 animate-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b border-nv-100">
-              <div className="flex items-center gap-2">
-                <QrCode size={20} className="text-ink" />
-                <h3 className="font-display font-bold text-ink text-lg">{isBn ? "Yɛ Payment Link Foforɔ" : "Create Payment Link"}</h3>
-              </div>
-              <button onClick={() => setShowLinkModal(false)} className="text-ink hover:text-ink">✕</button>
+      {/* SHEET: open bank account (KYC) */}
+      <BottomSheet
+        open={showKyc}
+        onClose={() => setShowKyc(false)}
+        title={isBn ? "Bue akawnt foforɔ" : "Open a bank account"}
+        subtitle={isBn ? "Ghana Card ne RGD nɔma" : "Ghana Card and RGD number needed"}
+        footer={
+          <button
+            onClick={submitKyc}
+            disabled={!ghanaCard.trim() || !rgdNo.trim()}
+            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold cursor-pointer disabled:cursor-not-allowed"
+          >
+            {isBn ? "Mane kɔ" : "Submit application"}
+          </button>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <div className={label}>{isBn ? "Paw bank" : "Choose a bank"}</div>
+            <div className="rounded-xl border border-nv-200 divide-y divide-nv-100 overflow-hidden">
+              {BANKS.map(b => {
+                const on = bankName === b.name;
+                return (
+                  <button
+                    key={b.name}
+                    onClick={() => {
+                      setBankName(b.name);
+                      if (b.name.includes("Wallet")) setAccountType("merchant_wallet");
+                      else if (accountType === "merchant_wallet") setAccountType("current");
+                    }}
+                    className={`w-full px-3.5 py-3 flex items-center gap-3 text-left cursor-pointer ${on ? "bg-em-50" : "hover:bg-nv-50"}`}
+                  >
+                    <span className={`w-4 h-4 rounded-full border-2 flex-shrink-0 ${on ? "border-em-700 bg-em-700 shadow-[inset_0_0_0_2px_white]" : "border-nv-300"}`} />
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-sm font-semibold text-ink truncate">{shortBank(b.name)}</span>
+                      <span className="block text-xs text-ink/50 truncate">{isBn ? b.hintBn : b.hint}</span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-
-            <form onSubmit={handleCreateLink} className="space-y-3.5 text-xs sm:text-sm">
-              <div>
-                <label className="block font-semibold text-ink mb-1">{isBn ? "Otɔfoɔ Din" : "Customer Name"} *</label>
-                <input
-                  type="text"
-                  required
-                  value={custName}
-                  onChange={e => setCustName(e.target.value)}
-                  placeholder="e.g. Kwame Mensah"
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-ink mb-1">{isBn ? "Sika Dodoɔ (₵)" : "Amount (₵)"} *</label>
-                <input
-                  type="number"
-                  required
-                  value={linkAmount}
-                  onChange={e => setLinkAmount(e.target.value)}
-                  placeholder="e.g. 250"
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2 font-bold text-ink text-base"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-ink mb-1">{isBn ? "Deɛ Nti a Wotuae" : "Payment Purpose"}</label>
-                <input
-                  type="text"
-                  value={linkPurpose}
-                  onChange={e => setLinkPurpose(e.target.value)}
-                  placeholder="e.g. Grocery Delivery Settlement"
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2"
-                />
-              </div>
-
-              <div className="flex gap-2 pt-2">
+          </div>
+          <div>
+            <div className={label}>{isBn ? "Akawnt su" : "Account type"}</div>
+            <div className="flex p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+              {ACCOUNT_TYPES.map(t => (
                 <button
-                  type="button"
-                  onClick={() => setShowLinkModal(false)}
-                  className="flex-1 py-2.5 border border-nv-200 rounded-xl font-semibold text-ink hover:bg-nv-50"
+                  key={t.id}
+                  onClick={() => setAccountType(t.id)}
+                  className={`flex-1 h-9 rounded-md text-xs whitespace-nowrap cursor-pointer ${
+                    accountType === t.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink/70 font-medium"
+                  }`}
                 >
-                  {isBn ? "Gyae (Cancel)" : "Cancel"}
+                  {isBn ? t.bn : t.en}
                 </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 bg-em-700 hover:bg-em-800 text-white rounded-xl font-bold shadow-md"
-                >
-                  {isBn ? "Yɛ Link" : "Generate Link"}
-                </button>
-              </div>
-            </form>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className={label}>Ghana Card PIN</label>
+            <input value={ghanaCard} onChange={e => setGhanaCard(e.target.value.toUpperCase())} placeholder="GHA-000000000-0" className={`${field} font-mono`} />
+          </div>
+          <div>
+            <label className={label}>{isBn ? "RGD adwuma krataa nɔma" : "RGD business registration no."}</label>
+            <input value={rgdNo} onChange={e => setRgdNo(e.target.value.toUpperCase())} placeholder="BN000000000" className={`${field} font-mono`} />
           </div>
         </div>
-      )}
+      </BottomSheet>
     </div>
   );
 }

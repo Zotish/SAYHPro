@@ -1,6 +1,9 @@
 import { useState } from "react";
-import { Search, Plus, Phone, CreditCard, ChevronRight, MessageSquare, Trash2, Edit, X, ArrowLeft } from "lucide-react";
-import { useApp, Customer } from "../context/AppContext";
+import { Search, Plus, Phone, MessageCircle, MessagesSquare, Check, ChevronRight, Trash2 } from "lucide-react";
+import { useApp, Customer, Sale } from "../context/AppContext";
+import BottomSheet from "../components/BottomSheet";
+import { initialsOf } from "../utils/avatar";
+import { toWhatsAppNumber } from "../utils/receiptPdf";
 
 interface CustomersProps {
   lang: "en" | "bn";
@@ -8,351 +11,369 @@ interface CustomersProps {
   onBack?: () => void;
 }
 
-const statusConfig = {
-  vip: { label: "VIP", labelBn: "Otɔfo Titiriw (VIP)", cls: "bg-ac-50 text-ink border border-ac-200" },
-  regular: { label: "Regular", labelBn: "Otɔfo Penee", cls: "bg-em-50 text-ink border border-em-200" },
-  new: { label: "New", labelBn: "Otɔfo Foforɔ", cls: "bg-nv-50 text-ink border border-nv-200" },
-  due: { label: "Has Due", labelBn: "Aka Wɔ Hɔ", cls: "bg-red-50 text-ink border border-red-200" },
-};
+const field =
+  "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
+const label = "block text-xs font-semibold text-ink/70 mb-1.5";
 
-export default function Customers({ lang, setScreen, onBack }: CustomersProps) {
-  const { customers, addCustomer, updateCustomer, deleteCustomer, recordCustomerPayment, accounts, tNum, formatTaka } = useApp();
+export default function Customers({ lang, setScreen }: CustomersProps) {
+  const { customers, sales, addCustomer, deleteCustomer, recordCustomerPayment, accounts, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [search, setSearch] = useState("");
-  const [filterStatus, setFilterStatus] = useState("all");
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  const [filter, setFilter] = useState<"all" | "owe" | "vip">("all");
+  const [openId, setOpenId] = useState<number | null>(null);
 
-  // Form states
+  // Add customer
+  const [showAdd, setShowAdd] = useState(false);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
   const [openingDue, setOpeningDue] = useState("");
 
-  // Pay modal
-  const [showPayModal, setShowPayModal] = useState(false);
-  const [payAmount, setPayAmount] = useState("");
-  const [payAccountId, setPayAccountId] = useState("cash");
-
-  const filtered = customers.filter(c => {
-    const matchSearch =
-      c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.nameBn.includes(search) ||
-      c.phone.includes(search);
-    const matchStatus = filterStatus === "all" || c.status === filterStatus;
-    return matchSearch && matchStatus;
-  });
+  const q = search.toLowerCase().replace(/\s/g, "");
+  const filtered = customers
+    .filter(c => (filter === "all" ? true : filter === "owe" ? c.due > 0 : c.status === "vip"))
+    .filter(c => c.name.toLowerCase().replace(/\s/g, "").includes(q) || c.phone.replace(/\s/g, "").includes(q))
+    .sort((a, b) => b.due - a.due || b.totalPurchases - a.totalPurchases);
 
   const totalDue = customers.reduce((s, c) => s + c.due, 0);
-  const totalPurchases = customers.reduce((s, c) => s + c.totalPurchases, 0);
-  const vipCount = customers.filter(c => c.status === "vip").length;
+  const totalBought = customers.reduce((s, c) => s + c.totalPurchases, 0);
+  const owingCount = customers.filter(c => c.due > 0).length;
 
-  const handleCreateCustomer = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || !phone.trim()) return;
-
-    addCustomer({
-      name,
-      nameBn: name,
-      phone,
-      address,
-      due: Number(openingDue) || 0,
-      status: Number(openingDue) > 0 ? "due" : "new",
-    });
-
-    setShowAddModal(false);
+  const openAdd = () => {
     setName("");
     setPhone("");
     setAddress("");
     setOpeningDue("");
+    setShowAdd(true);
+  };
+  const canSave = name.trim().length > 1 && phone.replace(/\D/g, "").length >= 9;
+  const saveCustomer = () => {
+    if (!canSave) return;
+    const due = Math.max(0, Number(openingDue) || 0);
+    addCustomer({ name: name.trim(), nameBn: name.trim(), phone: phone.trim(), address: address.trim(), due, status: due > 0 ? "due" : "new" });
+    setShowAdd(false);
   };
 
-  const handlePaySubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedCustomer || !payAmount) return;
-
-    recordCustomerPayment(selectedCustomer.id, Number(payAmount), payAccountId);
-    setShowPayModal(false);
-    setPayAmount("");
-    const updated = customers.find(c => c.id === selectedCustomer.id);
-    if (updated) setSelectedCustomer(updated);
-  };
+  const open = customers.find(c => c.id === openId) || null;
 
   return (
-    <div className="p-4 sm:p-6 space-y-5 pb-24 lg:pb-8">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-3">
-        {onBack ? (
-          <button
-            onClick={onBack}
-            aria-label={isBn ? "San Kɔ Akyi" : "Go back"}
-            className="lg:hidden flex-shrink-0 w-9 h-9 rounded-full bg-nv-100 flex items-center justify-center text-ink active:bg-nv-200"
-          >
-            <ArrowLeft size={18} />
-          </button>
-        ) : <div />}
-
+    <div className="p-3 sm:p-6 space-y-4 sm:space-y-5 pb-6 lg:pb-8">
+      {/* Primary action */}
+      <div className="flex sm:justify-end">
         <button
-          onClick={() => setShowAddModal(true)}
-          className="ml-auto flex items-center gap-1.5 px-4 py-2 bg-em-700 hover:bg-em-800 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md transition-fast"
+          onClick={openAdd}
+          className="w-full sm:w-auto h-12 sm:h-10 px-5 flex items-center justify-center gap-2 bg-em-700 hover:bg-em-800 active:bg-em-900 text-white rounded-xl text-sm font-bold cursor-pointer transition-colors whitespace-nowrap"
         >
-          <Plus size={16} /> {isBn ? "Otɔfoɔ Fa Ka Ho" : "Add Customer"}
+          <Plus size={18} /> {isBn ? "Otɔfoɔ Foforɔ" : "Add Customer"}
         </button>
       </div>
 
-      {/* Stats Summary */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {[
-          { label: "Total Customers", labelBn: "Atɔfoɔ Nyinaa", value: tNum(customers.length) },
-          { label: "Total Purchases", labelBn: "Nyinaa Tɔn", value: formatTaka(totalPurchases) },
-          { label: "Outstanding Dues", labelBn: "Nyinaa Aka", value: formatTaka(totalDue) },
-          { label: "VIP Customers", labelBn: "Otɔfo Titiriw (VIP) Otɔfoɔ", value: tNum(vipCount) },
-        ].map(s => (
-          <div key={s.label} className="bg-white rounded-2xl p-4 shadow-sm border border-nv-200">
-            <div className="text-xs text-ink/70 font-medium mb-1">{isBn ? s.labelBn : s.label}</div>
-            <div className="num text-lg sm:text-xl font-bold text-ink">{s.value}</div>
+      {/* Summary */}
+      <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden">
+        <div className="grid grid-cols-2 divide-x divide-nv-100">
+          <button
+            onClick={() => setFilter(filter === "owe" ? "all" : "owe")}
+            className="p-4 sm:p-5 min-w-0 text-left flex flex-col justify-start hover:bg-nv-50 cursor-pointer"
+          >
+            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Ka a wobɛgye" : "Receivables"}</div>
+            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(totalDue)}</div>
+            <div className="text-xs text-ink/55 mt-1.5 whitespace-nowrap">
+              {isBn ? "Wɔde ka" : "Owing"} <span className="num font-semibold text-ink">{tNum(owingCount)}</span>
+            </div>
+          </button>
+          <div className="p-4 sm:p-5 min-w-0">
+            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Wɔatɔ" : "Bought"}</div>
+            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(totalBought)}</div>
+            <div className="text-xs text-ink/55 mt-1.5 whitespace-nowrap">
+              {isBn ? "Atɔfoɔ" : "Customers"} <span className="num font-semibold text-ink">{tNum(customers.length)}</span>
+            </div>
           </div>
-        ))}
+        </div>
       </div>
 
-      {/* Filters & Search */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1 max-w-sm">
-          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink" />
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            type="text"
-            placeholder={isBn ? "Hwehwɛ din anaa fon nɔma..." : "Search by name or phone..."}
-            className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-white border border-nv-200 rounded-xl focus:border-em-500"
-          />
+      {/* List */}
+      <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
+        <div className="p-3 sm:p-4 space-y-3 border-b border-nv-100">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Atɔfoɔ" : "Customers"}</h3>
+            <div className="inline-flex items-center p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+              {([
+                { id: "all", label: "All", labelBn: "Nyinaa" },
+                { id: "owe", label: "Owe you", labelBn: "Wɔde ka" },
+                { id: "vip", label: "VIP", labelBn: "VIP" },
+              ] as const).map(f => (
+                <button
+                  key={f.id}
+                  onClick={() => setFilter(f.id)}
+                  className={`px-3 py-1 rounded-md text-xs transition-colors cursor-pointer ${
+                    filter === f.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
+                  }`}
+                >
+                  {isBn ? f.labelBn : f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="relative">
+            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/45" />
+            <input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              type="text"
+              placeholder={isBn ? "Hwehwɛ din anaa fon nɔma..." : "Search name or phone"}
+              className="w-full h-10 pl-10 pr-3 text-sm bg-nv-50 border border-nv-200 rounded-xl focus:bg-white focus:border-em-600 focus:outline-hidden"
+            />
+          </div>
         </div>
-        <div className="flex gap-1.5 overflow-x-auto pb-1">
-          {[
-            { id: "all", label: "All", labelBn: "Nyinaa" },
-            { id: "vip", label: "VIP", labelBn: "Otɔfo Titiriw (VIP)" },
-            { id: "due", label: "Has Due", labelBn: "Aka Wɔ Hɔ" },
-            { id: "regular", label: "Regular", labelBn: "Otɔfo Penee" },
-          ].map(f => (
+
+        <div className="divide-y divide-nv-100">
+          {filtered.map(c => (
             <button
-              key={f.id}
-              onClick={() => setFilterStatus(f.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-fast flex-shrink-0
-                ${filterStatus === f.id ? "bg-em-700 text-white shadow-2xs" : "bg-white border border-nv-200 text-ink hover:border-nv-300"}`}
+              key={c.id}
+              onClick={() => setOpenId(c.id)}
+              className="w-full px-4 py-3.5 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer"
             >
-              {isBn ? f.labelBn : f.label}
+              <div className="w-10 h-10 rounded-full bg-white border border-nv-200 text-ink/70 flex items-center justify-center text-sm font-semibold flex-shrink-0">
+                {initialsOf(c.name)}
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="font-semibold text-sm text-ink truncate">{isBn ? c.nameBn : c.name}</span>
+                  {c.status === "vip" && <span className="text-[10px] font-semibold text-ink/50 border border-nv-200 rounded px-1 flex-shrink-0">VIP</span>}
+                </div>
+                <div className="text-xs text-ink/50 truncate mt-0.5">{c.phone}</div>
+              </div>
+              <div className="text-right flex-shrink-0">
+                {c.due > 0 ? (
+                  <>
+                    <div className="num text-sm font-bold text-ink">{formatTaka(c.due)}</div>
+                    <div className="text-xs text-ink/45 mt-0.5">{isBn ? "aka" : "owes"}</div>
+                  </>
+                ) : (
+                  <>
+                    <div className="num text-sm font-semibold text-ink/70">{formatTaka(c.totalPurchases)}</div>
+                    <div className="text-xs text-ink/45 mt-0.5">{isBn ? "wɔatɔ" : "bought"}</div>
+                  </>
+                )}
+              </div>
+              <ChevronRight size={16} className="hidden sm:block text-ink/25 flex-shrink-0" />
             </button>
           ))}
+          {filtered.length === 0 && <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Otɔfoɔ biara nni hɔ." : "No customers here."}</div>}
         </div>
       </div>
 
-      {/* Customers Table */}
-      <div className="bg-white rounded-2xl shadow-sm border border-nv-200 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs sm:text-sm">
-            <thead>
-              <tr className="bg-nv-50 border-b border-nv-200">
-                <th className="px-4 py-3 font-bold text-ink whitespace-nowrap">{isBn ? "Otɔfoɔ" : "Customer"}</th>
-                <th className="px-4 py-3 font-bold text-ink whitespace-nowrap">{isBn ? "Telefon" : "Contact"}</th>
-                <th className="px-4 py-3 font-bold text-ink whitespace-nowrap">{isBn ? "Nnoɔma a Wɔatɔ Nyinaa" : "Total Purchases"}</th>
-                <th className="px-4 py-3 font-bold text-ink whitespace-nowrap">{isBn ? "Seesei Aka" : "Current Due"}</th>
-                <th className="px-4 py-3 font-bold text-ink whitespace-nowrap">{isBn ? "Nsrahwɛfoɔ" : "Visits"}</th>
-                <th className="px-4 py-3 font-bold text-ink whitespace-nowrap">{isBn ? "Gyinabea" : "Status"}</th>
-                <th className="px-4 py-3 font-bold text-ink whitespace-nowrap text-right">{isBn ? "Nneyɛeɛ" : "Actions"}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-nv-100">
-              {filtered.map(c => {
-                const sc = statusConfig[c.status] || statusConfig.regular;
-                return (
-                  <tr key={c.id} className="hover:bg-nv-50 transition-fast">
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-xl bg-em-600 text-white font-bold flex items-center justify-center text-sm shadow-xs flex-shrink-0">
-                          {c.avatar}
-                        </div>
-                        <div>
-                          <div className="font-bold text-ink text-xs sm:text-sm">{isBn ? c.nameBn : c.name}</div>
-                          <div className="text-[10px] text-ink">{c.address || "Accra"}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs text-ink">{c.phone}</td>
-                    <td className="px-4 py-3 num font-semibold text-ink">{formatTaka(c.totalPurchases)}</td>
-                    <td className="px-4 py-3">
-                      <span className={`num font-bold ${c.due > 0 ? "text-ink" : "text-ink"}`}>
-                        {c.due > 0 ? formatTaka(c.due) : "₵ 0"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-ink">{tNum(c.visits)} {isBn ? "mmrɛ" : "times"}</td>
-                    <td className="px-4 py-3">
-                      <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-semibold ${sc.cls}`}>
-                        {isBn ? sc.labelBn : sc.label}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => setSelectedCustomer(c)}
-                          className="px-2.5 py-1 bg-nv-100 hover:bg-nv-200 text-ink rounded-lg text-xs font-semibold transition-fast"
-                        >
-                          {isBn ? "Hwɛ" : "View"}
-                        </button>
-                        <a
-                          href={`tel:${c.phone}`}
-                          className="p-1.5 bg-nv-100 text-ink hover:bg-nv-200 rounded-lg transition-fast"
-                          title="Call"
-                        >
-                          <Phone size={14} />
-                        </a>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {/* ---------------- One customer ---------------- */}
+      {open && (
+        <CustomerSheet
+          key={`${open.id}-${open.due}`}
+          customer={open}
+          sales={sales.filter(s => s.customer === open.name)}
+          accounts={accounts}
+          isBn={isBn}
+          onClose={() => setOpenId(null)}
+          onCollect={(amount, account) => recordCustomerPayment(open.id, amount, account)}
+          onDelete={() => {
+            deleteCustomer(open.id);
+            setOpenId(null);
+          }}
+          onChat={() => setScreen("messages")}
+          formatTaka={formatTaka}
+          tNum={tNum}
+        />
+      )}
 
-      {/* Customer Detail Drawer / Modal */}
-      {selectedCustomer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-nv-200 p-6 space-y-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-nv-100">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-em-600 text-white font-bold text-xl flex items-center justify-center shadow-md">
-                  {selectedCustomer.avatar}
-                </div>
-                <div>
-                  <h3 className="font-bold text-lg text-ink">{selectedCustomer.name}</h3>
-                  <p className="text-xs text-ink">{selectedCustomer.phone} · {selectedCustomer.address}</p>
-                </div>
-              </div>
-              <button onClick={() => setSelectedCustomer(null)} className="text-ink hover:text-ink">
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-3">
-              <div className="p-3 bg-nv-50 rounded-2xl text-center">
-                <div className="text-[11px] text-ink">{isBn ? "Nnoɔma a Wɔatɔ Nyinaa" : "Purchases"}</div>
-                <div className="num font-bold text-base text-ink">{formatTaka(selectedCustomer.totalPurchases)}</div>
-              </div>
-              <div className="p-3 bg-red-50 rounded-2xl text-center">
-                <div className="text-[11px] text-ink">{isBn ? "Seesei Aka" : "Current Due"}</div>
-                <div className="num font-bold text-base text-ink">{formatTaka(selectedCustomer.due)}</div>
-              </div>
-              <div className="p-3 bg-nv-50 rounded-2xl text-center">
-                <div className="text-[11px] text-ink">{isBn ? "Nsrahwɛfoɔ" : "Visits"}</div>
-                <div className="num font-bold text-base text-ink">{tNum(selectedCustomer.visits)}</div>
-              </div>
-            </div>
-
-            <div className="flex gap-2">
-              {selectedCustomer.due > 0 && (
-                <button
-                  onClick={() => {
-                    setPayAmount(selectedCustomer.due.toString());
-                    setShowPayModal(true);
-                  }}
-                  className="flex-1 py-2.5 bg-em-700 hover:bg-em-800 text-white rounded-xl font-bold text-xs shadow-md flex items-center justify-center gap-1.5"
-                >
-                  <CreditCard size={15} />
-                  <span>{isBn ? "Gye Aka No" : "Collect Due"}</span>
-                </button>
-              )}
-              <a
-                href={`tel:${selectedCustomer.phone}`}
-                className="flex-1 py-2.5 bg-nv-100 hover:bg-nv-200 text-ink rounded-xl font-semibold text-xs flex items-center justify-center gap-1.5"
-              >
-                <Phone size={14} />
-                <span>{isBn ? "Frɛ" : "Call"}</span>
-              </a>
-              <button
-                onClick={() => setScreen("messages")}
-                className="flex-1 py-2.5 bg-em-50 hover:bg-em-100 text-em-800 border border-em-200 rounded-xl font-semibold text-xs flex items-center justify-center gap-1.5"
-              >
-                <MessageSquare size={14} />
-                <span>{isBn ? "Nkɔmmɔ" : "Chat"}</span>
-              </button>
-            </div>
-
-            <div className="pt-2 border-t border-nv-100 flex justify-between items-center">
-              <button
-                onClick={() => {
-                  deleteCustomer(selectedCustomer.id);
-                  setSelectedCustomer(null);
-                }}
-                className="text-xs text-ink hover:underline flex items-center gap-1"
-              >
-                <Trash2 size={13} /> {isBn ? "Pepa Otɔfoɔ" : "Delete Customer"}
-              </button>
-              <button
-                onClick={() => setSelectedCustomer(null)}
-                className="px-4 py-1.5 bg-nv-100 text-ink rounded-xl text-xs font-semibold"
-              >
-                {isBn ? "To Mu" : "Close"}
-              </button>
+      {/* ---------------- Add customer ---------------- */}
+      <BottomSheet
+        open={showAdd}
+        onClose={() => setShowAdd(false)}
+        title={isBn ? "Otɔfoɔ foforɔ" : "New customer"}
+        footer={
+          <div className="flex gap-2">
+            <button onClick={() => setShowAdd(false)} className="h-12 px-5 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
+              {isBn ? "Gyae" : "Cancel"}
+            </button>
+            <button
+              onClick={saveCustomer}
+              disabled={!canSave}
+              className="flex-1 h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+            >
+              <Check size={18} /> {isBn ? "Kora" : "Save customer"}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label className={label}>{isBn ? "Din" : "Name"}</label>
+            <input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Ama Serwaa" className={field} />
+          </div>
+          <div>
+            <label className={label}>{isBn ? "Fon nɔma" : "Phone number"}</label>
+            <input type="tel" inputMode="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="024 412 3456" className={`${field} num`} />
+          </div>
+          <div>
+            <label className={label}>
+              {isBn ? "Beaeɛ" : "Area"} <span className="font-normal text-ink/40">({isBn ? "sɛ ɛwɔ hɔ" : "optional"})</span>
+            </label>
+            <input value={address} onChange={e => setAddress(e.target.value)} placeholder="e.g. Osu, Accra" className={field} />
+          </div>
+          <div>
+            <label className={label}>
+              {isBn ? "Ka a ɔde wo dada" : "Already owes you"} <span className="font-normal text-ink/40">({isBn ? "sɛ ɛwɔ hɔ" : "optional"})</span>
+            </label>
+            <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
+              <input type="number" min="0" step="any" value={openingDue} onChange={e => setOpeningDue(e.target.value)} placeholder="0" className={`${field} num pl-7`} />
             </div>
           </div>
         </div>
-      )}
-
-      {/* Collect Payment Dialog */}
-      {showPayModal && selectedCustomer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white w-full max-w-sm rounded-2xl shadow-2xl border border-nv-200 p-5 space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-nv-100">
-              <h3 className="font-bold text-ink text-base">{isBn ? "Gye Akatua" : "Collect Payment"}</h3>
-              <button onClick={() => setShowPayModal(false)} className="text-ink hover:text-ink">
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handlePaySubmit} className="space-y-3 text-xs sm:text-sm">
-              <div>
-                <label className="block font-medium text-ink mb-1">{isBn ? "Sika Dodoɔ (₵)" : "Amount (₵)"} *</label>
-                <input
-                  type="number"
-                  required
-                  value={payAmount}
-                  onChange={e => setPayAmount(e.target.value)}
-                  className="num w-full border border-nv-200 rounded-xl px-3 py-2 text-base font-bold text-ink focus:border-em-500"
-                />
-              </div>
-
-              <div>
-                <label className="block font-medium text-ink mb-1">{isBn ? "Akawnt" : "Account"}</label>
-                <select
-                  value={payAccountId}
-                  onChange={e => setPayAccountId(e.target.value)}
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2 bg-white focus:border-em-500"
-                >
-                  {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-                </select>
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowPayModal(false)}
-                  className="flex-1 py-2.5 border border-nv-200 rounded-xl font-semibold text-ink hover:bg-nv-50"
-                >
-                  {isBn ? "Gyae (Cancel)" : "Cancel"}
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 bg-em-700 hover:bg-em-800 text-white rounded-xl font-bold shadow-md"
-                >
-                  {isBn ? "Si So Dua" : "Confirm"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      </BottomSheet>
     </div>
+  );
+}
+
+/** One customer: contact, what they owe, recent purchases, collect payment. */
+function CustomerSheet({
+  customer,
+  sales,
+  accounts,
+  isBn,
+  onClose,
+  onCollect,
+  onDelete,
+  onChat,
+  formatTaka,
+  tNum,
+}: {
+  customer: Customer;
+  sales: Sale[];
+  accounts: Array<{ id: string; name: string }>;
+  isBn: boolean;
+  onClose: () => void;
+  onCollect: (amount: number, accountId: string) => void;
+  onDelete: () => void;
+  onChat: () => void;
+  formatTaka: (n: number) => string;
+  tNum: (n: number | string) => string;
+}) {
+  const [amount, setAmount] = useState(String(customer.due));
+  const [account, setAccount] = useState(accounts[0]?.id || "cash");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const pay = Math.min(customer.due, Math.max(0, Number(amount) || 0));
+  const wa = toWhatsAppNumber(customer.phone);
+  const action = "flex-1 h-11 rounded-xl border border-nv-200 bg-white hover:bg-nv-50 text-sm font-semibold text-ink flex items-center justify-center gap-1.5 cursor-pointer";
+
+  const stat = (k: string, v: string) => (
+    <div className="min-w-0">
+      <div className="text-[11px] text-ink/50">{k}</div>
+      <div className="num text-sm font-semibold text-ink truncate mt-0.5">{v}</div>
+    </div>
+  );
+
+  return (
+    <BottomSheet
+      open
+      onClose={onClose}
+      title={isBn ? customer.nameBn : customer.name}
+      subtitle={[customer.phone, customer.address].filter(Boolean).join(" · ")}
+      footer={
+        customer.due > 0 ? (
+          <button
+            onClick={() => pay > 0 && onCollect(pay, account)}
+            disabled={pay <= 0}
+            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+          >
+            <Check size={18} /> {isBn ? "Gye" : "Collect"} <span className="num">{formatTaka(pay)}</span>
+          </button>
+        ) : (
+          <button onClick={onClose} className="w-full h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
+            {isBn ? "To mu" : "Close"}
+          </button>
+        )
+      }
+    >
+      <div className="space-y-5">
+        <div className="flex gap-2">
+          <a href={`tel:${customer.phone.replace(/\s/g, "")}`} className={action}>
+            <Phone size={16} /> {isBn ? "Frɛ" : "Call"}
+          </a>
+          {wa && (
+            <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" className={action}>
+              <MessageCircle size={16} /> WhatsApp
+            </a>
+          )}
+          <button onClick={onChat} className={action}>
+            <MessagesSquare size={16} /> {isBn ? "Nkɔmbɔ" : "Chat"}
+          </button>
+        </div>
+
+        <div className="rounded-2xl border border-nv-200 p-4">
+          <div className="text-xs text-ink/55">{customer.due > 0 ? (isBn ? "Ɔde wo ka" : "Owes you") : isBn ? "Aka biara nni hɔ" : "Nothing owed"}</div>
+          <div className={`num text-2xl font-bold mt-0.5 ${customer.due > 0 ? "text-ink" : "text-ink"}`}>{formatTaka(customer.due)}</div>
+          {customer.due > 0 && customer.dueSince && (
+            <div className="text-xs text-ink/50 mt-0.5">
+              {isBn ? "Efi" : "Since"} {customer.dueSince}
+            </div>
+          )}
+          <div className="grid grid-cols-3 gap-3 mt-4 pt-3 border-t border-nv-100">
+            {stat(isBn ? "Wɔatɔ" : "Bought", formatTaka(customer.totalPurchases))}
+            {stat(isBn ? "Mpɛn" : "Visits", tNum(customer.visits))}
+            {stat(isBn ? "Bae a etwa to" : "Last visit", customer.lastVisit)}
+          </div>
+        </div>
+
+        {sales.length > 0 && (
+          <div>
+            <div className="text-xs font-semibold text-ink/70 mb-1">{isBn ? "Deɛ wɔtɔɔ nnansa yi" : "Recent purchases"}</div>
+            <div className="divide-y divide-nv-100">
+              {sales.slice(0, 5).map(s => (
+                <div key={s.id} className="py-2.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-sm text-ink">
+                      {s.date} · {s.time}
+                    </div>
+                    <div className="text-xs text-ink/50">
+                      {isBn ? "Nneɛma" : "Items"} {tNum(s.items.length)}
+                      {s.due > 0 ? ` · ${isBn ? "bosea" : "on credit"}` : ""}
+                    </div>
+                  </div>
+                  <span className="num text-sm font-semibold text-ink">{formatTaka(s.grandTotal)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {customer.due > 0 && (
+          <div className="space-y-2">
+            <div className="text-xs font-semibold text-ink/70">{isBn ? "Gye sika" : "Collect payment"}</div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="relative min-w-0">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
+                <input type="number" min="0" step="any" value={amount} onChange={e => setAmount(e.target.value)} className={`${field} num pl-7 font-bold`} />
+              </div>
+              <select value={account} onChange={e => setAccount(e.target.value)} className={`${field} min-w-0 cursor-pointer`}>
+                {accounts.map(a => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+
+        <button
+          onClick={() => (confirmDelete ? onDelete() : setConfirmDelete(true))}
+          className={`w-full h-10 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+            confirmDelete ? "bg-ink text-white" : "text-ink hover:bg-nv-100"
+          }`}
+        >
+          <Trash2 size={14} /> {confirmDelete ? (isBn ? "Tap bio na pepa" : "Tap again to delete this customer") : isBn ? "Pepa otɔfoɔ yi" : "Delete customer"}
+        </button>
+      </div>
+    </BottomSheet>
   );
 }

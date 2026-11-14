@@ -25,8 +25,8 @@ const icons = {
 
 const styles = {
   success: "border-em-200 bg-em-50",
-  error: "border-red-200 bg-red-50",
-  warning: "border-ac-200 bg-ac-50",
+  error: "border-nv-300 bg-white",
+  warning: "border-em-200 bg-em-50",
   info: "border-nv-200 bg-nv-50",
 };
 

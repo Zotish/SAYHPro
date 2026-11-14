@@ -49,7 +49,7 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
   const [announcement, setAnnouncement] = useState(storefront.announcementText);
   const [announcementBn, setAnnouncementBn] = useState(storefront.announcementTextBn);
 
-  const publicUrl = `https://${subdomain}.sayhpro.com`;
+  const publicUrl = `https://${subdomain}.haid.app`;
 
   const addToCart = (product: typeof products[0]) => {
     setCart(prev => {
@@ -88,41 +88,41 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
 
   const colorThemes = [
     { name: "Brand Green", color: "#16A34A" },
-    { name: "Amber", color: "#D97706" },
+    { name: "Fresh Green", color: "#22C55E" },
     { name: "Deep Green", color: "#166534" },
-    { name: "Slate", color: "#334155" },
-    { name: "Midnight", color: "#0F172A" },
+    { name: "Forest", color: "#14532D" },
+    { name: "Black", color: "#000000" },
   ];
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 pb-28 lg:pb-8">
+    <div className="p-4 sm:p-6 space-y-4 sm:space-y-6 pb-28 lg:pb-8">
       {/* Header */}
-      <div className="flex items-center justify-between gap-3 sm:gap-4 flex-wrap sm:flex-nowrap">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
         <div className="min-w-0">
-          <h1 className="font-display text-xl sm:text-2xl font-bold text-ink">{isBn ? "Bue Wo Dukan" : "Launch Your Store"}</h1>
-          <p className="text-ink/70 text-xs sm:text-sm mt-0.5">
+          <h1 className="hidden lg:block font-display text-xl sm:text-2xl font-bold text-ink">{isBn ? "Bue Wo Dukan" : "Launch Your Store"}</h1>
+          <p className="text-ink/70 text-xs sm:text-sm lg:mt-0.5">
             {isBn ? "Bue wo dukan wɔ intanɛte so simma kakra a wunhia coding." : "Publish your online store in minutes with zero coding."}
           </p>
         </div>
 
-        <div className="ml-auto sm:ml-0 flex items-center gap-2 flex-wrap">
+        <div className="grid grid-cols-2 sm:flex items-center gap-2">
           <button
             onClick={() => setScreen("storefront")}
-            className="flex items-center gap-1.5 px-4 py-2 bg-em-600 hover:bg-em-700 active:bg-em-800 text-white rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-transform active:scale-95 cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-4 h-10 bg-em-600 hover:bg-em-700 active:bg-em-800 text-white rounded-xl text-xs sm:text-sm font-bold shadow-xs transition-transform active:scale-95 cursor-pointer whitespace-nowrap"
           >
             <Eye size={15} />
-            <span>{isBn ? "App No Mu Nhwɛsoɔ" : "In-App Preview"}</span>
+            <span>{isBn ? "Hwɛ kan" : "Preview"}</span>
           </button>
           <button
             onClick={() => {
               const liveUrl = `${window.location.origin}/?screen=storefront`;
               window.open(liveUrl, "_blank");
             }}
-            className="flex items-center gap-1.5 px-3.5 py-2 border border-em-300 bg-em-50 hover:bg-em-100 rounded-xl text-xs sm:text-sm font-bold text-em-800 transition-fast shadow-2xs whitespace-nowrap cursor-pointer"
+            className="order-last sm:order-none col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 px-3.5 h-10 border border-em-300 bg-em-50 hover:bg-em-100 rounded-xl text-xs sm:text-sm font-bold text-em-800 transition-fast shadow-2xs whitespace-nowrap cursor-pointer min-w-0"
             title={isBn ? "Bue Intanɛte Dukan No wɔ Browser Foforɔ Mu" : "Open Live Storefront in Real Browser"}
           >
             <Globe size={14} className="text-em-700" />
-            <span className="font-mono text-xs">{subdomain}.sayhpro.com</span>
+            <span className="font-mono text-xs truncate">{subdomain}.haid.app</span>
             <ExternalLink size={12} />
           </button>
           <button
@@ -135,7 +135,7 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
                 message: liveUrl,
               });
             }}
-            className="flex items-center gap-1.5 px-3 py-2 border border-nv-200 bg-white hover:bg-nv-50 rounded-xl text-xs sm:text-sm font-semibold text-ink transition-fast shadow-2xs cursor-pointer"
+            className="flex items-center justify-center gap-1.5 px-3 h-10 border border-nv-200 bg-white hover:bg-nv-50 rounded-xl text-xs sm:text-sm font-semibold text-ink transition-fast shadow-2xs cursor-pointer whitespace-nowrap"
             title={isBn ? "Kɔpi Atɔfoɔ Dukan Link" : "Copy Customer Store Link"}
           >
             <Copy size={13} />
@@ -145,11 +145,11 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
       </div>
 
       {/* Main Builder Grid: Editor Sidebar + Live Interactive Device Preview */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
         {/* Editor Controls Panel (5 cols) */}
-        <div className="lg:col-span-5 bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-nv-200 space-y-5">
+        <div className="lg:col-span-5 bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-2xs border border-nv-200 space-y-5">
           {/* Sub-tabs */}
-          <div className="flex gap-2 border-b border-nv-200 pb-2">
+          <div className="grid grid-cols-3 sm:flex gap-1.5 sm:gap-2 border-b border-nv-200 pb-2">
             {[
               { id: "design" as const, label: "Design & Theme", labelBn: "Ahosuo & Nsusuwii", icon: Palette },
               { id: "content" as const, label: "Content & Copy", labelBn: "Nsɛm & Banner", icon: MessageCircle },
@@ -158,11 +158,12 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
               <button
                 key={t.id}
                 onClick={() => setActiveTab(t.id)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-fast
-                  ${activeTab === t.id ? "bg-nv-900 text-white" : "bg-nv-100 text-ink hover:bg-nv-200"}`}
+                className={`flex items-center justify-center gap-1.5 px-2 sm:px-3 h-9 rounded-xl text-xs font-bold transition-fast min-w-0
+                  ${activeTab === t.id ? "bg-ink text-white" : "bg-nv-100 text-ink hover:bg-nv-200"}`}
               >
-                <t.icon size={13} />
-                <span>{isBn ? t.labelBn : t.label}</span>
+                <t.icon size={13} className="flex-shrink-0" />
+                <span className="sm:hidden truncate">{isBn ? t.labelBn.split(" ")[0] : t.label.split(" ")[0]}</span>
+                <span className="hidden sm:inline">{isBn ? t.labelBn : t.label}</span>
               </button>
             ))}
           </div>
@@ -172,14 +173,14 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
             <div className="space-y-4 text-xs sm:text-sm">
               <div>
                 <label className="block font-semibold text-ink mb-1.5">{isBn ? "Ahosuo Nhyehyɛeɛ" : "Theme Color Palette"}</label>
-                <div className="flex gap-2.5">
+                <div className="flex flex-wrap gap-2.5">
                   {colorThemes.map(ct => (
                     <button
                       key={ct.color}
                       onClick={() => setThemeColor(ct.color)}
                       style={{ backgroundColor: ct.color }}
                       className={`w-9 h-9 rounded-2xl flex items-center justify-center text-white transition-transform
-                        ${themeColor === ct.color ? "scale-110 ring-2 ring-offset-2 ring-nv-900" : ""}`}
+                        ${themeColor === ct.color ? "scale-110 ring-2 ring-offset-2 ring-ink" : ""}`}
                     >
                       {themeColor === ct.color && <Check size={14} className="stroke-[3]" />}
                     </button>
@@ -190,14 +191,14 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
               <div>
                 <label className="block font-semibold text-ink mb-1">{isBn ? "Dukan Intanɛte Address" : "Store URL Subdomain"} *</label>
                 <div className="flex items-center border border-nv-200 rounded-xl px-3 py-2 bg-nv-50 focus-within:border-em-500 focus-within:bg-white">
-                  <span className="text-ink text-xs mr-1">https://</span>
+                  <span className="hidden sm:inline text-ink text-xs mr-1">https://</span>
                   <input
                     type="text"
                     value={subdomain}
                     onChange={e => setSubdomain(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))}
-                    className="bg-transparent font-bold text-ink text-xs flex-1 outline-none"
+                    className="bg-transparent font-bold text-ink text-sm sm:text-xs flex-1 min-w-0 outline-none"
                   />
-                  <span className="text-ink text-xs">.sayhpro.com</span>
+                  <span className="text-ink/60 text-xs flex-shrink-0">.haid.app</span>
                 </div>
               </div>
 
@@ -311,7 +312,7 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
               className="w-full py-3 bg-em-700 hover:bg-em-800 text-white rounded-2xl font-bold text-sm shadow-md transition-fast flex items-center justify-center gap-2"
             >
               <Save size={16} />
-              <span>{isBn ? "Bue Intanɛte Dukan No Ma Amanfoɔ Nhwɛ" : "Publish Live Website"}</span>
+              <span>{isBn ? "Bue Dukan No" : "Publish Live Website"}</span>
             </button>
           </div>
         </div>
@@ -319,18 +320,18 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
         {/* Live Device Preview Frame (7 cols) */}
         <div className="lg:col-span-7 flex flex-col items-center">
           {/* Device Toggle */}
-          <div className="inline-flex p-1 bg-white border border-nv-200 rounded-2xl mb-4 shadow-2xs">
+          <div className="hidden sm:inline-flex p-1 bg-white border border-nv-200 rounded-2xl mb-4 shadow-2xs">
             <button
               onClick={() => setViewDevice("mobile")}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-fast
-                ${viewDevice === "mobile" ? "bg-nv-900 text-white" : "text-ink hover:bg-nv-100"}`}
+                ${viewDevice === "mobile" ? "bg-ink text-white" : "text-ink hover:bg-nv-100"}`}
             >
               <Smartphone size={14} /> Mobile View
             </button>
             <button
               onClick={() => setViewDevice("desktop")}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-fast
-                ${viewDevice === "desktop" ? "bg-nv-900 text-white" : "text-ink hover:bg-nv-100"}`}
+                ${viewDevice === "desktop" ? "bg-ink text-white" : "text-ink hover:bg-nv-100"}`}
             >
               <Monitor size={14} /> Desktop View
             </button>
@@ -338,12 +339,12 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
 
           {/* Interactive Mockup Container */}
           <div
-            className={`transition-all duration-300 rounded-[2.5rem] border-[6px] border-nv-800 bg-white shadow-2xl overflow-hidden flex flex-col
-              ${viewDevice === "mobile" ? "w-full max-w-[360px] h-[640px]" : "w-full max-w-[650px] h-[640px]"}`}
+            className={`transition-all duration-300 rounded-3xl sm:rounded-[2.5rem] border-4 sm:border-[6px] border-ink/80 bg-white shadow-xl sm:shadow-2xl overflow-hidden flex flex-col
+              ${viewDevice === "mobile" ? "w-full max-w-[360px] h-[520px] sm:h-[640px]" : "w-full max-w-[360px] sm:max-w-[650px] h-[520px] sm:h-[640px]"}`}
           >
             {/* Top Bar / Notch */}
-            <div className="bg-nv-900 text-white px-4 py-2 flex items-center justify-between text-[11px] font-mono">
-              <span className="truncate">{subdomain}.sayhpro.com</span>
+            <div className="bg-ink text-white px-4 py-2 flex items-center justify-between text-[11px] font-mono">
+              <span className="truncate">{subdomain}.haid.app</span>
               <div className="flex gap-1.5 items-center">
                 <span className="w-2 h-2 rounded-full bg-em-400" />
                 <span>LIVE</span>
@@ -390,7 +391,7 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
               <div className="p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <h4 className="font-bold text-xs text-ink">{isBn ? "Nnoɔma Titiriw" : "Featured Products"}</h4>
-                  <span className="text-[10px] text-ink">{tNum(products.length)} items</span>
+                  <span className="text-[10px] text-ink">Items {tNum(products.length)}</span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
@@ -433,26 +434,26 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
       {/* FULL-SCREEN LIVE CUSTOMER STOREFRONT PREVIEW MODAL                        */}
       {/* ========================================================================= */}
       {showLiveModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-2 sm:p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-4xl bg-white rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] border border-nv-300">
+        <div className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
+          <div className="w-full max-w-4xl bg-white rounded-none sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col h-full sm:h-auto sm:max-h-[92vh] border-0 sm:border border-nv-300">
             {/* Browser Address Bar Header */}
-            <div className="bg-nv-900 text-white px-4 py-3 flex items-center justify-between gap-3 border-b border-nv-800 flex-shrink-0">
-              <div className="flex items-center gap-2">
-                <span className="w-3 h-3 rounded-full bg-red-500 inline-block" />
-                <span className="w-3 h-3 rounded-full bg-yellow-500 inline-block" />
-                <span className="w-3 h-3 rounded-full bg-green-500 inline-block" />
+            <div className="bg-ink text-white px-4 py-3 flex items-center justify-between gap-3 border-b border-ink/80 flex-shrink-0">
+              <div className="hidden sm:flex items-center gap-2">
+                <span className="w-3 h-3 rounded-full bg-em-200 inline-block" />
+                <span className="w-3 h-3 rounded-full bg-em-400 inline-block" />
+                <span className="w-3 h-3 rounded-full bg-em-600 inline-block" />
               </div>
 
               {/* URL address pill */}
-              <div className="flex-1 max-w-lg bg-nv-800 border border-nv-700 rounded-full px-4 py-1.5 flex items-center justify-center gap-2 text-xs font-mono text-nv-200">
+              <div className="flex-1 min-w-0 max-w-lg bg-ink border border-ink/80 rounded-full px-3 sm:px-4 py-1.5 flex items-center justify-center gap-2 text-xs font-mono text-white/80">
                 <Lock size={12} className="text-em-400" />
-                <span className="text-white font-semibold">https://{subdomain}.sayhpro.com</span>
-                <span className="px-2 py-0.2 bg-em-600/30 text-em-300 rounded-full text-[10px] font-bold">LIVE STORE</span>
+                <span className="text-white font-semibold truncate">{subdomain}.haid.app</span>
+                <span className="hidden sm:inline px-2 py-0.2 bg-em-600/30 text-em-300 rounded-full text-[10px] font-bold">LIVE STORE</span>
               </div>
 
               <button
                 onClick={() => setShowLiveModal(false)}
-                className="w-8 h-8 rounded-full bg-nv-800 hover:bg-nv-700 text-white flex items-center justify-center transition-colors cursor-pointer"
+                className="w-9 h-9 rounded-full bg-ink hover:bg-ink/80 text-white flex items-center justify-center transition-colors cursor-pointer flex-shrink-0"
                 title={isBn ? "To Mu" : "Close Preview"}
               >
                 <X size={18} />
@@ -536,16 +537,16 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
               </div>
 
               {/* 4. Trust Pillars Strip */}
-              <div className="bg-white border-b border-nv-200 px-4 py-3 grid grid-cols-3 gap-2 text-center text-[11px] font-semibold text-ink">
-                <div className="flex items-center justify-center gap-1.5">
+              <div className="bg-white border-b border-nv-200 px-2 sm:px-4 py-3 grid grid-cols-3 gap-1 sm:gap-2 text-center text-[10px] sm:text-[11px] font-semibold text-ink">
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5">
                   <Truck size={15} className="text-em-600" />
                   <span>{isBn ? "Delivery Ntɛmntɛm" : "Fast Delivery"}</span>
                 </div>
-                <div className="flex items-center justify-center gap-1.5 border-x border-nv-100">
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 border-x border-nv-100">
                   <CreditCard size={15} className="text-em-600" />
                   <span>{isBn ? "Sika Pɔtee Delivery Akyi" : "Cash on Delivery"}</span>
                 </div>
-                <div className="flex items-center justify-center gap-1.5">
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5">
                   <ShieldCheck size={15} className="text-em-600" />
                   <span>{isBn ? "Nnoɔma a Ɛyɛ Nokware" : "Authentic Goods"}</span>
                 </div>
@@ -563,7 +564,7 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
                     </p>
                   </div>
                   <span className="text-xs font-semibold text-ink/70 bg-white px-2.5 py-1 rounded-lg border border-nv-200">
-                    {tNum(products.length)} {isBn ? "nnoɔma" : "items"}
+                    {isBn ? "Nnoɔma" : "Items"} {tNum(products.length)}
                   </span>
                 </div>
 
@@ -615,8 +616,8 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
                         {isBn ? "Gyina atɔfoɔ ntɔdeɛ a wɔahwɛ mu so" : "Based on verified customer orders"}
                       </p>
                     </div>
-                    <div className="flex items-center gap-1 bg-amber-50 text-amber-800 px-2.5 py-1 rounded-full text-xs font-extrabold">
-                      <Star size={14} className="fill-amber-500 text-amber-500" />
+                    <div className="flex items-center gap-1 bg-em-50 text-ink px-2.5 py-1 rounded-full text-xs font-extrabold">
+                      <Star size={14} className="fill-em-500 text-ink" />
                       <span>4.9 / 5.0</span>
                     </div>
                   </div>
@@ -632,7 +633,7 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
                           <span className="font-bold text-ink">{r.name}</span>
                           <span className="text-[10px] text-ink/50">{r.time}</span>
                         </div>
-                        <div className="flex text-amber-500 text-[10px]">★★★★★</div>
+                        <div className="flex text-ink text-[10px]">★★★★★</div>
                         <p className="text-xs text-ink/70 leading-relaxed">{r.comment}</p>
                       </div>
                     ))}
@@ -641,8 +642,8 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
               )}
 
               {/* 7. Store Footer */}
-              <footer className="bg-nv-900 text-white px-4 sm:px-6 py-8 space-y-4">
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-b border-nv-800 pb-6">
+              <footer className="bg-ink text-white px-4 sm:px-6 py-8 space-y-4">
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-b border-ink/80 pb-6">
                   <div className="flex items-center gap-3">
                     <div
                       style={{ backgroundColor: themeColor }}
@@ -652,18 +653,18 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
                     </div>
                     <div>
                       <h4 className="font-bold text-sm">{settings.shopName}</h4>
-                      <p className="text-xs text-nv-300">{settings.address || "Accra, Ghana"}</p>
+                      <p className="text-xs text-em-200">{settings.address || "Accra, Ghana"}</p>
                     </div>
                   </div>
 
-                  <div className="text-center sm:text-right text-xs text-nv-300 space-y-1">
+                  <div className="text-center sm:text-right text-xs text-em-200 space-y-1">
                     <div>{isBn ? "Customer Support" : "Customer Support"}: {whatsAppNumber || settings.phone}</div>
                     <div>{isBn ? "Cash on Delivery & Courier Shipping" : "Cash on Delivery & Courier Shipping"}</div>
                   </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-nv-400">
-                  <span>© 2026 {settings.shopName}. Powered by SAYHPro.</span>
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-em-200">
+                  <span>© 2026 {settings.shopName}. Powered by HAID.</span>
                   <div className="flex items-center gap-3">
                     <span>MTN MoMo</span>
                     <span>•</span>
@@ -703,7 +704,7 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
               {cartCount > 0 && (
                 <div className="sticky bottom-0 left-0 right-0 p-3 bg-white/95 backdrop-blur-md border-t border-nv-200 shadow-xl flex items-center justify-between gap-3 z-40">
                   <div className="flex items-center gap-2">
-                    <div className="w-9 h-9 rounded-xl bg-em-100 text-em-800 flex items-center justify-center font-bold text-xs">
+                    <div className="w-9 h-9 rounded-xl bg-white border border-nv-200 text-ink/70 flex items-center justify-center font-bold text-xs">
                       {tNum(cartCount)}
                     </div>
                     <div>
@@ -729,15 +730,15 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
 
       {/* Checkout Drawer / Modal */}
       {showCheckoutModal && (
-        <div className="fixed inset-0 z-60 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in">
-          <div className="w-full max-w-md bg-white rounded-3xl p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in">
+          <div className="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-nv-100">
               <h3 className="font-display font-bold text-base text-ink">
                 {isBn ? "Tua Ka & Delivery" : "Checkout & Delivery"}
               </h3>
               <button
                 onClick={() => setShowCheckoutModal(false)}
-                className="w-8 h-8 rounded-full bg-nv-100 flex items-center justify-center text-ink hover:bg-nv-200"
+                className="w-9 h-9 rounded-full bg-nv-100 flex items-center justify-center text-ink hover:bg-nv-200"
               >
                 <X size={16} />
               </button>
@@ -817,20 +818,20 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
                   <button
                     type="button"
                     onClick={() => setPaymentMethod("cod")}
-                    className={`p-2.5 rounded-xl border text-center transition-all cursor-pointer ${
+                    className={`p-2.5 min-h-10 rounded-xl border text-center transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 text-xs ${
                       paymentMethod === "cod" ? "border-em-600 bg-em-50 text-em-900 font-bold" : "border-nv-200 text-ink"
                     }`}
                   >
-                    💵 {isBn ? "Sika Pɔtee Delivery Akyi" : "Cash on Delivery"}
+                    <CreditCard size={14} className="flex-shrink-0" /> {isBn ? "Tua wɔ delivery" : "Cash on Delivery"}
                   </button>
                   <button
                     type="button"
                     onClick={() => setPaymentMethod("bkash")}
-                    className={`p-2.5 rounded-xl border text-center transition-all cursor-pointer ${
+                    className={`p-2.5 min-h-10 rounded-xl border text-center transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 text-xs ${
                       paymentMethod === "bkash" ? "border-em-600 bg-em-50 text-em-900 font-bold" : "border-nv-200 text-ink"
                     }`}
                   >
-                    📱 {isBn ? "MTN MoMo / Online" : "MTN MoMo / Online"}
+                    <Smartphone size={14} className="flex-shrink-0" /> MTN MoMo / Online
                   </button>
                 </div>
               </div>

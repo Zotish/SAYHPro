@@ -1,7 +1,6 @@
 import { useState } from "react";
 import {
-  Search, Plus, Minus, Trash2, CheckCircle, X, Barcode,
-  User, ChevronDown, Receipt, Smartphone, Banknote, CreditCard, ArrowLeft, ArrowRight
+  Search, Plus, Minus, CheckCircle, Receipt, Smartphone, Banknote, CreditCard, ArrowLeft, Gift
 } from "lucide-react";
 import { useApp, Product, CartItem, cleanProductName, cleanProductNameBn } from "../context/AppContext";
 import { toast } from "../components/Toast";
@@ -31,6 +30,7 @@ export default function MobilePOS({ lang, setScreen }: MobilePOSProps) {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [payment, setPayment] = useState<"cash" | "bkash" | "nagad" | "card" | "due">("cash");
   const [cashGiven, setCashGiven] = useState("");
+  const [discountInput, setDiscountInput] = useState("");
   const [lastSale, setLastSale] = useState<any>(null);
 
   const filtered = products.filter(p => {
@@ -47,7 +47,7 @@ export default function MobilePOS({ lang, setScreen }: MobilePOSProps) {
   });
 
   const addToCart = (p: Product) => {
-    if (p.stock <= 0) {
+    if (p.type !== "service" && p.stock <= 0) {
       toast({ type: "error", title: isBn ? "Akorae Asa" : "Out of Stock" });
       return;
     }
@@ -55,10 +55,10 @@ export default function MobilePOS({ lang, setScreen }: MobilePOSProps) {
     setCart(prev => {
       const ex = prev.find(i => i.id === p.id);
       if (ex) {
-        if (ex.qty >= p.stock) return prev;
+        if (p.type !== "service" && ex.qty + (ex.freeQty || 0) >= p.stock) return prev;
         return prev.map(i => i.id === p.id ? { ...i, qty: i.qty + 1 } : i);
       }
-      return [...prev, { id: p.id, name: cleanProductName(p.name), nameBn: cleanProductNameBn(p.nameBn), price: p.sellPrice, buyPrice: p.buyPrice, qty: 1, discount: 0, image: p.image }];
+      return [...prev, { id: p.id, name: cleanProductName(p.name), nameBn: cleanProductNameBn(p.nameBn), price: p.sellPrice, originalPrice: p.sellPrice, buyPrice: p.buyPrice, qty: 1, discount: 0, image: p.image }];
     });
   };
 
@@ -69,7 +69,7 @@ export default function MobilePOS({ lang, setScreen }: MobilePOSProps) {
         .map(i => {
           if (i.id === id) {
             const newQty = i.qty + delta;
-            if (prod && newQty > prod.stock) return i;
+            if (prod && prod.type !== "service" && newQty + (i.freeQty || 0) > prod.stock) return i;
             return newQty > 0 ? { ...i, qty: newQty } : null;
           }
           return i;
@@ -78,26 +78,48 @@ export default function MobilePOS({ lang, setScreen }: MobilePOSProps) {
     );
   };
 
-  const total = cart.reduce((s, i) => s + i.price * i.qty, 0);
+  /** Free extras ("dash") — they leave stock but aren't charged. */
+  const updateFree = (id: number, delta: number) => {
+    const prod = products.find(p => p.id === id);
+    setCart(prev =>
+      prev.map(i => {
+        if (i.id !== id) return i;
+        const free = Math.max(0, (i.freeQty || 0) + delta);
+        if (prod && prod.type !== "service" && i.qty + free > prod.stock) return i;
+        return { ...i, freeQty: free, freeItemValue: i.originalPrice ?? i.price };
+      })
+    );
+  };
+
+  const subtotal = cart.reduce((s, i) => s + i.price * i.qty, 0);
+  const discount = Math.min(subtotal, Math.max(0, parseFloat(discountInput) || 0));
+  const total = Math.max(0, subtotal - discount);
+  const freeValue = cart.reduce((s, i) => s + (i.freeQty || 0) * (i.freeItemValue ?? i.price), 0);
   const change = cashGiven ? Math.max(0, parseFloat(cashGiven) - total) : 0;
   const cartCount = cart.reduce((s, i) => s + i.qty, 0);
 
   const handleFinishSale = () => {
     const saleItems = cart.map(i => ({
+      productId: i.id,
       name: i.name,
       nameBn: i.nameBn,
       qty: i.qty,
       price: i.price,
+      originalPrice: i.originalPrice ?? i.price,
       buyPrice: i.buyPrice,
       discount: 0,
+      freeQty: i.freeQty || 0,
+      freeItemValue: i.freeQty ? i.freeItemValue ?? i.price : undefined,
     }));
 
     const isDue = payment === "due";
     const res = completeSale({
       customer: "Walk-in Customer",
       items: saleItems,
-      subtotal: total,
-      discount: 0,
+      subtotal,
+      discount,
+      cashDiscount: discount,
+      nonCashDiscount: freeValue,
       vat: 0,
       grandTotal: total,
       paid: isDue ? 0 : total,
@@ -147,6 +169,7 @@ export default function MobilePOS({ lang, setScreen }: MobilePOSProps) {
               onClick={() => {
                 setCart([]);
                 setCashGiven("");
+                setDiscountInput("");
                 setView("products");
               }}
               className="w-full py-3 bg-nv-100 hover:bg-nv-200 text-ink rounded-2xl text-sm font-bold"
@@ -190,7 +213,7 @@ export default function MobilePOS({ lang, setScreen }: MobilePOSProps) {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3.5 pb-24 space-y-2">
+          <div className="flex-1 overflow-y-auto p-3.5 pb-28 space-y-2">
             <div className="grid grid-cols-2 gap-2.5">
               {filtered.map(p => {
                 const inCart = cart.find(i => i.id === p.id);
@@ -236,7 +259,7 @@ export default function MobilePOS({ lang, setScreen }: MobilePOSProps) {
                     <div className="w-full flex items-center justify-between mt-2.5 pt-2 border-t border-nv-100">
                       <span className="num font-bold text-ink text-xs">{formatTaka(p.sellPrice)}</span>
                       <span className={`text-[10px] font-semibold ${isOutOfStock ? "text-red-500 font-bold" : p.stock <= p.min ? "text-amber-600 font-bold" : "text-nv-600"}`}>
-                        {isOutOfStock ? (isBn ? "Akorae Asa" : "Stock 0") : `${tNum(p.stock)} ${isBn ? "aka" : "left"}`}
+                        {isOutOfStock ? (isBn ? "Akorae Asa" : "Stock 0") : `${tNum(Math.round(p.stock * 10) / 10)} ${isBn ? "aka" : "left"}`}
                       </span>
                     </div>
                   </button>
@@ -247,7 +270,7 @@ export default function MobilePOS({ lang, setScreen }: MobilePOSProps) {
 
           {/* Bottom Bar */}
           {cartCount > 0 && (
-            <div className="fixed bottom-0 left-0 right-0 p-3 bg-white/95 backdrop-blur-md border-t border-nv-200 shadow-2xl">
+            <div className="fixed bottom-0 left-0 right-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-white/95 backdrop-blur-md border-t border-nv-200 shadow-2xl z-30">
               <button
                 onClick={() => setView("cart")}
                 className="w-full py-3.5 bg-em-600 text-white rounded-2xl font-bold text-sm flex items-center justify-between px-5 shadow-lg"
@@ -265,7 +288,7 @@ export default function MobilePOS({ lang, setScreen }: MobilePOSProps) {
       {view === "cart" && (
         <>
           <div className="sidebar-gradient px-4 pt-6 pb-4 flex items-center gap-3 text-white flex-shrink-0">
-            <button onClick={() => setView("products")} className="p-1 rounded-lg bg-white/10">
+            <button onClick={() => setView("products")} className="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center flex-shrink-0" aria-label="Back">
               <ArrowLeft size={20} />
             </button>
             <h1 className="font-display font-bold text-lg">{isBn ? "Ntɔdeɛ Kɛntɛn" : "Order Cart"}</h1>
@@ -273,40 +296,56 @@ export default function MobilePOS({ lang, setScreen }: MobilePOSProps) {
 
           <div className="flex-1 overflow-y-auto p-4 space-y-2">
             {cart.map(item => (
-              <div key={item.id} className="flex items-center justify-between p-3 bg-white rounded-2xl border border-nv-200 shadow-2xs">
-                <div className="flex items-center gap-2.5 min-w-0">
+              <div key={item.id} className="p-3 bg-white rounded-2xl border border-nv-200 shadow-2xs space-y-2.5">
+                <div className="flex items-center gap-2.5">
                   <ProductThumb
                     src={item.image}
                     alt={item.name}
-                    className="w-10 h-10 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/60 flex-shrink-0"
+                    className="w-11 h-11 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/60 flex-shrink-0"
                     sizeClass="text-xl"
                   />
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-ink truncate">{isBn ? cleanProductNameBn(item.nameBn) : cleanProductName(item.name)}</div>
-                    <div className="num text-[11px] text-ink">{formatTaka(item.price)} each</div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-bold text-ink truncate">{isBn ? cleanProductNameBn(item.nameBn) : cleanProductName(item.name)}</div>
+                    <div className="num text-[11px] text-ink/60">{formatTaka(item.price)} {isBn ? "baako" : "each"}</div>
                   </div>
+                  <span className="num font-extrabold text-sm text-ink flex-shrink-0">{formatTaka(item.price * item.qty)}</span>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-1 bg-nv-100 rounded-lg p-0.5">
-                    <button onClick={() => updateQty(item.id, -1)} className="w-6 h-6 bg-white rounded-md flex items-center justify-center">
-                      <Minus size={11} />
-                    </button>
-                    <span className="num font-bold text-xs w-6 text-center">{tNum(item.qty)}</span>
-                    <button onClick={() => updateQty(item.id, 1)} className="w-6 h-6 bg-white rounded-md flex items-center justify-center">
-                      <Plus size={11} />
-                    </button>
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-nv-100">
+                  <div className="flex items-center gap-1.5">
+                    <Gift size={13} className="text-amber-700" />
+                    <span className="text-[11px] font-semibold text-ink/70">{isBn ? "Kwa" : "Free"}</span>
+                    <div className="flex items-center gap-1 bg-amber-50 border border-amber-200 rounded-lg p-0.5">
+                      <button onClick={() => updateFree(item.id, -1)} className="w-7 h-7 bg-white rounded-md flex items-center justify-center" aria-label="Less free">
+                        <Minus size={11} />
+                      </button>
+                      <span className="num text-xs font-bold w-5 text-center">{tNum(item.freeQty || 0)}</span>
+                      <button onClick={() => updateFree(item.id, 1)} className="w-7 h-7 bg-white rounded-md flex items-center justify-center" aria-label="More free">
+                        <Plus size={11} />
+                      </button>
+                    </div>
                   </div>
-                  <span className="num font-bold text-xs w-14 text-right text-ink">{formatTaka(item.price * item.qty)}</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-ink/70">{isBn ? "Dodow" : "Qty"}</span>
+                    <div className="flex items-center gap-1 bg-nv-100 rounded-lg p-0.5">
+                      <button onClick={() => updateQty(item.id, -1)} className="w-7 h-7 bg-white rounded-md flex items-center justify-center" aria-label="Less">
+                        <Minus size={11} />
+                      </button>
+                      <span className="num font-bold text-xs w-6 text-center">{tNum(item.qty)}</span>
+                      <button onClick={() => updateQty(item.id, 1)} className="w-7 h-7 bg-white rounded-md flex items-center justify-center" aria-label="More">
+                        <Plus size={11} />
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             ))}
           </div>
 
-          <div className="p-4 bg-white border-t border-nv-200 space-y-3">
+          <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-white border-t border-nv-200 space-y-3 flex-shrink-0">
             <div className="flex justify-between items-center text-sm font-bold text-ink">
               <span>{isBn ? "Sika Nyinaa Dodow" : "Total Amount"}</span>
-              <span className="num text-xl text-ink">{formatTaka(total)}</span>
+              <span className="num text-xl text-ink">{formatTaka(subtotal)}</span>
             </div>
             <button
               onClick={() => setView("payment")}
@@ -322,7 +361,7 @@ export default function MobilePOS({ lang, setScreen }: MobilePOSProps) {
       {view === "payment" && (
         <>
           <div className="sidebar-gradient px-4 pt-6 pb-4 flex items-center gap-3 text-white flex-shrink-0">
-            <button onClick={() => setView("cart")} className="p-1 rounded-lg bg-white/10">
+            <button onClick={() => setView("cart")} className="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center flex-shrink-0" aria-label="Back">
               <ArrowLeft size={20} />
             </button>
             <h1 className="font-display font-bold text-lg">{isBn ? "Akatua" : "Payment"}</h1>
@@ -332,6 +371,25 @@ export default function MobilePOS({ lang, setScreen }: MobilePOSProps) {
             <div className="bg-white rounded-3xl p-6 text-center border border-nv-200 shadow-sm">
               <p className="text-xs font-semibold text-ink">{isBn ? "Ne Nyinaa a Ɛsɛ Sɛ Wotua" : "Grand Total Due"}</p>
               <div className="num text-4xl font-extrabold text-ink mt-1">{formatTaka(total)}</div>
+              {(discount > 0 || freeValue > 0) && (
+                <p className="text-[11px] text-ink/60 mt-1">
+                  {discount > 0 && `${isBn ? "Teɛ" : "Discount"} ${formatTaka(discount)}`}
+                  {discount > 0 && freeValue > 0 && " · "}
+                  {freeValue > 0 && `${isBn ? "Kwa" : "Free items"} ${formatTaka(freeValue)}`}
+                </p>
+              )}
+            </div>
+
+            <div className="bg-white rounded-2xl p-4 border border-nv-200 flex items-center justify-between gap-3">
+              <label className="text-xs font-semibold text-ink">{isBn ? "Sika Teɛ (₵)" : "Cash discount (₵)"}</label>
+              <input
+                type="number"
+                min="0"
+                value={discountInput}
+                onChange={e => setDiscountInput(e.target.value)}
+                placeholder="0"
+                className="num w-28 border border-nv-200 rounded-xl px-3 py-2 text-right text-sm font-bold text-ink"
+              />
             </div>
 
             <div>
@@ -341,7 +399,7 @@ export default function MobilePOS({ lang, setScreen }: MobilePOSProps) {
                   <button
                     key={m.id}
                     onClick={() => setPayment(m.id)}
-                    className={`py-3 rounded-2xl flex flex-col items-center gap-1 text-xs font-bold border-2 transition-all
+                    className={`py-3 px-1 rounded-2xl flex flex-col items-center gap-1 text-[11px] leading-tight font-bold border-2 transition-all
                       ${payment === m.id ? "border-transparent text-white shadow-md scale-102" : "border-nv-200 bg-white text-ink"}`}
                     style={payment === m.id ? { background: m.color } : {}}
                   >
@@ -371,7 +429,7 @@ export default function MobilePOS({ lang, setScreen }: MobilePOSProps) {
             )}
           </div>
 
-          <div className="p-4 bg-white border-t border-nv-200">
+          <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-white border-t border-nv-200 flex-shrink-0">
             <button
               onClick={handleFinishSale}
               className="w-full py-4 bg-em-600 text-white rounded-2xl font-bold text-base shadow-xl flex items-center justify-center gap-2"

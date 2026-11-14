@@ -1,130 +1,126 @@
 import { useState } from "react";
-import { AlertTriangle, ShoppingCart, CreditCard, Package, TrendingUp, Bell, CheckCircle, X, Truck, Trash2 } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { AlertTriangle, ShoppingCart, CreditCard, Truck, Bell, Package, ChevronRight } from "lucide-react";
+import { useApp, NotificationItem } from "../context/AppContext";
 
 interface NotificationsProps {
   lang: "en" | "bn";
+  setScreen?: (s: string) => void;
 }
 
-const getNotifIcon = (type: string) => {
-  switch (type) {
-    case "sale": return ShoppingCart;
-    case "due": return CreditCard;
-    case "stock":
-    case "alert": return AlertTriangle;
-    case "supplier": return Truck;
-    default: return Bell;
-  }
+const ICONS: Record<NotificationItem["type"], typeof Bell> = {
+  sale: ShoppingCart,
+  due: CreditCard,
+  stock: Package,
+  alert: AlertTriangle,
+  supplier: Truck,
+  system: Bell,
 };
 
-export default function Notifications({ lang }: NotificationsProps) {
+/** Where tapping a notification takes you. */
+const targetFor = (n: NotificationItem): string | null => {
+  if (n.type === "sale") return "cash";
+  if (n.type === "due") return "dues";
+  if (n.type === "stock") return "inventory";
+  if (n.type === "supplier") return "purchases";
+  if (n.type === "alert") {
+    const t = `${n.title} ${n.body}`.toLowerCase();
+    if (t.includes("stock")) return "inventory";
+    if (t.includes("personal") || t.includes("family") || t.includes("expense")) return "expenses";
+    return "reports";
+  }
+  return null;
+};
+
+export default function Notifications({ lang, setScreen }: NotificationsProps) {
   const { notifications, markNotificationRead, markAllNotificationsRead, clearNotifications, tNum } = useApp();
   const isBn = lang === "bn";
 
   const [filter, setFilter] = useState<"all" | "unread">("all");
+  const [confirmClear, setConfirmClear] = useState(false);
 
   const unreadCount = notifications.filter(n => !n.read).length;
-  const filtered = filter === "unread" ? notifications.filter(n => !n.read) : notifications;
+  const list = filter === "unread" ? notifications.filter(n => !n.read) : notifications;
+
+  const open = (n: NotificationItem) => {
+    markNotificationRead(n.id);
+    const target = targetFor(n);
+    if (target && setScreen) setScreen(target);
+  };
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 pb-24 lg:pb-8 max-w-3xl mx-auto">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink flex items-center gap-2.5">
-            <span>{isBn ? "Nkaebɔ & Kɔkɔbɔ" : "Notifications & Alerts"}</span>
+    <div className="p-3 sm:p-6 pb-6 lg:pb-8">
+      <div className="max-w-2xl mx-auto space-y-4">
+        {/* Filter + actions */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="inline-flex items-center p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+            {([
+              { id: "all", label: isBn ? "Nyinaa" : "All" },
+              { id: "unread", label: `${isBn ? "Foforɔ" : "Unread"}${unreadCount ? ` · ${tNum(unreadCount)}` : ""}` },
+            ] as const).map(f => (
+              <button
+                key={f.id}
+                onClick={() => setFilter(f.id)}
+                className={`px-3 py-1 rounded-md text-xs whitespace-nowrap cursor-pointer ${
+                  filter === f.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-1 text-xs font-semibold">
             {unreadCount > 0 && (
-              <span className="px-2.5 py-0.5 bg-red-500 text-white rounded-full text-xs font-extrabold shadow-xs">
-                {tNum(unreadCount)}
-              </span>
+              <button onClick={markAllNotificationsRead} className="px-2 py-1.5 rounded-lg text-em-700 hover:bg-em-50 cursor-pointer whitespace-nowrap">
+                {isBn ? "Kenkan nyinaa" : "Mark all read"}
+              </button>
             )}
-          </h1>
-          <p className="text-ink text-xs sm:text-sm mt-0.5">
-            {unreadCount > 0
-              ? (isBn ? `${tNum(unreadCount)}nkaebɔ a wonkenkanee da` : `${unreadCount} unread alerts requiring attention`)
-              : (isBn ? "Woakenkan nkaebɔ nyinaa awie" : "All notifications are caught up")}
-          </p>
+            {notifications.length > 0 && (
+              <button
+                onClick={() => {
+                  if (confirmClear) {
+                    clearNotifications();
+                    setConfirmClear(false);
+                  } else setConfirmClear(true);
+                }}
+                onBlur={() => setConfirmClear(false)}
+                className={`px-2 py-1.5 rounded-lg cursor-pointer whitespace-nowrap ${confirmClear ? "bg-ink text-white" : "text-ink/50 hover:bg-nv-100"}`}
+              >
+                {confirmClear ? (isBn ? "Tap bio" : "Tap to clear all") : isBn ? "Pepa" : "Clear"}
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          {unreadCount > 0 && (
-            <button
-              onClick={markAllNotificationsRead}
-              className="flex items-center gap-1.5 px-3.5 py-2 border border-nv-200 rounded-xl text-xs sm:text-sm font-semibold text-ink bg-white hover:bg-nv-50 transition-fast"
-            >
-              <CheckCircle size={15} />
-              <span>{isBn ? "Hyɛ sɛ woakenkan nyinaa" : "Mark all as read"}</span>
-            </button>
-          )}
-          {notifications.length > 0 && (
-            <button
-              onClick={clearNotifications}
-              className="p-2 border border-nv-200 rounded-xl text-ink hover:text-ink bg-white hover:bg-red-50 transition-fast"
-              title="Clear all"
-            >
-              <Trash2 size={16} />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Filter Tabs */}
-      <div className="flex gap-2">
-        <button
-          onClick={() => setFilter("all")}
-          className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-fast
-            ${filter === "all" ? "bg-em-700 text-white shadow-xs" : "bg-white border border-nv-200 text-ink hover:border-nv-300"}`}
-        >
-          {isBn ? "Nkaebɔ Nyinaa" : "All"} ({tNum(notifications.length)})
-        </button>
-        <button
-          onClick={() => setFilter("unread")}
-          className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-fast
-            ${filter === "unread" ? "bg-em-700 text-white shadow-xs" : "bg-white border border-nv-200 text-ink hover:border-nv-300"}`}
-        >
-          {isBn ? "Wɔnkenkanee" : "Unread"} ({tNum(unreadCount)})
-        </button>
-      </div>
-
-      {/* Notification List */}
-      <div className="space-y-2.5">
-        {filtered.map(n => {
-          const Icon = getNotifIcon(n.type);
-          return (
-            <div
-              key={n.id}
-              onClick={() => markNotificationRead(n.id)}
-              className={`bg-white rounded-2xl border p-4 flex items-start gap-3.5 cursor-pointer hover:shadow-md transition-all relative
-                ${!n.read ? "border-em-300 shadow-em-50/50 ring-1 ring-em-500/20" : "border-nv-200 shadow-2xs"}`}
-            >
-              {!n.read && (
-                <span className="absolute top-4 right-4 w-2.5 h-2.5 bg-em-600 rounded-full shadow-xs" />
-              )}
-
-              <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${n.color || "bg-em-50 text-ink"}`}>
-                <Icon size={18} />
-              </div>
-
-              <div className="flex-1 min-w-0 pr-4">
-                <div className="flex items-center justify-between">
-                  <h4 className={`text-xs sm:text-sm font-bold ${!n.read ? "text-ink" : "text-ink"}`}>
-                    {isBn ? n.titleBn || n.title : n.title}
-                  </h4>
-                  <span className="text-[10px] text-ink">{tNum(n.time)}</span>
-                </div>
-                <p className="text-xs text-ink mt-1 leading-relaxed">
-                  {isBn ? n.bodyBn || n.body : n.body}
-                </p>
-              </div>
-            </div>
-          );
-        })}
-
-        {filtered.length === 0 && (
-          <div className="bg-white rounded-3xl border border-nv-200 p-12 text-center shadow-sm">
-            <Bell size={40} className="text-ink mx-auto mb-3" />
-            <h3 className="font-bold text-ink text-sm">{isBn ? "Nkaebɔ biara nni hɔ" : "No notifications"}</h3>
-            <p className="text-ink text-xs mt-0.5">{isBn ? "Woahwɛ dukan kɔkɔbɔ nyinaa awie!" : "You're all caught up with your store alerts!"}</p>
+        {/* List */}
+        {list.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-nv-200 px-6 py-14 text-center">
+            <div className="text-sm font-semibold text-ink">{filter === "unread" ? (isBn ? "Wokenkan nyinaa" : "All caught up") : isBn ? "Nkaebɔ biara nni hɔ" : "No notifications"}</div>
+            <p className="text-xs text-ink/50 mt-1">{isBn ? "Yɛbɛkyerɛ wo sɛ biribi ba a." : "We'll let you know when something needs your attention."}</p>
+          </div>
+        ) : (
+          <div className="bg-white rounded-2xl border border-nv-200 divide-y divide-nv-100 overflow-hidden">
+            {list.map(n => {
+              const Icon = ICONS[n.type] || Bell;
+              const target = targetFor(n);
+              return (
+                <button key={n.id} onClick={() => open(n)} className="w-full px-4 py-3.5 flex items-start gap-3 text-left hover:bg-nv-50 cursor-pointer">
+                  <div className="relative flex-shrink-0">
+                    <div className="w-9 h-9 rounded-full bg-white border border-nv-200 text-ink/60 flex items-center justify-center">
+                      <Icon size={16} />
+                    </div>
+                    {!n.read && <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-em-600 border-2 border-white" />}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className={`text-sm truncate ${n.read ? "text-ink/80" : "text-ink font-semibold"}`}>{isBn ? n.titleBn || n.title : n.title}</span>
+                      <span className="text-[11px] text-ink/45 whitespace-nowrap flex-shrink-0">{n.time}</span>
+                    </div>
+                    <p className="text-xs text-ink/55 mt-0.5 leading-relaxed line-clamp-2">{isBn ? n.bodyBn || n.body : n.body}</p>
+                  </div>
+                  {target && setScreen ? <ChevronRight size={16} className="text-ink/25 flex-shrink-0 mt-2.5" /> : null}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>

@@ -1,7 +1,10 @@
 import { useState, useMemo } from "react";
-import { ArrowLeft, Clock, Search, Calendar, ChevronRight, AlertCircle } from "lucide-react";
+import { Search, ChevronRight } from "lucide-react";
 import { useApp, cleanProductName, cleanProductNameBn } from "../context/AppContext";
-import { calculateStockMovements, StockMovementStatus } from "../utils/erpCalculations";
+import { calculateStockMovements, StockMovementStatus, recordTime, itemMatchesProduct } from "../utils/erpCalculations";
+import PeriodTabs from "../components/PeriodTabs";
+import BottomSheet from "../components/BottomSheet";
+import ProductThumb from "../components/ProductThumb";
 
 interface StockVelocityProps {
   lang: "en" | "bn";
@@ -9,267 +12,321 @@ interface StockVelocityProps {
   onBack?: () => void;
 }
 
-export default function StockVelocity({ lang, setScreen, onBack }: StockVelocityProps) {
-  const { products, sales, tNum } = useApp();
+const STATUS_TEXT: Record<StockMovementStatus, { en: string; bn: string; tone: string }> = {
+  "Fast Moving": { en: "Fast", bn: "Ntɛm", tone: "text-em-700" },
+  Normal: { en: "Normal", bn: "Daa", tone: "text-ink/60" },
+  "Slow Moving": { en: "Slow", bn: "Brɛoo", tone: "text-ink" },
+  "No Movement": { en: "Not selling", bn: "Ɛntɔn", tone: "text-ink" },
+};
+
+const FILTERS: Array<{ id: "all" | StockMovementStatus; en: string; bn: string }> = [
+  { id: "all", en: "All", bn: "Nyinaa" },
+  { id: "Fast Moving", en: "Fast", bn: "Ntɛm" },
+  { id: "Normal", en: "Normal", bn: "Daa" },
+  { id: "Slow Moving", en: "Slow", bn: "Brɛoo" },
+  { id: "No Movement", en: "Not selling", bn: "Ɛntɔn" },
+];
+
+/** How fast every stocked item sells over a period, from real sales. */
+export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
+  const { products, sales, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
-  const [periodPreset, setPeriodPreset] = useState<"7" | "30" | "90" | "custom">("30");
-  const [customDays, setCustomDays] = useState<number>(45);
+  const [activePeriodDays, setActivePeriodDays] = useState<number>(30);
   const [statusFilter, setStatusFilter] = useState<"all" | StockMovementStatus>("all");
   const [search, setSearch] = useState("");
+  const [openId, setOpenId] = useState<number | null>(null);
 
-  const activePeriodDays = periodPreset === "custom" ? customDays : Number(periodPreset);
-
-  const movementList = useMemo(() => {
-    return calculateStockMovements({
-      products,
-      sales,
-      periodDays: activePeriodDays,
-    });
-  }, [products, sales, activePeriodDays]);
+  const movementList = useMemo(
+    () =>
+      calculateStockMovements({ products, sales, periodDays: activePeriodDays }).sort(
+        (a, b) => b.quantitySold - a.quantitySold || a.productName.localeCompare(b.productName)
+      ),
+    [products, sales, activePeriodDays]
+  );
 
   const filteredList = useMemo(() => {
+    const q = search.toLowerCase().trim();
     return movementList.filter(item => {
       const matchStatus = statusFilter === "all" || item.status === statusFilter;
-      const q = search.toLowerCase().trim();
       const matchSearch =
-        !q ||
-        item.productName.toLowerCase().includes(q) ||
-        (item.productNameBn && item.productNameBn.toLowerCase().includes(q));
+        !q || item.productName.toLowerCase().includes(q) || (item.productNameBn && item.productNameBn.toLowerCase().includes(q));
       return matchStatus && matchSearch;
     });
   }, [movementList, statusFilter, search]);
 
-  const fastCount = movementList.filter(i => i.status === "Fast Moving").length;
-  const normalCount = movementList.filter(i => i.status === "Normal").length;
-  const slowCount = movementList.filter(i => i.status === "Slow Moving").length;
-  const noMovementCount = movementList.filter(i => i.status === "No Movement").length;
+  const count = (s: StockMovementStatus) => movementList.filter(i => i.status === s).length;
+  const fastCount = count("Fast Moving");
+  const stuckCount = count("Slow Moving") + count("No Movement");
+  const unitsSold = movementList.reduce((s, i) => s + i.quantitySold, 0);
+  const periodText = isBn ? `nna ${tNum(activePeriodDays)}` : `${tNum(activePeriodDays)} days`;
 
-  const handleBack = () => {
-    if (onBack) onBack();
-    else setScreen("inventory");
-  };
+  const open = openId !== null ? movementList.find(i => i.productId === openId) : undefined;
+  const openProduct = open ? products.find(p => p.id === open.productId) : undefined;
+  const r1 = (n: number) => Math.round(n * 10) / 10;
+  const nameOf = (en: string, bn?: string) => (isBn && bn ? cleanProductNameBn(bn) : cleanProductName(en));
 
-  const statusBadge = (status: StockMovementStatus) => {
-    switch (status) {
-      case "Fast Moving":
-        return <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-em-50 text-em-800 border border-em-200">⚡ Fast Moving</span>;
-      case "Normal":
-        return <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-nv-100 text-ink border border-nv-200">● Normal</span>;
-      case "Slow Moving":
-        return <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">🐢 Slow Moving</span>;
-      case "No Movement":
-        return <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-nv-100 text-nv-500 border border-nv-200">○ No Movement</span>;
-    }
-  };
+  // Money sitting on the shelf in items that sell slowly or not at all (at cost).
+  const stuckValue = useMemo(
+    () =>
+      movementList
+        .filter(i => i.status === "Slow Moving" || i.status === "No Movement")
+        .reduce((s, i) => {
+          const p = products.find(x => x.id === i.productId);
+          return s + i.currentStock * (p?.buyPrice || 0);
+        }, 0),
+    [movementList, products]
+  );
+
+  // Units of the open item sold per day / week / month across the period, oldest first.
+  const openBars = useMemo(() => {
+    if (!openProduct) return [];
+    const DAY = 86400000;
+    const step = activePeriodDays <= 14 ? 1 : activePeriodDays <= 120 ? 7 : 30;
+    const n = Math.ceil(activePeriodDays / step);
+    const end = new Date();
+    end.setHours(24, 0, 0, 0);
+    const endMs = end.getTime();
+    const bars = Array.from({ length: n }, (_, k) => {
+      const start = endMs - (n - k) * step * DAY;
+      const d = new Date(start);
+      const label =
+        step === 1
+          ? d.toLocaleDateString("en-GB", { weekday: "short" })
+          : step === 7
+            ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })
+            : d.toLocaleDateString("en-GB", { month: "short" });
+      return { start, label, qty: 0 };
+    });
+    sales.forEach(sale => {
+      const t = recordTime(sale);
+      if (isNaN(t) || t < bars[0].start || t >= endMs) return;
+      const idx = Math.min(n - 1, Math.floor((t - bars[0].start) / (step * DAY)));
+      bars[idx].qty += sale.items.filter(i => itemMatchesProduct(i, openProduct)).reduce((s, i) => s + (i.qty || 0), 0);
+    });
+    return bars;
+  }, [openProduct, sales, activePeriodDays]);
+  const barMax = Math.max(1, ...openBars.map(b => b.qty));
+  const barStep = activePeriodDays <= 14 ? (isBn ? "Da biara" : "Per day") : activePeriodDays <= 120 ? (isBn ? "Dapɛn biara" : "Per week") : isBn ? "Bosome biara" : "Per month";
+
+  const line = (l: string, v: string, tone = "text-ink") => (
+    <div className="flex items-baseline justify-between gap-3 py-2.5">
+      <span className="text-sm text-ink/60">{l}</span>
+      <span className={`num text-sm font-semibold text-right ${tone}`}>{v}</span>
+    </div>
+  );
 
   return (
-    <div className="max-w-5xl mx-auto p-3 sm:p-5 space-y-4 pb-28 lg:pb-12 select-none">
-      {/* Header */}
-      <div className="flex items-center justify-between bg-white px-4 py-3 rounded-2xl border border-nv-200 shadow-2xs">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={handleBack}
-            className="w-9 h-9 rounded-full bg-nv-100 hover:bg-nv-200 active:bg-nv-300 flex items-center justify-center text-ink transition-colors cursor-pointer"
-            title={isBn ? "San Kɔ Akyi" : "Go Back"}
-          >
-            <ArrowLeft size={18} />
-          </button>
-          <div>
-            <h1 className="font-display font-bold text-base text-ink">
-              {isBn ? "Nnoɔma Kɔ Ntɛm (Stock Movement Rates)" : "Rates of Stock Movement"}
-            </h1>
-            <p className="text-[11px] text-ink/60">
-              {isBn ? "Hwɛ nnoɔma a ɛrekɔ ntɛm ne deɛ agyina hɔ" : "Track how quickly each inventory product is selling in real numbers"}
-            </p>
+    <div className="max-w-3xl mx-auto p-3 sm:p-5 space-y-4 pb-6 lg:pb-8">
+      {/* Period */}
+      <div className="flex items-center justify-between gap-3 px-1">
+        <span className="text-sm font-semibold text-ink">{isBn ? "Bere" : "Period"}</span>
+        <PeriodTabs
+          lang={lang}
+          value={activePeriodDays}
+          onChange={setActivePeriodDays}
+          options={[
+            { days: 7, label: "Week", labelBn: "Dapɛn" },
+            { days: 30, label: "Month", labelBn: "Bosome" },
+            { days: 90, label: "3 Months", labelBn: "Bosome 3" },
+          ]}
+        />
+      </div>
+
+      {/* Summary — the item count already sits on the list header below */}
+      <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden">
+        <div className="grid grid-cols-3 divide-x divide-nv-100">
+          {[
+            { l: isBn ? "Ɛtɔn ntɛm" : "Selling fast", v: tNum(fastCount) },
+            {
+              l: isBn ? "Ɛtɔn brɛoo" : "Selling slow",
+              v: tNum(stuckCount),
+              sub: stuckValue > 0 ? { l: isBn ? "Akorae" : "Stock", v: formatTaka(Math.round(stuckValue)) } : null,
+            },
+            { l: isBn ? "Wɔatɔn" : "Units sold", v: tNum(r1(unitsSold)) },
+          ].map(c => (
+            <div key={c.l} className="p-3.5 sm:p-5 min-w-0">
+              <div className="text-[13px] font-medium text-ink/60 truncate">{c.l}</div>
+              <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{c.v}</div>
+              {"sub" in c && c.sub && (
+                <div className="text-xs text-ink/55 mt-1 truncate">
+                  {c.sub.l} <span className="num font-semibold text-ink">{c.sub.v}</span>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* List */}
+      <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
+        <div className="p-3 space-y-2.5 border-b border-nv-100">
+          <div className="flex items-baseline justify-between px-1">
+            <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Nneɛma" : "Items"}</h3>
+            <span className="num text-xs text-ink/50">{tNum(filteredList.length)}</span>
+          </div>
+          <div className="relative">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink/40" />
+            <input
+              type="text"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder={isBn ? "Hwehwɛ nnoɔma..." : "Search items"}
+              className="w-full h-11 pl-9 pr-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
+            />
+          </div>
+          <div className="overflow-x-auto -mx-3 px-3" style={{ scrollbarWidth: "none" }}>
+            <div className="inline-flex items-center p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+              {FILTERS.map(f => (
+                <button
+                  key={f.id}
+                  onClick={() => setStatusFilter(f.id)}
+                  className={`px-3 py-1 rounded-md text-xs whitespace-nowrap cursor-pointer ${
+                    statusFilter === f.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
+                  }`}
+                >
+                  {isBn ? f.bn : f.en}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
-        {/* Period Selector: 7D / 30D / 90D / Custom */}
-        <div className="flex items-center gap-1 bg-nv-100 p-1 rounded-xl">
-          {(["7", "30", "90"] as const).map(p => (
-            <button
-              key={p}
-              onClick={() => setPeriodPreset(p)}
-              className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
-                periodPreset === p ? "bg-white text-ink shadow-2xs" : "text-ink/60 hover:text-ink"
-              }`}
-            >
-              {p}D
-            </button>
-          ))}
-          <button
-            onClick={() => setPeriodPreset("custom")}
-            className={`px-2 py-1 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
-              periodPreset === "custom" ? "bg-white text-ink shadow-2xs" : "text-ink/60 hover:text-ink"
-            }`}
-          >
-            {isBn ? "Pɔtee" : "Custom"}
-          </button>
-        </div>
-      </div>
-
-      {/* Custom Days Input if Custom is active */}
-      {periodPreset === "custom" && (
-        <div className="bg-white p-3 rounded-2xl border border-nv-200 shadow-2xs flex items-center gap-3 text-xs">
-          <span className="font-semibold text-ink">Custom Period:</span>
-          <input
-            type="number"
-            min="1"
-            max="365"
-            value={customDays}
-            onChange={e => setCustomDays(Math.max(1, Number(e.target.value)))}
-            className="w-20 px-2 py-1 bg-nv-50 border border-nv-200 rounded-lg text-ink font-bold text-center"
-          />
-          <span className="text-ink/60">days</span>
-        </div>
-      )}
-
-      {/* Number Benchmark Summary Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
-        <button
-          onClick={() => setStatusFilter(statusFilter === "Fast Moving" ? "all" : "Fast Moving")}
-          className={`bg-white p-3 rounded-2xl border text-left shadow-2xs transition-all cursor-pointer ${
-            statusFilter === "Fast Moving" ? "border-em-500 ring-2 ring-em-500/20" : "border-nv-200"
-          }`}
-        >
-          <span className="text-[11px] text-ink/60 font-semibold block">⚡ Fast Moving</span>
-          <span className="num font-extrabold text-xl text-em-700">{tNum(fastCount)}</span>
-          <span className="text-[10px] text-ink/50 block">≤ 10 days duration</span>
-        </button>
-
-        <button
-          onClick={() => setStatusFilter(statusFilter === "Normal" ? "all" : "Normal")}
-          className={`bg-white p-3 rounded-2xl border text-left shadow-2xs transition-all cursor-pointer ${
-            statusFilter === "Normal" ? "border-nv-500 ring-2 ring-nv-500/20" : "border-nv-200"
-          }`}
-        >
-          <span className="text-[11px] text-ink/60 font-semibold block">● Normal</span>
-          <span className="num font-extrabold text-xl text-ink">{tNum(normalCount)}</span>
-          <span className="text-[10px] text-ink/50 block">11–30 days duration</span>
-        </button>
-
-        <button
-          onClick={() => setStatusFilter(statusFilter === "Slow Moving" ? "all" : "Slow Moving")}
-          className={`bg-white p-3 rounded-2xl border text-left shadow-2xs transition-all cursor-pointer ${
-            statusFilter === "Slow Moving" ? "border-amber-500 ring-2 ring-amber-500/20" : "border-nv-200"
-          }`}
-        >
-          <span className="text-[11px] text-ink/60 font-semibold block">🐢 Slow Moving</span>
-          <span className="num font-extrabold text-xl text-amber-800">{tNum(slowCount)}</span>
-          <span className="text-[10px] text-ink/50 block">&gt; 30 days duration</span>
-        </button>
-
-        <button
-          onClick={() => setStatusFilter(statusFilter === "No Movement" ? "all" : "No Movement")}
-          className={`bg-white p-3 rounded-2xl border text-left shadow-2xs transition-all cursor-pointer ${
-            statusFilter === "No Movement" ? "border-nv-400 ring-2 ring-nv-400/20" : "border-nv-200"
-          }`}
-        >
-          <span className="text-[11px] text-ink/60 font-semibold block">○ No Movement</span>
-          <span className="num font-extrabold text-xl text-nv-500">{tNum(noMovementCount)}</span>
-          <span className="text-[10px] text-ink/50 block">0 sold in {activePeriodDays} days</span>
-        </button>
-      </div>
-
-      {/* Filter and Search Bar */}
-      <div className="bg-white p-3 rounded-2xl border border-nv-200 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-2.5">
-        <div className="relative w-full sm:w-72">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink/40" />
-          <input
-            type="text"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder={isBn ? "Hwehwɛ nnoɔma..." : "Search products..."}
-            className="w-full pl-9 pr-3 py-1.5 bg-nv-50 border border-nv-200 rounded-xl text-xs text-ink focus:border-em-600 focus:outline-hidden"
-          />
-        </div>
-
-        <div className="flex items-center gap-1 w-full sm:w-auto overflow-x-auto text-xs">
-          <span className="text-ink/60 text-[11px] font-semibold mr-1">Status:</span>
-          {(["all", "Fast Moving", "Normal", "Slow Moving", "No Movement"] as const).map(st => (
-            <button
-              key={st}
-              onClick={() => setStatusFilter(st)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-                statusFilter === st ? "bg-em-700 text-white" : "bg-nv-100 text-ink hover:bg-nv-200"
-              }`}
-            >
-              {st === "all" ? (isBn ? "Nyinaa" : "All") : st}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Numerical Data Table */}
-      <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden">
         {filteredList.length === 0 ? (
-          <div className="p-10 text-center space-y-2">
-            <AlertCircle size={28} className="mx-auto text-nv-400" />
-            <p className="text-xs font-semibold text-ink">
-              {sales.length === 0
-                ? "No sales history is available yet. Stock movement data will appear after sales are recorded."
-                : "No products match your selected filter."}
-            </p>
+          <div className="p-10 text-center text-sm text-ink/55">
+            {sales.length === 0
+              ? isBn
+                ? "Tɔn biara nni hɔ. Sɛ woatɔn a, ɛbɛba ha."
+                : "No sales yet. Movement shows up here once you start selling."
+              : isBn
+                ? "Biribiara nni ha."
+                : "No items here."}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-nv-50/75 border-b border-nv-200 text-[11px] font-bold text-ink/70 uppercase tracking-wider">
-                  <th className="py-2.5 px-3.5">Product Name</th>
-                  <th className="py-2.5 px-3">Current Stock</th>
-                  <th className="py-2.5 px-3">Sold ({activePeriodDays}D)</th>
-                  <th className="py-2.5 px-3">Avg / Day</th>
-                  <th className="py-2.5 px-3">Avg / Week</th>
-                  <th className="py-2.5 px-3">Last Sale Date</th>
-                  <th className="py-2.5 px-3">Est. Duration</th>
-                  <th className="py-2.5 px-3.5 text-right">Movement Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-nv-100">
-                {filteredList.map(item => (
-                  <tr key={item.productId} className="hover:bg-nv-50/60 transition-colors">
-                    <td className="py-3 px-3.5 font-bold text-ink">
-                      <div>{cleanProductName(item.productName)}</div>
-                      {item.productNameBn && (
-                        <div className="text-[10px] text-ink/50 font-normal">{cleanProductNameBn(item.productNameBn)}</div>
-                      )}
-                    </td>
-                    <td className="py-3 px-3 font-semibold text-ink">
-                      {tNum(item.currentStock)} {item.unit}
-                    </td>
-                    <td className="py-3 px-3 font-bold text-ink">
-                      {tNum(item.quantitySold)} {item.unit}
-                    </td>
-                    <td className="py-3 px-3 num font-medium text-ink">
-                      {tNum(item.avgUnitsPerDay)} /day
-                    </td>
-                    <td className="py-3 px-3 num font-medium text-ink">
-                      {tNum(item.avgUnitsPerWeek)} /wk
-                    </td>
-                    <td className="py-3 px-3 text-ink/70">
-                      {item.lastSaleDate || "—"}
-                    </td>
-                    <td className="py-3 px-3">
-                      {item.estimatedStockDurationDays !== null ? (
-                        <span className="font-semibold text-ink">
-                          ~{tNum(item.estimatedStockDurationDays)} days
-                        </span>
+          <div className="divide-y divide-nv-100">
+            {filteredList.map(item => {
+              const p = products.find(x => x.id === item.productId);
+              const t = STATUS_TEXT[item.status];
+              return (
+                <button
+                  key={item.productId}
+                  onClick={() => setOpenId(item.productId)}
+                  className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer"
+                >
+                  <ProductThumb
+                    src={p?.image}
+                    alt={item.productName}
+                    className="w-11 h-11 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
+                    sizeClass="text-xl"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-semibold text-ink truncate">{nameOf(item.productName, item.productNameBn)}</div>
+                    <div className="text-xs text-ink/50 truncate mt-0.5">
+                      <span className={`font-semibold ${t.tone}`}>{isBn ? t.bn : t.en}</span> · {isBn ? "Aka" : "Left"} {tNum(r1(item.currentStock))}
+                    </div>
+                  </div>
+                  <div className="text-right flex-shrink-0">
+                    <div className="num text-sm font-bold text-ink">
+                      {isBn ? "Atɔn" : "Sold"} {tNum(r1(item.quantitySold))}
+                    </div>
+                    <div className="num text-xs text-ink/50">
+                      {item.currentStock <= 0 ? (
+                        <span className="text-ink">{isBn ? "Asa" : "Out of stock"}</span>
+                      ) : item.estimatedStockDurationDays !== null ? (
+                        `${isBn ? "ɛbɛtena" : "lasts"} ~${tNum(item.estimatedStockDurationDays)} ${isBn ? "nna" : item.estimatedStockDurationDays === 1 ? "day" : "days"}`
                       ) : (
-                        <span className="text-ink/40">Insufficient sales</span>
+                        "—"
                       )}
-                    </td>
-                    <td className="py-3 px-3.5 text-right">
-                      {statusBadge(item.status)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </div>
+                  </div>
+                  <ChevronRight size={16} className="text-ink/25 flex-shrink-0" />
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
+
+      <BottomSheet
+        open={!!open}
+        onClose={() => setOpenId(null)}
+        title={open ? nameOf(open.productName, open.productNameBn) : ""}
+        subtitle={
+          open
+            ? `${isBn ? STATUS_TEXT[open.status].bn : STATUS_TEXT[open.status].en} · ${isBn ? "" : "last "}${periodText}`
+            : undefined
+        }
+        footer={
+          open && open.status === "Fast Moving" ? (
+            <button
+              onClick={() => setScreen("advisory")}
+              className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-sm font-bold cursor-pointer"
+            >
+              {isBn ? "Hwɛ deɛ wobɛtɔ" : "See what to buy"}
+            </button>
+          ) : null
+        }
+      >
+        {open && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 divide-x divide-nv-100 rounded-2xl border border-nv-200">
+              <div className="p-4">
+                <div className="text-xs text-ink/55">{isBn ? "Wɔatɔn" : "Sold"}</div>
+                <div className="num text-xl font-bold text-ink mt-1">
+                  {tNum(r1(open.quantitySold))} <span className="text-sm font-medium text-ink/50">{open.unit}</span>
+                </div>
+              </div>
+              <div className="p-4">
+                <div className="text-xs text-ink/55">{isBn ? "Ɛbɛtena" : "Stock lasts"}</div>
+                <div className="num text-xl font-bold text-ink mt-1">
+                  {open.currentStock <= 0
+                    ? isBn
+                      ? "Asa"
+                      : "Out of stock"
+                    : open.estimatedStockDurationDays !== null
+                      ? `~${tNum(open.estimatedStockDurationDays)} ${isBn ? "nna" : open.estimatedStockDurationDays === 1 ? "day" : "days"}`
+                      : "—"}
+                </div>
+              </div>
+            </div>
+            {openBars.length > 1 && (
+              <div>
+                <div className="flex items-baseline justify-between mb-2">
+                  <span className="text-xs font-semibold text-ink/70">{isBn ? "Deɛ wɔatɔn" : "Sold"}</span>
+                  <span className="text-xs text-ink/45">{barStep}</span>
+                </div>
+                <div className="flex items-end gap-1 h-24">
+                  {openBars.map((b, i) => (
+                    <div key={i} className="flex-1 h-full flex flex-col justify-end items-center min-w-0" title={`${b.label}: ${b.qty}`}>
+                      {b.qty > 0 && openBars.length <= 8 && <span className="num text-[10px] text-ink/50 mb-0.5">{tNum(r1(b.qty))}</span>}
+                      <div
+                        className={`w-full max-w-7 rounded-t ${b.qty > 0 ? "bg-em-600" : "bg-nv-100"}`}
+                        style={{ height: b.qty > 0 ? `${Math.max(6, (b.qty / barMax) * 82)}%` : "3px" }}
+                      />
+                    </div>
+                  ))}
+                </div>
+                <div className="flex gap-1 mt-1.5">
+                  {openBars.map((b, i) => (
+                    <div key={i} className="flex-1 min-w-0 text-center text-[10px] text-ink/45 truncate">
+                      {openBars.length <= 8 || i % Math.ceil(openBars.length / 6) === 0 ? b.label : ""}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="divide-y divide-nv-100 border-y border-nv-100">
+              {line(isBn ? "Aka wɔ dwaberem" : "In stock", `${tNum(r1(open.currentStock))} ${open.unit}`)}
+              {line(isBn ? "Da biara" : "Per day", `${tNum(open.avgUnitsPerDay)} ${open.unit}`)}
+              {line(isBn ? "Dapɛn biara" : "Per week", `${tNum(open.avgUnitsPerWeek)} ${open.unit}`)}
+              {line(isBn ? "Mpɛn a wɔatɔ" : "Times sold", `${tNum(open.timesSold)}× · ${tNum(open.salesPerWeek)}/${isBn ? "dapɛn" : "wk"}`)}
+              {open.freeQuantity > 0 && line(isBn ? "Kwa a wɔde maeɛ" : "Given free", `${tNum(open.freeQuantity)} ${open.unit}`)}
+              {line(isBn ? "Tɔn a ɛtwa toɔ" : "Last sale", open.lastSaleDate || (isBn ? "Ɛntɔn da" : "None yet"))}
+              {openProduct && line(isBn ? "Tɔn boɔ" : "Sell price", formatTaka(openProduct.sellPrice))}
+            </div>
+          </div>
+        )}
+      </BottomSheet>
     </div>
   );
 }

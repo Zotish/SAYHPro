@@ -1,12 +1,10 @@
 import { useState } from "react";
-import { Search, Download, AlertTriangle, X, RotateCcw, Plus, Minus, ArrowRight, ArrowLeft, Sparkles, ChevronRight } from "lucide-react";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import { Search, Download, AlertTriangle, X, RotateCcw, Plus, Minus, ArrowRight, Sparkles, ChevronRight, PackagePlus } from "lucide-react";
 import { useApp, Product } from "../context/AppContext";
-import AIProductScannerModal from "../components/AIProductScannerModal";
+import AddStockSheet from "../components/AddStockSheet";
 import ProductThumb from "../components/ProductThumb";
+import DonutBreakdown from "../components/DonutBreakdown";
 import { toast } from "../components/Toast";
-import StockVelocity from "./StockVelocity";
-import VolumeSimulator from "./VolumeSimulator";
 
 interface InventoryProps {
   lang: "en" | "bn";
@@ -14,7 +12,7 @@ interface InventoryProps {
 }
 
 export default function Inventory({ lang, onBack }: InventoryProps) {
-  const { products, adjustStock, tNum, formatTaka } = useApp();
+  const { addProduct, products, adjustStock, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [search, setSearch] = useState("");
@@ -23,29 +21,60 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
   const [adjustQty, setAdjustQty] = useState("");
   const [adjustReason, setAdjustReason] = useState("");
 
-  // Add Stock — a dedicated, simpler flow: pick any product and add quantity.
+  // Restock — add quantity to an existing product (AddStockSheet).
   // Reuses adjustStock rather than duplicating the adjustment logic.
-  const [showAddStockModal, setShowAddStockModal] = useState(false);
-  const [showAIScanner, setShowAIScanner] = useState(false);
-  const [inventoryTab, setInventoryTab] = useState<"items" | "movement" | "predict">("items");
-  const [addStockProductId, setAddStockProductId] = useState(products[0]?.id ?? 0);
-  const [addStockQty, setAddStockQty] = useState("");
-  const [addStockReason, setAddStockReason] = useState("");
+  // undefined = closed, null = open on the item picker, number = open for that item
+  const [addStockFor, setAddStockFor] = useState<number | null | undefined>(undefined);
+
+  // New Product — goods with stock, or a service (tailoring, repairs…) with no stock
+  const emptyItem = { type: "goods" as "goods" | "service", name: "", category: "", buyPrice: "", sellPrice: "", stock: "", min: "5", unit: "pcs", packSize: "" };
+  const [newItem, setNewItem] = useState<typeof emptyItem | null>(null);
+  const handleCreateItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newItem || !newItem.name.trim() || !(Number(newItem.sellPrice) > 0)) return;
+    const isService = newItem.type === "service";
+    addProduct({
+      name: newItem.name.trim(),
+      nameBn: newItem.name.trim(),
+      sku: `${(newItem.category || (isService ? "SRV" : "GEN")).slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`,
+      category: newItem.category.trim() || (isService ? "Services" : "General"),
+      buyPrice: Math.max(0, Number(newItem.buyPrice) || 0),
+      sellPrice: Number(newItem.sellPrice),
+      stock: isService ? 0 : Math.max(0, Number(newItem.stock) || 0),
+      min: isService ? 0 : Math.max(0, Number(newItem.min) || 0),
+      unit: isService ? "job" : newItem.unit.trim() || "pcs",
+      type: newItem.type,
+      packSize: !isService && Number(newItem.packSize) > 1 ? Number(newItem.packSize) : undefined,
+    });
+    setNewItem(null);
+  };
 
   const totalValue = products.reduce((s, i) => s + i.sellPrice * i.stock, 0);
   const lowItems = products.filter(i => i.status === "low-stock" || i.status === "out-of-stock");
 
-  // Group by category for chart
-  const categoryStockData = Array.from(new Set(products.map(p => p.category))).map(cat => {
-    const sum = products.filter(p => p.category === cat).reduce((s, p) => s + p.stock, 0);
-    return { name: cat, value: sum };
-  });
+  const goods = products.filter(p => p.type !== "service");
+  const countBy = (status: Product["status"]) => goods.filter(p => p.status === status).length;
+  const [statusFilter, setStatusFilter] = useState<"all" | "in-stock" | "low-stock" | "out-of-stock">("all");
 
+  // Quantity per category, largest first (drawn as simple aligned bars)
+  const categoryStockData = Array.from(new Set(goods.map(p => p.category)))
+    .map(cat => ({ name: cat, value: goods.filter(p => p.category === cat).reduce((s, p) => s + p.stock, 0) }))
+    .sort((a, b) => b.value - a.value);
+  const categoryOrder = categoryStockData.map(c => c.name).sort();
+  const totalUnits = categoryStockData.reduce((s, c) => s + c.value, 0);
+
+  const q = search.toLowerCase();
   const filtered = products.filter(p =>
-    p.name.toLowerCase().includes(search.toLowerCase()) ||
-    p.nameBn.includes(search) ||
-    p.sku.toLowerCase().includes(search.toLowerCase())
+    (statusFilter === "all" || (p.type !== "service" && p.status === statusFilter)) &&
+    (p.name.toLowerCase().includes(q) || p.nameBn.includes(search) || p.sku.toLowerCase().includes(q))
   );
+
+  const qty = (n: number) => tNum(Math.round(n * 10) / 10);
+  const STATUS_META = {
+    "in-stock": { label: "In stock", labelBn: "Ɛwɔ hɔ", dot: "bg-em-600", text: "text-em-800", chip: "bg-em-50 text-em-800" },
+    "low-stock": { label: "Low", labelBn: "Ɛso aba fam", dot: "bg-em-300", text: "text-ink", chip: "bg-em-50 text-ink" },
+    "out-of-stock": { label: "Out", labelBn: "Asa", dot: "bg-ink", text: "text-ink", chip: "bg-nv-100 text-ink font-semibold" },
+  } as const;
 
   const handleAdjustStockSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,16 +87,6 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
     setSelectedProduct(null);
     setAdjustQty("");
     setAdjustReason("");
-  };
-
-  const handleAddStockSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!addStockQty || Number(addStockQty) <= 0) return;
-
-    adjustStock(Number(addStockProductId), Number(addStockQty), addStockReason || "Manual Stock Addition");
-    setShowAddStockModal(false);
-    setAddStockQty("");
-    setAddStockReason("");
   };
 
   const handleExportCSV = () => {
@@ -89,7 +108,7 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `SAYHPro_Stock_${Date.now()}.csv`);
+    link.setAttribute("download", `HAID_Stock_${Date.now()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -102,183 +121,209 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
   };
 
   return (
-    <div className="p-4 sm:p-6 space-y-5 pb-24 lg:pb-8">
-      {/* Header — the back arrow and the valuation+button group are real
-          flex siblings on the same row (not overlaid), so neither can ever
-          cover the other no matter how narrow the screen or how long the
-          amount gets. */}
-      <div className="flex items-center gap-4">
-        {onBack && (
-          <button
-            onClick={onBack}
-            aria-label={isBn ? "San Kɔ Akyi" : "Go back"}
-            className="lg:hidden flex-shrink-0 w-9 h-9 rounded-full bg-nv-100 flex items-center justify-center text-ink active:bg-nv-200"
-          >
-            <ArrowLeft size={18} />
-          </button>
-        )}
-        <div className="ml-auto flex items-center gap-2 sm:gap-3 min-w-0">
-          {/* Label truncates first if the row is tight; the amount itself
-              never does — it's the one number on this row that matters. */}
-          <div className="flex items-baseline gap-1 min-w-0">
-            <span className="hidden sm:inline truncate text-ink text-xs sm:text-sm">
-              {isBn ? "Nnoɔma Boɔ Nyinaa: " : "Total Valuation: "}
-            </span>
-            <span className="sm:hidden text-ink text-xs">
-              {isBn ? "Boɔ: " : "Val: "}
-            </span>
-            <span className="num font-bold text-ink text-xs sm:text-sm flex-shrink-0 whitespace-nowrap">
-              {formatTaka(totalValue)}
-            </span>
+    <div className="p-3 sm:p-6 space-y-3 sm:space-y-5 pb-6 lg:pb-8">
+      {/* Actions — the phone app bar (Layout) carries back + title. */}
+      <div className="flex items-center gap-2 sm:justify-end">
+        <button
+          onClick={() => setAddStockFor(null)}
+          className="flex-1 sm:flex-none h-11 sm:h-9 px-4 flex items-center justify-center gap-1.5 bg-em-700 hover:bg-em-800 active:bg-em-900 text-white rounded-xl text-sm font-bold shadow-xs transition-fast cursor-pointer whitespace-nowrap sm:order-3"
+        >
+          <PackagePlus size={17} /> {isBn ? "San fa ka ho" : "Restock"}
+        </button>
+        <button
+          onClick={() => setNewItem({ ...emptyItem })}
+          className="flex-1 sm:flex-none h-11 sm:h-9 px-4 flex items-center justify-center gap-1.5 bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink rounded-xl text-sm font-semibold transition-fast cursor-pointer whitespace-nowrap sm:order-2"
+        >
+          <Plus size={16} /> {isBn ? "Adeɛ foforɔ" : "New Product"}
+        </button>
+        <button
+          onClick={handleExportCSV}
+          aria-label={isBn ? "Export" : "Export CSV"}
+          title={isBn ? "Export" : "Export CSV"}
+          className="h-11 w-11 sm:h-9 sm:w-auto sm:px-3 flex items-center justify-center gap-1.5 bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink rounded-xl text-sm font-semibold transition-fast cursor-pointer flex-shrink-0 sm:order-1"
+        >
+          <Download size={16} />
+          <span className="hidden sm:inline">{isBn ? "Export" : "Export CSV"}</span>
+        </button>
+      </div>
+
+      {/* Summary — stock value, then status tiles that filter the list below */}
+      <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs p-4 sm:p-5">
+        <div className="flex items-end justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Akorae boɔ" : "Stock value"}</div>
+            <div className="num text-xl sm:text-2xl font-medium tracking-tight text-ink truncate mt-0.5">{formatTaka(Math.round(totalValue))}</div>
           </div>
           <button
-            onClick={handleExportCSV}
-            className="flex items-center gap-1.5 px-3 py-2 border border-nv-200 rounded-xl text-xs sm:text-sm font-semibold text-ink bg-white hover:bg-nv-50 transition-fast shrink-0 cursor-pointer"
+            onClick={() => setStatusFilter("all")}
+            className={`text-right flex-shrink-0 rounded-xl px-2.5 py-1.5 cursor-pointer transition-fast ${statusFilter === "all" ? "bg-nv-100" : "hover:bg-nv-50"}`}
           >
-            <Download size={15} />
-            <span>{isBn ? "Export" : "Export CSV"}</span>
+            <div className="num text-lg font-bold text-ink leading-tight">{tNum(products.length)}</div>
+            <div className="text-[11px] text-ink/60">{isBn ? "nneɛma" : "products"}</div>
           </button>
-          <button
-            onClick={() => setShowAIScanner(true)}
-            className="flex-shrink-0 flex items-center gap-1.5 px-4 py-2 bg-em-600 hover:bg-em-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-lg shadow-em-600/40 transition-fast cursor-pointer whitespace-nowrap"
-          >
-            <Plus size={16} /> {isBn ? "Akorae Fa Ka Ho" : "Add Stock"}
-          </button>
+        </div>
+        <div className="grid grid-cols-3 gap-2 mt-4">
+          {(["in-stock", "low-stock", "out-of-stock"] as const).map(st => {
+            const m = STATUS_META[st];
+            const active = statusFilter === st;
+            return (
+              <button
+                key={st}
+                onClick={() => setStatusFilter(active ? "all" : st)}
+                className={`rounded-xl border px-3 py-2.5 text-left transition-fast cursor-pointer ${
+                  active ? "border-em-500 ring-2 ring-em-500/15 bg-white" : "border-nv-200 bg-nv-50 hover:bg-white"
+                }`}
+              >
+                <div className="text-[11px] font-semibold text-ink/70 truncate">{isBn ? m.labelBn : m.label}</div>
+                <div className={`num text-xl font-bold mt-0.5 ${countBy(st) > 0 && st !== "in-stock" ? m.text : "text-ink"}`}>{tNum(countBy(st))}</div>
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Sub-tab Navigation */}
-      <div className="flex items-center gap-1.5 bg-nv-100/80 p-1 rounded-2xl w-fit">
-        <button
-          onClick={() => setInventoryTab("items")}
-          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-            inventoryTab === "items" ? "bg-white text-ink shadow-2xs" : "text-ink/60 hover:text-ink"
-          }`}
-        >
-          {isBn ? "Akorae Nyinaa" : "All Inventory"}
-        </button>
-        <button
-          onClick={() => setInventoryTab("movement")}
-          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-            inventoryTab === "movement" ? "bg-white text-ink shadow-2xs" : "text-ink/60 hover:text-ink"
-          }`}
-        >
-          {isBn ? "⚡ Nnoɔma Kɔ Ntɛm (Rates)" : "⚡ Stock Movement Rates"}
-        </button>
-        <button
-          onClick={() => setInventoryTab("predict")}
-          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-            inventoryTab === "predict" ? "bg-white text-ink shadow-2xs" : "text-ink/60 hover:text-ink"
-          }`}
-        >
-          {isBn ? "📊 Dodow Nhwehwɛmu (Predictor)" : "📊 Volume Predictor"}
-        </button>
-      </div>
-
-      {inventoryTab === "movement" ? (
-        <StockVelocity lang={lang} setScreen={() => {}} onBack={() => setInventoryTab("items")} />
-      ) : inventoryTab === "predict" ? (
-        <VolumeSimulator lang={lang} setScreen={() => {}} onBack={() => setInventoryTab("items")} />
-      ) : (
-        <>
-      {/* Summary KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {[
-          { label: "Total Products", labelBn: "Nyinaa Nnoɔma", value: tNum(products.length) },
-          { label: "In Stock", labelBn: "Akorae Wɔ Hɔ", value: tNum(products.filter(i => i.status === "in-stock").length) },
-          { label: "Low Stock Alert", labelBn: "Akorae Fom Kɔkɔbɔ", value: tNum(products.filter(i => i.status === "low-stock").length) },
-          { label: "Out of Stock", labelBn: "Akorae Asa", value: tNum(products.filter(i => i.status === "out-of-stock").length) },
-        ].map(s => (
-          <div key={s.label} className="bg-white rounded-2xl p-4 shadow-sm border border-nv-200">
-            <div className="text-xs text-ink/70 font-medium mb-1">{isBn ? s.labelBn : s.label}</div>
-            <div className="num text-lg sm:text-xl font-bold text-ink">{s.value}</div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-5">
+        {/* Stock by category — aligned label · bar · quantity rows */}
+        <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs p-4 sm:p-5 min-w-0">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="font-display font-bold text-ink text-sm">{isBn ? "Akorae wɔ nkyekyɛmu mu" : "Stock by category"}</h3>
+            <span className="text-[11px] text-ink/50">{isBn ? "dodoɔ" : "units"}</span>
           </div>
-        ))}
-      </div>
-
-      {/* Stock Charts & Low Stock Alerts */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* Category Stock Level Chart */}
-        <div className="bg-white rounded-2xl shadow-sm border border-nv-200 p-5 flex flex-col justify-between">
-          <h3 className="font-display font-bold text-ink text-sm mb-3">
-            {isBn ? "Akorae Sɛdeɛ Nkyekyɛmu Teɛ" : "Stock by Category (Quantity)"}
-          </h3>
-          <div className="h-56">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={categoryStockData} layout="vertical">
-                <XAxis type="number" tick={{ fontSize: 10, fill: "#94A3B8" }} tickFormatter={(v) => tNum(v)} axisLine={false} tickLine={false} />
-                <YAxis dataKey="name" type="category" tick={{ fontSize: 11, fill: "#64748B" }} axisLine={false} tickLine={false} width={80} />
-                <Tooltip formatter={(v: any) => [`${tNum(v)} ${isBn ? "pcs" : "pcs"}`, ""]} />
-                <Bar dataKey="value" fill="#16A34A" radius={[0, 4, 4, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          <DonutBreakdown
+            items={categoryStockData}
+            order={categoryOrder}
+            centerLabel={isBn ? "Nyinaa" : "Total"}
+            centerValue={`${tNum(Math.round(totalUnits))}`}
+            format={v => `${tNum(Math.round(v))}`}
+            otherLabel={isBn ? "Afoforɔ" : "Other"}
+            emptyText={isBn ? "Akorae biara nni hɔ" : "No stock yet"}
+          />
         </div>
 
-        {/* Low Stock Alerts */}
-        <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-nv-200 overflow-hidden flex flex-col">
-          <div className="flex items-center justify-between p-4 border-b border-nv-100">
-            <h3 className="font-display font-bold text-ink text-sm">{isBn ? "Akorae Fom Kɔkɔbɔ" : "Low Stock Alerts"}</h3>
-            <span className="text-xs font-bold px-2 py-0.5 bg-red-100 text-ink rounded-full">{tNum(lowItems.length)} {isBn ? "nnoɔma" : "items"}</span>
+        {/* Low stock alerts */}
+        <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden flex flex-col min-w-0">
+          <div className="flex items-center justify-between px-4 py-3.5 border-b border-nv-100">
+            <h3 className="font-display font-bold text-ink text-sm">{isBn ? "Akorae a ɛso aba fam" : "Low stock alerts"}</h3>
+            <span className="text-xs font-semibold text-ink/55">
+              {isBn ? "Nneɛma" : "Items"} {tNum(lowItems.length)}
+            </span>
           </div>
 
-          <div className="divide-y divide-nv-100 overflow-y-auto max-h-60">
-            {lowItems.map(item => (
-              <div key={item.id} className="p-3.5 flex items-center justify-between gap-3 hover:bg-nv-50 transition-fast">
-                <div className="flex items-center gap-3">
+          <div className="divide-y divide-nv-100 overflow-y-auto max-h-72">
+            {lowItems.map(item => {
+              const m = STATUS_META[item.status as keyof typeof STATUS_META] ?? STATUS_META["low-stock"];
+              const pct = item.min > 0 ? Math.min(100, (item.stock / item.min) * 100) : 0;
+              return (
+                <div key={item.id} className="px-4 py-3 flex items-center gap-3">
                   <ProductThumb
                     src={item.image}
                     alt={item.name}
-                    className="w-10 h-10 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
+                    className="w-11 h-11 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
                     sizeClass="text-2xl"
                   />
-                  <div>
-                    <div className="font-bold text-xs sm:text-sm text-ink">{isBn ? item.nameBn : item.name}</div>
-                    <div className="text-[10px] text-ink font-mono">Min limit: {tNum(item.min)} pcs</div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-ink truncate">{isBn ? item.nameBn : item.name}</span>
+                      <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold flex-shrink-0 ${m.chip}`}>{isBn ? m.labelBn : m.label}</span>
+                    </div>
+                    <div className="flex items-center gap-2 mt-1.5">
+                      <div className="h-1.5 flex-1 max-w-28 rounded-full bg-nv-100 overflow-hidden">
+                        <div className={`h-full rounded-full ${m.dot}`} style={{ width: `${pct}%` }} />
+                      </div>
+                      <span className="text-[11px] text-ink/60 whitespace-nowrap">
+                        {isBn ? "Aka" : "Left"} <span className="num font-bold text-ink">{qty(item.stock)}</span> · Min {qty(item.min)}
+                      </span>
+                    </div>
                   </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className={`num font-bold text-sm ${item.stock === 0 ? "text-ink font-extrabold" : "text-ink"}`}>
-                    {tNum(item.stock)} {isBn ? "pcs" : "pcs"}
-                  </span>
                   <button
-                    onClick={() => {
-                      setSelectedProduct(item);
-                      setAdjustType("in");
-                      setAdjustQty("20");
-                    }}
-                    className="px-3 py-1.5 bg-em-50 text-ink hover:bg-em-100 rounded-lg text-xs font-bold transition-fast shadow-2xs"
+                    onClick={() => setAddStockFor(item.id)}
+                    className="h-9 px-3 flex items-center gap-1 bg-em-50 hover:bg-em-100 active:bg-em-200 text-em-800 border border-em-200 rounded-lg text-xs font-bold transition-fast whitespace-nowrap flex-shrink-0 cursor-pointer"
                   >
-                    {isBn ? "Akorae Ka ho" : "Add Stock"}
+                    <Plus size={13} /> {isBn ? "Fa ka ho" : "Add"}
                   </button>
                 </div>
-              </div>
-            ))}
+              );
+            })}
             {lowItems.length === 0 && (
-              <div className="p-8 text-center text-ink text-xs font-medium">
-                {isBn ? "Nnoɔma nyinaa dɔɔso wɔ akorae pɛpɛɛpɛ!" : "All products have adequate stock levels!"}
+              <div className="p-8 text-center text-ink/60 text-xs font-medium">
+                {isBn ? "Nnoɔma nyinaa dɔɔso wɔ akorae pɛpɛɛpɛ!" : "All products have enough stock."}
               </div>
             )}
           </div>
         </div>
       </div>
 
-      {/* Full Inventory Table with Adjust Button */}
-      <div className="bg-white rounded-2xl shadow-sm border border-nv-200 overflow-hidden">
-        <div className="p-3 sm:p-4 border-b border-nv-100 flex items-center justify-between gap-3">
-          <div className="relative max-w-sm flex-1">
-            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink" />
+      {/* All items */}
+      <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden">
+        <div className="p-3 sm:p-4 border-b border-nv-100 flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <div className="relative flex-1 sm:max-w-sm">
+            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/50" />
             <input
               value={search}
               onChange={e => setSearch(e.target.value)}
               type="text"
-              placeholder={isBn ? "Hwehwɛ akorae mu..." : "Search inventory..."}
-              className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-nv-50 border border-nv-200 rounded-xl focus:bg-white"
+              placeholder={isBn ? "Hwehwɛ akorae mu..." : "Search items or SKU..."}
+              className="w-full h-10 pl-10 pr-3 text-sm bg-nv-50 border border-nv-200 rounded-xl focus:bg-white"
             />
           </div>
+          {statusFilter !== "all" && (
+            <button
+              onClick={() => setStatusFilter("all")}
+              className="self-start sm:self-auto h-8 pl-3 pr-2 flex items-center gap-1.5 rounded-full bg-nv-100 text-xs font-semibold text-ink cursor-pointer"
+            >
+              {isBn ? STATUS_META[statusFilter].labelBn : STATUS_META[statusFilter].label}
+              <X size={13} />
+            </button>
+          )}
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Phone: one aligned row per item */}
+        <div className="sm:hidden divide-y divide-nv-100">
+          {filtered.map(p => {
+            const m = p.type === "service" ? null : STATUS_META[p.status as keyof typeof STATUS_META];
+            return (
+              <div key={p.id} className="px-3.5 py-3 flex items-center gap-3">
+                <ProductThumb
+                  src={p.image}
+                  alt={p.name}
+                  className="w-12 h-12 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
+                  sizeClass="text-2xl"
+                />
+                <div className="flex-1 min-w-0">
+                  <div className="font-bold text-sm text-ink truncate">{isBn ? p.nameBn : p.name}</div>
+                  <div className="flex items-center gap-1.5 mt-1 text-[11px] text-ink/60 min-w-0">
+                    {m ? <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${m.dot}`} /> : null}
+                    <span className={`num font-semibold flex-shrink-0 ${m ? m.text : "text-ink/70"}`}>
+                      {p.type === "service" ? (isBn ? "Adwuma" : "Service") : `${qty(p.stock)} ${isBn ? "aka" : "left"}`}
+                    </span>
+                    <span className="flex-shrink-0">·</span>
+                    <span className="num flex-shrink-0">{formatTaka(p.sellPrice)}</span>
+                    <span className="flex-shrink-0">·</span>
+                    <span className="truncate">{p.category}</span>
+                  </div>
+                </div>
+                <div className="flex flex-col items-end gap-1 flex-shrink-0">
+                  <span className="num text-sm font-bold text-ink">{formatTaka(Math.round(p.sellPrice * p.stock))}</span>
+                  <button
+                    onClick={() => {
+                      setSelectedProduct(p);
+                      setAdjustType("in");
+                      setAdjustQty("10");
+                    }}
+                    className="h-7 px-2.5 bg-nv-100 active:bg-nv-200 text-ink rounded-lg text-[11px] font-semibold cursor-pointer"
+                  >
+                    {isBn ? "Siesie" : "Adjust"}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          {filtered.length === 0 && (
+            <div className="p-8 text-center text-xs text-ink/60">{isBn ? "Biribiara nni hɔ." : "No items found."}</div>
+          )}
+        </div>
+
+        <div className="hidden sm:block overflow-x-auto">
           <table className="w-full text-left text-xs sm:text-sm">
             <thead>
               <tr className="bg-nv-50 border-b border-nv-200">
@@ -309,9 +354,13 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
                   </td>
                   <td className="px-4 py-3 text-xs text-ink">{p.category}</td>
                   <td className="px-4 py-3">
-                    <span className={`num font-bold text-sm ${p.stock <= 0 ? "text-ink" : p.stock <= p.min ? "text-ink" : "text-ink"}`}>
-                      {tNum(p.stock)} {p.unit.split("/")[0]}
-                    </span>
+                    {p.type === "service" ? (
+                      <span className="text-xs font-semibold text-ink/60">{isBn ? "Adwuma" : "Service"}</span>
+                    ) : (
+                      <span className="num font-bold text-sm text-ink">
+                        {tNum(p.stock)} {p.unit.split("/")[0]}
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3 num text-ink">{formatTaka(p.sellPrice)}</td>
                   <td className="px-4 py-3 num font-bold text-ink">{formatTaka(p.sellPrice * p.stock)}</td>
@@ -333,13 +382,11 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
           </table>
         </div>
       </div>
-      </>
-      )}
 
       {/* Adjust Stock Modal */}
       {selectedProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl w-full max-w-sm shadow-2xl border border-nv-200 p-5 space-y-4">
+        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl w-full max-w-sm shadow-2xl border border-nv-200 p-5 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-2 border-b border-nv-100">
               <h3 className="font-bold text-ink text-base">{isBn ? "Siesie Akorae Nnoɔma" : "Adjust Inventory"}</h3>
               <button onClick={() => setSelectedProduct(null)} className="text-ink hover:text-ink">
@@ -376,7 +423,7 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
                     type="button"
                     onClick={() => setAdjustType("damage")}
                     className={`py-2 rounded-xl text-xs font-bold border transition-fast flex items-center justify-center gap-1
-                      ${adjustType === "damage" ? "bg-red-600 text-white border-transparent" : "border-nv-200 text-ink bg-white"}`}
+                      ${adjustType === "damage" ? "bg-ink text-white border-transparent" : "border-nv-200 text-ink bg-white"}`}
                   >
                     <Minus size={14} /> {isBn ? "Sɛee / Afiri Mu" : "Damage / Out"}
                   </button>
@@ -427,107 +474,102 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
         </div>
       )}
 
-      {/* Add Stock Modal — a simpler, dedicated "always adding" flow */}
-      {showAddStockModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl w-full max-w-sm shadow-2xl border border-nv-200 p-5 space-y-4">
+      {/* New item modal */}
+      {newItem && (
+        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs">
+          <form onSubmit={handleCreateItem} className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-nv-200 p-5 space-y-3 text-xs sm:text-sm max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-2 border-b border-nv-100">
-              <h3 className="font-bold text-ink text-base">{isBn ? "Akorae Fa Ka Ho" : "Add Stock"}</h3>
-              <button onClick={() => setShowAddStockModal(false)} className="text-ink hover:text-ink">
+              <h3 className="font-bold text-ink text-base">{isBn ? "Adeɛ foforɔ" : "New Product"}</h3>
+              <button type="button" onClick={() => setNewItem(null)} className="text-ink cursor-pointer" aria-label="Close">
                 <X size={18} />
               </button>
             </div>
-
-            {/* AI Camera Quick Scan Banner */}
-            <div
-              onClick={() => {
-                setShowAddStockModal(false);
-                setShowAIScanner(true);
-              }}
-              className="p-2.5 rounded-xl bg-gradient-to-r from-em-50 to-white border border-em-200 flex items-center justify-between cursor-pointer hover:border-em-500 transition-colors group"
-            >
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-em-600 text-white flex items-center justify-center shadow-xs flex-shrink-0">
-                  <Sparkles size={14} />
-                </div>
-                <div>
-                  <div className="text-xs font-bold text-ink group-hover:text-em-700">
-                    {isBn ? "Fa mfonyintwafoɔ scan nnoɔma" : "Scan packet with camera"}
-                  </div>
-                  <div className="text-[10px] text-ink/60">
-                    {isBn ? "Hunu nnoɔma ntɛm & fa gu akorae" : "Instant product recognition & stock in"}
-                  </div>
-                </div>
-              </div>
-              <ChevronRight size={14} className="text-em-700 flex-shrink-0" />
-            </div>
-
-            <form onSubmit={handleAddStockSubmit} className="space-y-3 text-xs sm:text-sm">
-              <div>
-                <label className="block font-medium text-ink mb-1">{isBn ? "Nnoɔma" : "Product"} *</label>
-                <select
-                  value={addStockProductId}
-                  onChange={e => setAddStockProductId(Number(e.target.value))}
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2 bg-white focus:border-em-500"
+            <div className="grid grid-cols-2 gap-1 p-1 bg-nv-100 rounded-xl">
+              {(["goods", "service"] as const).map(t => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setNewItem({ ...newItem, type: t })}
+                  className={`py-2 rounded-lg text-xs font-bold cursor-pointer ${newItem.type === t ? "bg-white text-ink shadow-2xs" : "text-ink/60"}`}
                 >
-                  {products.map(p => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.sku}) — {tNum(p.stock)} {p.unit.split("/")[0]} {isBn ? "wɔ akorae" : "in stock"}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-medium text-ink mb-1">{isBn ? "Dodoɔ (Pcs)" : "Quantity to Add"} *</label>
+                  {t === "goods" ? (isBn ? "Nnoɔma (akorae)" : "Goods (with stock)") : isBn ? "Adwuma / Service" : "Service (no stock)"}
+                </button>
+              ))}
+            </div>
+            {newItem.type === "service" && (
+              <p className="text-[11px] text-ink/60">
+                {isBn ? "Sɛ: ntoma pam, kar siesie, ti twa." : "For artisans: tailoring, repairs, haircuts, labour. Sold in POS without stock."}
+              </p>
+            )}
+            <label className="block">
+              <span className="block font-medium text-ink mb-1">{isBn ? "Din" : "Name"} *</span>
+              <input required value={newItem.name} onChange={e => setNewItem({ ...newItem, name: e.target.value })} className="w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500" />
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block">
+                <span className="block font-medium text-ink mb-1">{isBn ? "Nkyekyɛmu" : "Category"}</span>
                 <input
-                  type="number"
-                  required
-                  min="1"
-                  value={addStockQty}
-                  onChange={e => setAddStockQty(e.target.value)}
-                  placeholder="e.g. 20"
-                  className="num w-full border border-nv-200 rounded-xl px-3 py-2 text-base font-bold text-ink focus:border-em-500"
-                />
-              </div>
-
-              <div>
-                <label className="block font-medium text-ink mb-1">{isBn ? "Nteaseɛ / Nsɛm" : "Reason / Note"}</label>
-                <input
-                  type="text"
-                  value={addStockReason}
-                  onChange={e => setAddStockReason(e.target.value)}
-                  placeholder={isBn ? "e.g. Nnoɔma foforɔ bae" : "e.g. Received new shipment"}
+                  list="inv-categories"
+                  value={newItem.category}
+                  onChange={e => setNewItem({ ...newItem, category: e.target.value })}
+                  placeholder={newItem.type === "service" ? "Services" : "Grocery"}
                   className="w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500"
                 />
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddStockModal(false)}
-                  className="flex-1 py-2.5 border border-nv-200 rounded-xl font-semibold text-ink hover:bg-nv-50"
-                >
-                  {isBn ? "Gyae (Cancel)" : "Cancel"}
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 bg-em-600 hover:bg-em-700 text-white rounded-xl font-bold shadow-md"
-                >
-                  {isBn ? "Akorae Fa Ka Ho" : "Add Stock"}
-                </button>
-              </div>
-            </form>
-          </div>
+                <datalist id="inv-categories">
+                  {Array.from(new Set(products.map(p => p.category))).map(c => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
+              </label>
+              {newItem.type === "goods" && (
+                <label className="block">
+                  <span className="block font-medium text-ink mb-1">{isBn ? "Unit" : "Unit"}</span>
+                  <input value={newItem.unit} onChange={e => setNewItem({ ...newItem, unit: e.target.value })} placeholder="pcs, kg, tin" className="w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500" />
+                </label>
+              )}
+              <label className="block">
+                <span className="block font-medium text-ink mb-1">{newItem.type === "service" ? (isBn ? "Ka (₵)" : "Your cost (₵)") : isBn ? "Tɔ boɔ (₵)" : "Buying price (₵)"}</span>
+                <input type="number" min="0" step="any" value={newItem.buyPrice} onChange={e => setNewItem({ ...newItem, buyPrice: e.target.value })} className="num w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500" />
+              </label>
+              <label className="block">
+                <span className="block font-medium text-ink mb-1">{isBn ? "Tɔn boɔ (₵)" : "Selling price (₵)"} *</span>
+                <input required type="number" min="0.01" step="any" value={newItem.sellPrice} onChange={e => setNewItem({ ...newItem, sellPrice: e.target.value })} className="num w-full border border-nv-200 rounded-xl px-3 py-2 font-bold focus:border-em-500" />
+              </label>
+              {newItem.type === "goods" && (
+                <>
+                  <label className="block">
+                    <span className="block font-medium text-ink mb-1">{isBn ? "Akorae seesei" : "Stock now"}</span>
+                    <input type="number" min="0" step="any" value={newItem.stock} onChange={e => setNewItem({ ...newItem, stock: e.target.value })} className="num w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500" />
+                  </label>
+                  <label className="block">
+                    <span className="block font-medium text-ink mb-1">{isBn ? "Kɔkɔbɔ wɔ" : "Low-stock alert at"}</span>
+                    <input type="number" min="0" value={newItem.min} onChange={e => setNewItem({ ...newItem, min: e.target.value })} className="num w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500" />
+                  </label>
+                  <label className="block col-span-2">
+                    <span className="block font-medium text-ink mb-1">{isBn ? "Bɔkiso mu dodoɔ (wɔ holesela)" : "Units per wholesale pack (optional)"}</span>
+                    <input type="number" min="1" value={newItem.packSize} onChange={e => setNewItem({ ...newItem, packSize: e.target.value })} placeholder="e.g. 48 tins per carton" className="num w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500" />
+                  </label>
+                </>
+              )}
+            </div>
+            <div className="flex gap-2 pt-1">
+              <button type="button" onClick={() => setNewItem(null)} className="flex-1 py-2.5 border border-nv-200 rounded-xl font-semibold text-ink hover:bg-nv-50 cursor-pointer">
+                {isBn ? "Gyae" : "Cancel"}
+              </button>
+              <button type="submit" className="flex-1 py-2.5 bg-em-600 hover:bg-em-700 text-white rounded-xl font-bold cursor-pointer">
+                {isBn ? "Kora" : "Save item"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
-      {/* AI Product / Stock Scanner Modal */}
-      <AIProductScannerModal
-        isOpen={showAIScanner}
-        onClose={() => setShowAIScanner(false)}
+      {/* Add stock — pick an item (search / barcode), enter quantity, confirm */}
+      <AddStockSheet
+        isOpen={addStockFor !== undefined}
+        onClose={() => setAddStockFor(undefined)}
         lang={lang}
-        mode="add-stock"
+        initialProductId={addStockFor ?? null}
       />
     </div>
   );

@@ -1,7 +1,9 @@
-import { useState, useMemo } from "react";
-import { ArrowLeft, Sliders, AlertCircle, TrendingUp, Info } from "lucide-react";
-import { useApp, cleanProductName, cleanProductNameBn } from "../context/AppContext";
-import { calculateVolumePrediction } from "../utils/erpCalculations";
+import { useMemo, useState } from "react";
+import { Plus, Minus, X } from "lucide-react";
+import { useApp, Product, cleanProductName } from "../context/AppContext";
+import { predictVolumeScenario, productSalesRate, VolumeScenarioResult } from "../utils/erpCalculations";
+import PeriodTabs from "../components/PeriodTabs";
+import BottomSheet from "../components/BottomSheet";
 
 interface VolumeSimulatorProps {
   lang: "en" | "bn";
@@ -9,228 +11,363 @@ interface VolumeSimulatorProps {
   onBack?: () => void;
 }
 
-export default function VolumeSimulator({ lang, setScreen, onBack }: VolumeSimulatorProps) {
-  const { products, sales, tNum, formatTaka } = useApp();
+interface ScenarioRow {
+  key: number;
+  productId: number;
+  packs: number;
+  unitsPerPack: number;
+  costPerPack: number;
+  sellPrice: number;
+}
+
+const rowFor = (p: Product, packs: number, key: number): ScenarioRow => {
+  const unitsPerPack = Math.max(1, p.packSize || 1);
+  return { key, productId: p.id, packs, unitsPerPack, costPerPack: Math.round(p.buyPrice * unitsPerPack * 100) / 100, sellPrice: p.sellPrice };
+};
+
+const RISK_TONE: Record<VolumeScenarioResult["risk"], string> = {
+  low: "text-em-700",
+  medium: "text-ink",
+  high: "text-ink",
+  unknown: "text-ink/45",
+};
+
+const field = "num w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm font-semibold text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
+const label = "block text-xs font-semibold text-ink/70 mb-1.5";
+
+/**
+ * Feature 2 — "what happens to my business if I buy X cartons of this at the
+ * wholesaler?" Compare quantities of one item, or different items side by side.
+ */
+export default function VolumeSimulator({ lang }: VolumeSimulatorProps) {
+  const { products, sales, accounts, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
+  const stocked = useMemo(() => products.filter(p => p.type !== "service"), [products]);
 
-  const [productId, setProductId] = useState<number>(products[0]?.id ?? 1);
-  const selectedProduct = useMemo(
-    () => products.find(p => p.id === productId) || products[0],
-    [products, productId]
+  // Start with the best-selling item, in three quantities
+  const starter = useMemo(() => {
+    const ranked = stocked
+      .map(p => ({ p, rate: productSalesRate(p, sales, 30).ratePerDay }))
+      .sort((a, b) => b.rate - a.rate);
+    return ranked[0]?.p || stocked[0];
+  }, [stocked, sales]);
+
+  const [horizon, setHorizon] = useState(14);
+  const [rows, setRows] = useState<ScenarioRow[]>(() =>
+    starter ? [rowFor(starter, 1, 1), rowFor(starter, 3, 2), rowFor(starter, 6, 3)] : []
   );
+  const [editKey, setEditKey] = useState<number | null>(null);
 
-  const [customCost, setCustomCost] = useState<number | "">("");
-  const [customSellPrice, setCustomSellPrice] = useState<number | "">("");
+  const cashOnHand = accounts.reduce((s, a) => s + a.balance, 0);
 
-  // 3 Comparison quantities (e.g. 2 vs 5 vs 10 cartons)
-  const [qtyA, setQtyA] = useState<number>(2);
-  const [qtyB, setQtyB] = useState<number>(5);
-  const [qtyC, setQtyC] = useState<number>(10);
+  const results = rows.map(r => {
+    const p = stocked.find(x => x.id === r.productId);
+    const rate = p ? productSalesRate(p, sales, 30) : null;
+    const result = predictVolumeScenario(
+      {
+        productName: p ? cleanProductName(p.name) : "—",
+        packs: r.packs,
+        unitsPerPack: r.unitsPerPack,
+        costPerPack: r.costPerPack,
+        sellPricePerUnit: r.sellPrice,
+        ratePerDay: rate && rate.ratePerDay > 0 ? rate.ratePerDay : null,
+      },
+      { horizonDays: horizon, cashAvailable: cashOnHand }
+    );
+    return { row: r, product: p, result };
+  });
 
-  const unitCost = customCost !== "" ? Number(customCost) : (selectedProduct?.buyPrice ?? 120);
-  const sellingPrice = customSellPrice !== "" ? Number(customSellPrice) : (selectedProduct?.sellPrice ?? 150);
+  // Best = most profit earned inside the horizon, among options that don't lock cash for long
+  const bestKey = useMemo(() => {
+    const ok = results.filter(x => x.result.risk === "low" || x.result.risk === "medium");
+    const pool = ok.length ? ok : results;
+    const best = pool.slice().sort((a, b) => b.result.profitInHorizon - a.result.profitInHorizon || a.result.totalInvestment - b.result.totalInvestment)[0];
+    return best && best.result.profitInHorizon > 0 ? best.row.key : null;
+  }, [results]);
+  const bestIdx = results.findIndex(x => x.row.key === bestKey);
+  const best = bestIdx >= 0 ? results[bestIdx] : null;
 
-  // Calculate historical sales for this product across existing sales
-  const { historicalUnitsSold, historyDaysObserved } = useMemo(() => {
-    if (!selectedProduct) return { historicalUnitsSold: 0, historyDaysObserved: 30 };
-    const sold = sales.reduce((sum, s) => {
-      const match = s.items.find(i => i.name.toLowerCase() === selectedProduct.name.toLowerCase());
-      return sum + (match ? match.qty : 0);
-    }, 0);
-    return { historicalUnitsSold: sold, historyDaysObserved: 30 };
-  }, [selectedProduct, sales]);
-
-  const scenarioA = useMemo(() => {
-    return calculateVolumePrediction({
-      quantity: qtyA,
-      unitCost,
-      expectedSellingPrice: sellingPrice,
-      historicalUnitsSold,
-      historyDaysObserved,
-    });
-  }, [qtyA, unitCost, sellingPrice, historicalUnitsSold, historyDaysObserved]);
-
-  const scenarioB = useMemo(() => {
-    return calculateVolumePrediction({
-      quantity: qtyB,
-      unitCost,
-      expectedSellingPrice: sellingPrice,
-      historicalUnitsSold,
-      historyDaysObserved,
-    });
-  }, [qtyB, unitCost, sellingPrice, historicalUnitsSold, historyDaysObserved]);
-
-  const scenarioC = useMemo(() => {
-    return calculateVolumePrediction({
-      quantity: qtyC,
-      unitCost,
-      expectedSellingPrice: sellingPrice,
-      historicalUnitsSold,
-      historyDaysObserved,
-    });
-  }, [qtyC, unitCost, sellingPrice, historicalUnitsSold, historyDaysObserved]);
-
-  const handleBack = () => {
-    if (onBack) onBack();
-    else setScreen("inventory");
+  const update = (key: number, patch: Partial<ScenarioRow>) => setRows(prev => prev.map(r => (r.key === key ? { ...r, ...patch } : r)));
+  const changeProduct = (key: number, productId: number) => {
+    const p = stocked.find(x => x.id === productId);
+    if (p) setRows(prev => prev.map(r => (r.key === key ? rowFor(p, r.packs, key) : r)));
+  };
+  const addRow = () => {
+    const base = stocked.find(p => !rows.some(r => r.productId === p.id)) || starter;
+    if (base) setRows(prev => [...prev, rowFor(base, 2, Date.now())]);
   };
 
-  const renderScenarioCard = (label: string, scenario: typeof scenarioA, setQty: (n: number) => void) => {
-    return (
-      <div className="bg-white rounded-2xl border border-nv-200 p-4 shadow-2xs space-y-3 flex flex-col justify-between">
-        <div>
-          <div className="flex items-center justify-between pb-2 border-b border-nv-100">
-            <span className="text-xs font-bold text-ink uppercase tracking-wider">{label}</span>
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] text-ink/60 font-semibold">Qty:</span>
+  const num = (v: string) => Math.max(0, Number(v) || 0);
+  const letter = (i: number) => String.fromCharCode(65 + i);
+  const riskLabel = (r: VolumeScenarioResult["risk"]) =>
+    r === "low" ? (isBn ? "Bɛtɔn ntɛm" : "Sells in time") : r === "medium" ? (isBn ? "Ɛbɛkyɛ kakra" : "Slower") : r === "high" ? (isBn ? "Sika bɛkyere" : "Cash locked") : isBn ? "Tɔn nsɛm nni hɔ" : "No sales history";
+  const unitsWord = isBn ? "nneɛma" : "units";
+  const daysWord = isBn ? "nna" : "days";
+
+  const editing = results.find(x => x.row.key === editKey) || null;
+  const editIdx = results.findIndex(x => x.row.key === editKey);
+
+  const line = (l: string, v: string, tone = "text-ink") => (
+    <div className="flex justify-between items-baseline gap-3 py-2">
+      <span className="text-ink/55">{l}</span>
+      <span className={`num text-right font-semibold ${tone}`}>{v}</span>
+    </div>
+  );
+
+  return (
+    <div className="max-w-5xl mx-auto p-3 sm:p-5 space-y-4 pb-6 lg:pb-8">
+      {/* Summary */}
+      <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs">
+        <div className="px-4 sm:px-5 py-3 border-b border-nv-100">
+          <PeriodTabs
+            lang={lang}
+            value={horizon}
+            onChange={setHorizon}
+            maxDays={180}
+            customPresets={[10, 21, 45, 60, 90]}
+            fullWidth
+            options={[
+              { days: 7, label: "Week", labelBn: "Dapɛn" },
+              { days: 14, label: "2 Weeks", labelBn: "Dapɛn 2" },
+              { days: 30, label: "Month", labelBn: "Bosome" },
+            ]}
+          />
+        </div>
+        <div className="grid grid-cols-2 divide-x divide-nv-100">
+          <div className="p-4 sm:p-5 min-w-0">
+            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Eyi na eye" : "Best pick"}</div>
+            {best ? (
+              <>
+                <div className="num text-lg sm:text-xl font-medium tracking-tight text-em-700 mt-1 truncate">+{formatTaka(Math.round(best.result.profitInHorizon))}</div>
+                <div className="text-xs text-ink/55 mt-1.5 truncate">
+                  {isBn ? "Kwan" : "Scenario"} <span className="font-semibold text-ink">{letter(bestIdx)}</span>
+                </div>
+              </>
+            ) : (
+              <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink/40 mt-1">—</div>
+            )}
+          </div>
+          <div className="p-4 sm:p-5 min-w-0">
+            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Wo sika" : "Your cash"}</div>
+            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(Math.round(cashOnHand))}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Options */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+        {results.map(({ row, product, result }, idx) => {
+          const isBest = bestKey === row.key;
+          const packWord = product?.packLabel || (isBn ? "bɔkiso" : "packs");
+          return (
+            <div key={row.key} className={`bg-white rounded-2xl border overflow-hidden ${isBest ? "border-em-600" : "border-nv-200"}`}>
+              {/* Head */}
+              <div className="flex items-center justify-between gap-2 px-4 pt-3.5">
+                <span className="text-xs font-semibold text-ink/50">
+                  {isBn ? "Kwan" : "Scenario"} {letter(idx)}
+                  {isBest && <span className="text-em-700"> · {isBn ? "Eyi na eye" : "Best pick"}</span>}
+                </span>
+                {rows.length > 1 && (
+                  <button
+                    onClick={() => setRows(prev => prev.filter(r => r.key !== row.key))}
+                    className="w-7 h-7 -mr-1.5 rounded-lg flex items-center justify-center text-ink/40 hover:text-ink hover:bg-nv-100 cursor-pointer"
+                    aria-label={isBn ? "Yi fi hɔ" : "Remove scenario"}
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
+
+              {/* Item + quantity */}
+              <div className="px-4 pt-2 pb-4 space-y-3">
+                <select
+                  value={row.productId}
+                  onChange={e => changeProduct(row.key, Number(e.target.value))}
+                  className="w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm font-semibold text-ink focus:bg-white focus:border-em-600 focus:outline-hidden cursor-pointer"
+                >
+                  {stocked.map(p => (
+                    <option key={p.id} value={p.id}>
+                      {cleanProductName(p.name)}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center h-11 bg-nv-50 border border-nv-200 rounded-xl overflow-hidden w-36 flex-shrink-0">
+                    <button
+                      onClick={() => update(row.key, { packs: Math.max(0, row.packs - 1) })}
+                      className="w-10 h-full flex items-center justify-center text-ink active:bg-nv-200 cursor-pointer flex-shrink-0"
+                      aria-label={isBn ? "Te so" : "Less"}
+                    >
+                      <Minus size={15} />
+                    </button>
+                    <input
+                      type="number"
+                      min="0"
+                      value={row.packs}
+                      onChange={e => update(row.key, { packs: num(e.target.value) })}
+                      className="num w-full min-w-0 bg-transparent text-center font-bold text-ink outline-none"
+                    />
+                    <button
+                      onClick={() => update(row.key, { packs: row.packs + 1 })}
+                      className="w-10 h-full flex items-center justify-center text-ink active:bg-nv-200 cursor-pointer flex-shrink-0"
+                      aria-label={isBn ? "Fa ka ho" : "More"}
+                    >
+                      <Plus size={15} />
+                    </button>
+                  </div>
+                  <div className="min-w-0 text-xs leading-snug">
+                    <div className="font-semibold text-ink truncate">{packWord}</div>
+                    <div className="num text-ink/50 truncate">
+                      {tNum(result.units)} {unitsWord}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => setEditKey(row.key)}
+                  className="w-full flex items-center justify-between gap-2 text-xs text-left cursor-pointer group"
+                >
+                  <span className="num text-ink/55 truncate">
+                    {formatTaka(row.costPerPack)}/{isBn ? "bɔkiso" : "pack"} · {isBn ? "tɔn" : "sell"} {formatTaka(row.sellPrice)}
+                  </span>
+                  <span className="font-semibold text-em-700 group-hover:underline flex-shrink-0">{isBn ? "Sesa" : "Edit"}</span>
+                </button>
+              </div>
+
+              {/* Today */}
+              <div className="grid grid-cols-2 divide-x divide-nv-100 border-t border-nv-100">
+                <div className="px-4 py-3 min-w-0">
+                  <div className="text-[11px] text-ink/55">{isBn ? "Sika a ɛbɛfi adi" : "Cash out today"}</div>
+                  <div className="num text-base font-bold text-ink truncate">{formatTaka(result.totalInvestment)}</div>
+                  {result.cashSharePct !== null && (
+                    <div className={`num text-[11px] ${result.cashSharePct > 50 ? "text-ink font-semibold" : "text-ink/50"}`}>
+                      {tNum(result.cashSharePct)}% {isBn ? "wo sika" : "of your cash"}
+                    </div>
+                  )}
+                </div>
+                <div className="px-4 py-3 min-w-0">
+                  <div className="text-[11px] text-ink/55">{isBn ? `Mfasoɔ nna ${horizon} mu` : `Profit in ${horizon} days`}</div>
+                  <div className={`num text-base font-bold truncate ${result.risk === "unknown" ? "text-ink/40" : "text-em-700"}`}>
+                    {result.risk === "unknown" ? "—" : formatTaka(result.profitInHorizon)}
+                  </div>
+                  <div className={`text-[11px] font-semibold ${RISK_TONE[result.risk]}`}>{riskLabel(result.risk)}</div>
+                </div>
+              </div>
+
+              {/* Details */}
+              <div className="px-4 py-1 border-t border-nv-100 divide-y divide-nv-100 text-xs">
+                {result.risk === "unknown" ? (
+                  <p className="py-2.5 text-ink/55 leading-relaxed">
+                    {isBn ? "Yɛnnim sɛdeɛ ɛtɔn — tɔn nsɛm nni hɔ nna 30 mu." : "No sales in the last 30 days, so we can't predict how fast it sells."}
+                  </p>
+                ) : (
+                  <>
+                    {line(isBn ? "Bɛtɔn" : "Expected to sell", `${tNum(result.unitsSoldInHorizon)} ${unitsWord}`)}
+                    {line(
+                      isBn ? "Deɛ ɛbɛka" : "Left on the shelf",
+                      `${tNum(result.leftoverUnits)} · ${formatTaka(result.capitalTiedAtHorizon)}`,
+                      result.capitalTiedAtHorizon > result.totalInvestment * 0.5 ? "text-ink" : "text-ink"
+                    )}
+                    {line(isBn ? "Bɛtɔn nyinaa wɔ" : "Sells out in", `~${tNum(result.sellOutDays)} ${daysWord}`)}
+                  </>
+                )}
+                {line(isBn ? "Mfasoɔ sɛ wɔtɔn nyinaa" : "Profit if all sold", `${formatTaka(result.expectedGrossProfit)} · ${tNum(result.marginPct)}%`)}
+              </div>
+            </div>
+          );
+        })}
+
+        {rows.length < 4 && (
+          <button
+            onClick={addRow}
+            className="rounded-2xl border border-dashed border-nv-300 hover:border-em-600 hover:bg-white text-ink/60 hover:text-em-700 flex items-center md:flex-col justify-center gap-2 h-12 md:h-auto md:min-h-40 px-4 text-sm font-semibold cursor-pointer"
+          >
+            <Plus size={17} />
+            {isBn ? "Fa kwan foforɔ ka ho" : "Add scenario"}
+          </button>
+        )}
+      </div>
+
+      {/* Price & pack editor */}
+      <BottomSheet
+        open={!!editing}
+        onClose={() => setEditKey(null)}
+        title={`${isBn ? "Kwan" : "Scenario"} ${editIdx >= 0 ? letter(editIdx) : ""} · ${isBn ? "Boɔ" : "Prices"}`}
+        subtitle={editing?.product ? cleanProductName(editing.product.name) : undefined}
+        footer={
+          <button
+            onClick={() => setEditKey(null)}
+            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer"
+          >
+            {isBn ? "Wie" : "Done"}
+          </button>
+        }
+      >
+        {editing && (
+          <div className="space-y-4">
+            <div>
+              <span className={label}>{isBn ? "Mu nneɛma (bɔkiso biara)" : "Units in each pack"}</span>
               <input
                 type="number"
                 min="1"
-                value={scenario.quantity}
-                onChange={e => setQty(Math.max(1, Number(e.target.value)))}
-                className="w-16 px-2 py-0.5 bg-nv-50 border border-nv-200 rounded-lg text-ink font-bold text-right text-xs"
+                inputMode="numeric"
+                value={editing.row.unitsPerPack}
+                onChange={e => update(editing.row.key, { unitsPerPack: Math.max(1, num(e.target.value)) })}
+                className={field}
               />
             </div>
-          </div>
-
-          <div className="space-y-2 pt-2 text-xs">
-            <div className="flex justify-between items-baseline">
-              <span className="text-ink/60">Total Investment:</span>
-              <span className="num font-bold text-ink">{formatTaka(scenario.totalInvestment)}</span>
-            </div>
-            <div className="flex justify-between items-baseline">
-              <span className="text-ink/60">Expected Revenue:</span>
-              <span className="num font-bold text-ink">{formatTaka(scenario.expectedRevenue)}</span>
-            </div>
-            <div className="flex justify-between items-baseline">
-              <span className="text-ink/60">Expected Gross Profit:</span>
-              <span className="num font-bold text-em-700">+{formatTaka(scenario.expectedGrossProfit)}</span>
-            </div>
-            <div className="flex justify-between items-baseline">
-              <span className="text-ink/60">Expected Margin:</span>
-              <span className="num font-extrabold text-ink">{tNum(scenario.expectedMarginPct)}%</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="pt-2 border-t border-nv-100 text-[11px] space-y-1">
-          {scenario.hasEnoughHistory ? (
-            <>
-              <div className="flex justify-between text-ink/70">
-                <span>Historical Sales Rate:</span>
-                <span className="font-semibold text-ink">{tNum(scenario.historicalSalesRatePerDay)} /day</span>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <span className={label}>{isBn ? "Tɔ boɔ / bɔkiso" : "Buy price / pack"}</span>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-ink/45">₵</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    inputMode="decimal"
+                    value={editing.row.costPerPack}
+                    onChange={e => update(editing.row.key, { costPerPack: num(e.target.value) })}
+                    className={`${field} pl-7`}
+                  />
+                </div>
               </div>
-              <div className="flex justify-between text-ink font-semibold">
-                <span>Estimated Sell-Through:</span>
-                <span className="text-em-700">~{tNum(scenario.estimatedSellThroughDays)} days</span>
+              <div>
+                <span className={label}>{isBn ? "Tɔn boɔ / baako" : "Sell price / unit"}</span>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-ink/45">₵</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    inputMode="decimal"
+                    value={editing.row.sellPrice}
+                    onChange={e => update(editing.row.key, { sellPrice: num(e.target.value) })}
+                    className={`${field} pl-7`}
+                  />
+                </div>
               </div>
-              <p className="text-[10px] text-ink/40 italic pt-0.5">Projected based on previous sales.</p>
-            </>
-          ) : (
-            <div className="p-2 bg-amber-50/60 rounded-xl border border-amber-200/60 text-amber-900 text-[11px] space-y-0.5">
-              <span className="font-semibold block">Notice</span>
-              <p className="text-[10px] text-amber-800">Not enough sales history for a reliable estimate.</p>
             </div>
-          )}
-        </div>
-      </div>
-    );
-  };
-
-  return (
-    <div className="max-w-4xl mx-auto p-3 sm:p-5 space-y-4 pb-28 lg:pb-12 select-none">
-      {/* Header */}
-      <div className="flex items-center justify-between bg-white px-4 py-3 rounded-2xl border border-nv-200 shadow-2xs">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={handleBack}
-            className="w-9 h-9 rounded-full bg-nv-100 hover:bg-nv-200 active:bg-nv-300 flex items-center justify-center text-ink transition-colors cursor-pointer"
-            title={isBn ? "San Kɔ Akyi" : "Go Back"}
-          >
-            <ArrowLeft size={18} />
-          </button>
-          <div>
-            <h1 className="font-display font-bold text-base text-ink">
-              {isBn ? "Dodow a Wotɔ Ho Nhwehwɛmu (Stock Volume Prediction)" : "Stock Volume Prediction"}
-            </h1>
-            <p className="text-[11px] text-ink/60">
-              {isBn ? "Hwɛ sika ne mfasoɔ ansa na woatɔ nnoɔma afi holesela" : "Estimate investment, revenue, margin and sell-through duration before ordering"}
-            </p>
+            <div className="rounded-xl bg-nv-50 border border-nv-100 px-3.5 text-xs divide-y divide-nv-100">
+              {line(isBn ? "Ka baako" : "Cost per unit", formatTaka(Math.round((editing.row.costPerPack / Math.max(1, editing.row.unitsPerPack)) * 100) / 100))}
+              {line(
+                isBn ? "Mfasoɔ" : "Margin",
+                `${tNum(editing.result.marginPct)}%`,
+                editing.result.marginPct > 0 ? "text-em-700" : "text-ink"
+              )}
+            </div>
+            {editing.product && (
+              <button
+                onClick={() => editing.product && changeProduct(editing.row.key, editing.product.id)}
+                className="text-xs font-semibold text-ink/55 hover:text-ink cursor-pointer"
+              >
+                {isBn ? "San fa stock boɔ no" : "Reset to stock prices"}
+              </button>
+            )}
           </div>
-        </div>
-      </div>
-
-      {/* Input Parameters Box */}
-      <div className="bg-white p-4 rounded-2xl border border-nv-200 shadow-2xs space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {/* Product Selector */}
-          <div>
-            <label className="text-xs font-bold text-ink block mb-1">
-              Select Product:
-            </label>
-            <select
-              value={productId}
-              onChange={e => {
-                setProductId(Number(e.target.value));
-                setCustomCost("");
-                setCustomSellPrice("");
-              }}
-              className="w-full py-2 px-3 bg-nv-50 border border-nv-200 rounded-xl text-xs text-ink font-semibold focus:border-em-600 focus:outline-hidden"
-            >
-              {products.map(p => (
-                <option key={p.id} value={p.id}>
-                  {cleanProductName(p.name)} ({p.unit})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Unit Cost Input */}
-          <div>
-            <label className="text-xs font-bold text-ink block mb-1">
-              Purchase Cost (₵ per {selectedProduct?.unit || "unit"}):
-            </label>
-            <input
-              type="number"
-              min="0"
-              value={unitCost}
-              onChange={e => setCustomCost(Number(e.target.value))}
-              placeholder="120"
-              className="num w-full py-2 px-3 bg-nv-50 border border-nv-200 rounded-xl text-xs text-ink font-semibold focus:border-em-600 focus:outline-hidden"
-            />
-          </div>
-
-          {/* Selling Price Input */}
-          <div>
-            <label className="text-xs font-bold text-ink block mb-1">
-              Expected Selling Price (₵):
-            </label>
-            <input
-              type="number"
-              min="0"
-              value={sellingPrice}
-              onChange={e => setCustomSellPrice(Number(e.target.value))}
-              placeholder="150"
-              className="num w-full py-2 px-3 bg-nv-50 border border-nv-200 rounded-xl text-xs text-ink font-semibold focus:border-em-600 focus:outline-hidden"
-            />
-          </div>
-        </div>
-
-        {/* Clear Notice / Disclaimer */}
-        <div className="flex items-center gap-2 p-2.5 bg-nv-50 rounded-xl border border-nv-200/80 text-[11px] text-ink/70">
-          <Info size={15} className="flex-shrink-0 text-nv-500" />
-          <span>
-            Predictions are <strong>projected estimates</strong> based on previous sales history. Results are not guaranteed.
-          </span>
-        </div>
-      </div>
-
-      {/* 3 Quantity Comparison Cards (e.g. 2 cartons vs 5 cartons vs 10 cartons) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {renderScenarioCard("Option A (Small)", scenarioA, setQtyA)}
-        {renderScenarioCard("Option B (Standard)", scenarioB, setQtyB)}
-        {renderScenarioCard("Option C (Bulk)", scenarioC, setQtyC)}
-      </div>
+        )}
+      </BottomSheet>
     </div>
   );
 }

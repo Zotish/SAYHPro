@@ -143,20 +143,20 @@ export default function CustomerStorefront({
   const [wishlist, setWishlist] = useState<number[]>([]);
 
   // Derived Values
-  const storeUrl = `https://${storefront.subdomain || "bhaibhaistore"}.sayhpro.com`;
+  const storeUrl = `https://${storefront.subdomain || "bhaibhaistore"}.haid.app`;
 
   // Categories list extracted from products with Amazon-style circular badge icons
   const categories = useMemo(() => {
     const unique = Array.from(new Set(products.map(p => p.category)));
     return [
-      { id: "all", name: "All Items", nameBn: "Nnoɔma Nyinaa", icon: "🛒", bg: "bg-teal-50 text-teal-700" },
-      { id: "deals", name: "Today's Deals", nameBn: "Deals a Ɛyɛ Soronko", icon: "🔥", bg: "bg-red-50 text-red-600", badge: "20% OFF" },
+      { id: "all", name: "All Items", nameBn: "Nnoɔma Nyinaa", icon: "🛒", bg: "bg-em-50 text-ink" },
+      { id: "deals", name: "Today's Deals", nameBn: "Deals a Ɛyɛ Soronko", icon: "🔥", bg: "bg-em-50 text-ink", badge: "20% OFF" },
       ...unique.map(cat => ({
         id: cat,
         name: cat,
         nameBn: cat === "Grocery" ? "Nnuane & Provisions" : cat === "Dairy" ? "Nufusuo & Dairy" : cat === "Snacks" ? "Biscuits & Snacks" : cat === "Beverages" ? "Nsa & Anonneɛ" : cat === "Personal Care" ? "Ahosiesie Nnoɔma" : cat === "Household" ? "Ofie Nnoɔma" : cat,
         icon: cat === "Grocery" ? "🌾" : cat === "Dairy" ? "🥛" : cat === "Snacks" ? "🍿" : cat === "Beverages" ? "🧃" : cat === "Personal Care" ? "🧴" : "📦",
-        bg: cat === "Grocery" ? "bg-amber-50 text-amber-700" : cat === "Dairy" ? "bg-blue-50 text-blue-700" : cat === "Snacks" ? "bg-orange-50 text-orange-700" : "bg-purple-50 text-purple-700",
+        bg: cat === "Grocery" ? "bg-em-50 text-ink" : cat === "Dairy" ? "bg-em-50 text-ink" : cat === "Snacks" ? "bg-em-50 text-ink" : "bg-em-50 text-ink",
         badge: undefined
       }))
     ];
@@ -344,7 +344,7 @@ export default function CustomerStorefront({
 
 
   return (
-    <div className="min-h-screen bg-white flex flex-col font-sans select-none antialiased text-[#0f1111]">
+    <div className="min-h-screen bg-white flex flex-col font-sans select-none antialiased text-ink">
       {/* ========================================================================= */}
       {/* MAIN MOBILE WEB CONTAINER                                                 */}
       {/* ========================================================================= */}
@@ -354,14 +354,14 @@ export default function CustomerStorefront({
           {/* ========================================================================= */}
           {/* AMAZON MOBILE APP HEADER (STICKY WITH INTEGRATED TOP-LEFT BACK ARROW)     */}
           {/* ========================================================================= */}
-          <header className="bg-gradient-to-r from-[#84d8d8] via-[#88ded9] to-[#99e2d0] text-[#0f1111] shadow-xs flex-shrink-0 z-30 sticky top-0">
+          <header className="bg-gradient-to-r from-em-200 via-em-100 to-em-200 text-ink shadow-xs flex-shrink-0 z-30 sticky top-0">
             {/* Top row: Back arrow, Shop Brand Identity & Search bar */}
             <div className="px-2.5 sm:px-3 pt-2 pb-1.5 flex items-center gap-1.5">
               {/* ALWAYS VISIBLE BACK ARROW BUTTON DIRECTLY IN HEADER */}
               {onBack && (
                 <button
                   onClick={onBack}
-                  className="w-8 h-8 rounded-lg bg-black/15 hover:bg-black/25 active:bg-black/35 text-[#0f1111] flex items-center justify-center flex-shrink-0 cursor-pointer shadow-2xs transition-colors"
+                  className="w-8 h-8 rounded-lg bg-black/15 hover:bg-black/25 active:bg-black/35 text-ink flex items-center justify-center flex-shrink-0 cursor-pointer shadow-2xs transition-colors"
                   title={isBn ? "San Kɔ Akyi" : "Back to Admin"}
                 >
                   <ArrowLeft size={18} />
@@ -371,7 +371,7 @@ export default function CustomerStorefront({
               {/* Store Name Badge */}
               <div
                 onClick={() => setActiveTab("home")}
-                className="flex items-center flex-shrink-0 bg-[#131921] text-[#febd69] px-2 py-1.5 rounded-md shadow-xs border border-white/15 cursor-pointer hover:bg-black transition-colors"
+                className="flex items-center flex-shrink-0 bg-em-950 text-em-300 px-2 py-1.5 rounded-md shadow-xs border border-white/15 cursor-pointer hover:bg-black transition-colors"
                 title={settings.shopName}
               >
                 <span className="text-xs font-black tracking-tight truncate max-w-[70px] sm:max-w-[100px]">
@@ -381,8 +381,8 @@ export default function CustomerStorefront({
 
               {/* Amazon App Search Box with Camera & Mic */}
               <div className="flex-1 relative min-w-0">
-                <div className="flex items-center bg-white rounded-lg shadow-xs border border-gray-300 hover:border-gray-400 focus-within:ring-2 focus-within:ring-[#f08804] px-2 py-1.5 transition-all">
-                  <Search size={15} className="text-gray-600 mr-1.5 flex-shrink-0" />
+                <div className="flex items-center bg-white rounded-lg shadow-xs border border-nv-300 hover:border-nv-400 focus-within:ring-2 focus-within:ring-em-500 px-2 py-1.5 transition-all">
+                  <Search size={15} className="text-ink/65 mr-1.5 flex-shrink-0" />
                   <input
                     type="text"
                     value={searchQuery}
@@ -392,17 +392,17 @@ export default function CustomerStorefront({
                         ? `Search ${settings.shopName}`
                         : `Search ${settings.shopName}`
                     }
-                    className="w-full bg-transparent text-xs text-[#0f1111] placeholder-gray-500 outline-none font-normal min-w-0"
+                    className="w-full bg-transparent text-xs text-ink placeholder-gray-500 outline-none font-normal min-w-0"
                   />
                   {searchQuery && (
-                    <button onClick={() => setSearchQuery("")} className="text-gray-400 hover:text-gray-700 mr-1">
+                    <button onClick={() => setSearchQuery("")} className="text-ink/40 hover:text-ink/75 mr-1">
                       <X size={13} />
                     </button>
                   )}
                   {/* Camera / Scan icon */}
                   <button
                     onClick={() => setIsMediaSearchOpen("camera")}
-                    className="p-0.5 text-gray-500 hover:text-[#0f1111] transition-colors flex-shrink-0"
+                    className="p-0.5 text-ink/55 hover:text-ink transition-colors flex-shrink-0"
                     title="Scan image or barcode"
                   >
                     <Camera size={15} />
@@ -410,7 +410,7 @@ export default function CustomerStorefront({
                   {/* Mic / Alexa icon */}
                   <button
                     onClick={() => setIsMediaSearchOpen("voice")}
-                    className="p-0.5 text-gray-500 hover:text-[#0f1111] transition-colors flex-shrink-0"
+                    className="p-0.5 text-ink/55 hover:text-ink transition-colors flex-shrink-0"
                     title="Voice search"
                   >
                     <Mic size={15} />
@@ -441,7 +441,7 @@ export default function CustomerStorefront({
                     message: liveCustomerUrl,
                   });
                 }}
-                className="w-7 h-7 flex items-center justify-center text-gray-800 hover:text-black flex-shrink-0 cursor-pointer"
+                className="w-7 h-7 flex items-center justify-center text-ink hover:text-black flex-shrink-0 cursor-pointer"
                 title="Share Store Link"
               >
                 <Share2 size={16} />
@@ -451,10 +451,10 @@ export default function CustomerStorefront({
             {/* Amazon App Sub-bar: Dynamic Location & Customer Indicator */}
             <div
               onClick={() => setIsLocationModalOpen(true)}
-              className="bg-[#c4eded] hover:bg-[#b5e7e7] px-3 py-1.5 flex items-center justify-between text-xs text-[#0f1111] cursor-pointer transition-colors border-t border-[#b1e3e3]"
+              className="bg-em-100 hover:bg-em-200 px-3 py-1.5 flex items-center justify-between text-xs text-ink cursor-pointer transition-colors border-t border-em-200"
             >
               <div className="flex items-center gap-1.5 min-w-0">
-                <MapPin size={13} className="text-[#0f1111] flex-shrink-0" />
+                <MapPin size={13} className="text-ink flex-shrink-0" />
                 <span className="truncate text-[11px] font-medium">
                   {isBn ? "De kɔ:" : "Deliver to"}{" "}
                   {customer.isRegistered && customer.name ? (
@@ -463,11 +463,11 @@ export default function CustomerStorefront({
                     <strong className="font-bold">{selectedLocation}</strong>
                   )}
                 </span>
-                <ChevronDown size={12} className="text-gray-700" />
+                <ChevronDown size={12} className="text-ink/75" />
               </div>
 
-              <div className="flex items-center gap-1 text-[10px] bg-white/70 px-1.5 py-0.5 rounded font-bold text-teal-900 flex-shrink-0">
-                <Zap size={10} className="fill-amber-500 text-amber-500" />
+              <div className="flex items-center gap-1 text-[10px] bg-white/70 px-1.5 py-0.5 rounded font-bold text-ink flex-shrink-0">
+                <Zap size={10} className="fill-em-500 text-ink" />
                 <span>{isBn ? "Dɔnhwerew 45 Express" : "45m Express"}</span>
               </div>
             </div>
@@ -476,7 +476,7 @@ export default function CustomerStorefront({
           {/* ========================================================================= */}
           {/* 4. MAIN SCROLLABLE APP VIEW BODY                                          */}
           {/* ========================================================================= */}
-          <main className="flex-1 overflow-y-auto bg-[#eaeded] scroll-smooth pb-16">
+          <main className="flex-1 overflow-y-auto bg-nv-100 scroll-smooth pb-16">
             {/* TAB 1: HOME SCREEN (MAIN AMAZON SHOPPING FEED) */}
             {activeTab === "home" && (
               <div className="space-y-2.5">
@@ -498,20 +498,20 @@ export default function CustomerStorefront({
                           <div
                             className={`w-14 h-14 rounded-full flex items-center justify-center text-xl shadow-xs transition-all relative ${
                               isActive
-                                ? "ring-2 ring-[#f08804] ring-offset-2 bg-[#fff8e7] scale-105"
-                                : "bg-gray-100 hover:bg-gray-200"
+                                ? "ring-2 ring-em-500 ring-offset-2 bg-em-50 scale-105"
+                                : "bg-nv-100 hover:bg-nv-200"
                             }`}
                           >
                             <span>{cat.icon}</span>
                             {cat.badge && (
-                              <span className="absolute -top-1 -right-1 bg-[#cc0c39] text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full uppercase">
+                              <span className="absolute -top-1 -right-1 bg-em-700 text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full uppercase">
                                 {cat.badge}
                               </span>
                             )}
                           </div>
                           <span
                             className={`text-[11px] text-center font-medium max-w-[68px] truncate leading-tight ${
-                              isActive ? "text-[#c45500] font-bold" : "text-[#0f1111]"
+                              isActive ? "text-em-700 font-bold" : "text-ink"
                             }`}
                           >
                             {isBn ? cat.nameBn : cat.name}
@@ -524,11 +524,11 @@ export default function CustomerStorefront({
 
                 {/* 4.2 AMAZON APP HERO PROMO CAROUSEL CARD */}
                 <div className="px-2">
-                  <div className="bg-gradient-to-r from-[#232f3e] via-[#1b2533] to-[#37475a] text-white rounded-xl p-4 shadow-sm relative overflow-hidden">
-                    <div className="absolute top-0 right-0 w-36 h-36 bg-[#febd69]/15 rounded-full blur-2xl pointer-events-none" />
+                  <div className="bg-gradient-to-r from-em-900 via-em-950 to-em-800 text-white rounded-xl p-4 shadow-sm relative overflow-hidden">
+                    <div className="absolute top-0 right-0 w-36 h-36 bg-em-300/15 rounded-full blur-2xl pointer-events-none" />
 
                     <div className="relative z-10 space-y-1.5">
-                      <div className="inline-flex items-center gap-1 bg-[#cc0c39] text-white text-[10px] font-black uppercase px-2 py-0.5 rounded">
+                      <div className="inline-flex items-center gap-1 bg-em-700 text-white text-[10px] font-black uppercase px-2 py-0.5 rounded">
                         <Tag size={10} />
                         <span>{isBn ? "AKORA KƐSEƐ SALES" : "SUPER VALUE DAYS"}</span>
                       </div>
@@ -539,7 +539,7 @@ export default function CustomerStorefront({
                           : "Save Up to 40% on Daily Groceries & Essentials"}
                       </h2>
 
-                      <p className="text-[11px] text-gray-300 font-medium">
+                      <p className="text-[11px] text-em-200 font-medium">
                         {isBn
                           ? "⚡ ₵ 100 nnoɔma a wotɔ no, yɛde brɛ wo kwa ntɛmntɛm."
                           : "⚡ FREE Doorstep Delivery on orders above ₵ 100."}
@@ -551,11 +551,11 @@ export default function CustomerStorefront({
                             setSelectedCategory("all");
                             setDealsOnly(true);
                           }}
-                          className="bg-[#ffd814] hover:bg-[#f7ca00] text-[#0f1111] text-xs font-bold px-3.5 py-1.5 rounded-full shadow-xs cursor-pointer"
+                          className="bg-em-300 hover:bg-em-400 text-ink text-xs font-bold px-3.5 py-1.5 rounded-full shadow-xs cursor-pointer"
                         >
                           {isBn ? "Hwɛ Deals Nyinaa" : "Explore Deals"}
                         </button>
-                        <span className="text-[10px] text-gray-300 font-mono">Code: SAVE50</span>
+                        <span className="text-[10px] text-em-200 font-mono">Code: SAVE50</span>
                       </div>
                     </div>
                   </div>
@@ -565,18 +565,18 @@ export default function CustomerStorefront({
                 <div className="bg-white py-3 px-3 shadow-2xs">
                   <div className="flex items-center justify-between mb-2.5">
                     <div>
-                      <h3 className="text-sm font-extrabold text-[#0f1111] flex items-center gap-1.5">
-                        <span className="text-[#cc0c39]">🔥</span>
+                      <h3 className="text-sm font-extrabold text-ink flex items-center gap-1.5">
+                        <span className="text-ink">🔥</span>
                         <span>{isBn ? "Ɛnnɛ Deals a Ɛyɛ Soronko" : "Deals of the Day"}</span>
                       </h3>
-                      <p className="text-[10px] text-gray-500">{isBn ? "Tekyerɛma titiriw berɛ kakra bi mu" : "Limited-time savings on essentials"}</p>
+                      <p className="text-[10px] text-ink/55">{isBn ? "Tekyerɛma titiriw berɛ kakra bi mu" : "Limited-time savings on essentials"}</p>
                     </div>
                     <button
                       onClick={() => {
                         setSelectedCategory("deals");
                         setDealsOnly(true);
                       }}
-                      className="text-xs text-[#007185] hover:text-[#c45500] font-bold cursor-pointer"
+                      className="text-xs text-em-700 hover:text-em-700 font-bold cursor-pointer"
                     >
                       {isBn ? "Hwɛ deals nyinaa >" : "See all deals >"}
                     </button>
@@ -586,36 +586,36 @@ export default function CustomerStorefront({
                     {dealProducts.map(deal => (
                       <div
                         key={deal.id}
-                        className="w-36 flex-shrink-0 bg-white border border-gray-200 rounded-lg p-2.5 flex flex-col justify-between hover:shadow-md transition-shadow relative"
+                        className="w-36 flex-shrink-0 bg-white border border-nv-200 rounded-lg p-2.5 flex flex-col justify-between hover:shadow-md transition-shadow relative"
                       >
                         {/* Red Deal Badge */}
                         <div className="mb-1.5">
-                          <span className="bg-[#cc0c39] text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded-xs uppercase">
+                          <span className="bg-em-700 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded-xs uppercase">
                             {deal.discountPercent}% off
                           </span>
-                          <span className="ml-1 text-[9px] text-[#cc0c39] font-bold">Deal</span>
+                          <span className="ml-1 text-[9px] text-ink font-bold">Deal</span>
                         </div>
 
                         {/* Image Thumbnail */}
                         <div
                           onClick={() => setQuickViewProduct(deal)}
-                          className="h-24 bg-[#f7f7f7] rounded-md flex items-center justify-center text-4xl cursor-pointer mb-2 hover:scale-105 transition-transform overflow-hidden"
+                          className="h-24 bg-nv-50 rounded-md flex items-center justify-center text-4xl cursor-pointer mb-2 hover:scale-105 transition-transform overflow-hidden"
                         >
                           {renderProductImage(deal.image, "text-4xl")}
                         </div>
 
                         {/* Title & Price */}
                         <div>
-                          <div className="text-[11px] font-semibold text-[#0f1111] line-clamp-2 leading-tight mb-1">
+                          <div className="text-[11px] font-semibold text-ink line-clamp-2 leading-tight mb-1">
                             {isBn ? deal.nameBn || deal.name : deal.name}
                           </div>
 
                           <div className="flex items-baseline gap-1">
-                            <span className="text-xs font-bold text-[#0f1111]">{formatTaka(deal.sellPrice)}</span>
-                            <span className="text-[10px] text-gray-400 line-through">₵{deal.mrp}</span>
+                            <span className="text-xs font-bold text-ink">{formatTaka(deal.sellPrice)}</span>
+                            <span className="text-[10px] text-ink/40 line-through">₵{deal.mrp}</span>
                           </div>
 
-                          <div className="text-[9px] text-emerald-700 font-bold mt-0.5">
+                          <div className="text-[9px] text-em-700 font-bold mt-0.5">
                             ✓express Delivery
                           </div>
                         </div>
@@ -623,7 +623,7 @@ export default function CustomerStorefront({
                         {/* Yellow Amazon Button */}
                         <button
                           onClick={() => addToCart(deal, 1)}
-                          className="mt-2 w-full bg-[#ffd814] hover:bg-[#f7ca00] active:bg-[#f0b800] text-[#0f1111] text-[11px] font-bold py-1.5 rounded-full border border-[#fcd200] shadow-2xs transition-transform active:scale-95 cursor-pointer"
+                          className="mt-2 w-full bg-em-300 hover:bg-em-400 active:bg-em-400 text-ink text-[11px] font-bold py-1.5 rounded-full border border-em-400 shadow-2xs transition-transform active:scale-95 cursor-pointer"
                         >
                           {isBn ? "Fa Ka Ho" : "Add"}
                         </button>
@@ -633,9 +633,9 @@ export default function CustomerStorefront({
                 </div>
 
                 {/* 4.4 FILTER & SORT BAR (AMAZON APP STYLE) */}
-                <div className="bg-white px-3 py-2 flex items-center justify-between text-xs border-y border-gray-200">
+                <div className="bg-white px-3 py-2 flex items-center justify-between text-xs border-y border-nv-200">
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-[#0f1111]">
+                    <span className="font-bold text-ink">
                       {isBn ? `${tNum(filteredProducts.length)} nnoɔma a yɛahunu` : `${filteredProducts.length} Results`}
                     </span>
                     {selectedCategory !== "all" && (
@@ -644,7 +644,7 @@ export default function CustomerStorefront({
                           setSelectedCategory("all");
                           setDealsOnly(false);
                         }}
-                        className="text-[10px] text-[#007185] hover:underline"
+                        className="text-[10px] text-em-700 hover:underline"
                       >
                         (Clear filter)
                       </button>
@@ -656,7 +656,7 @@ export default function CustomerStorefront({
                     <select
                       value={sortBy}
                       onChange={e => setSortBy(e.target.value as any)}
-                      className="bg-gray-100 hover:bg-gray-200 text-[#0f1111] text-[11px] font-medium py-1 px-2 rounded border border-gray-300 outline-none cursor-pointer"
+                      className="bg-nv-100 hover:bg-nv-200 text-ink text-[11px] font-medium py-1 px-2 rounded border border-nv-300 outline-none cursor-pointer"
                     >
                       <option value="featured">{isBn ? "Nea Nnipa Pɛ Pa Ara" : "Featured"}</option>
                       <option value="price-asc">{isBn ? "Boɔ a Ɛba Fam Kane" : "Price: Low to High"}</option>
@@ -669,8 +669,8 @@ export default function CustomerStorefront({
                       onClick={() => setInStockOnly(!inStockOnly)}
                       className={`px-2 py-1 rounded text-[11px] font-bold border transition-colors cursor-pointer ${
                         inStockOnly
-                          ? "bg-[#007185] text-white border-[#007185]"
-                          : "bg-white text-gray-700 border-gray-300 hover:bg-gray-50"
+                          ? "bg-em-700 text-white border-em-700"
+                          : "bg-white text-ink/75 border-nv-300 hover:bg-nv-50"
                       }`}
                     >
                       {isBn ? "Akorae Wɔ Hɔ" : "In Stock"}
@@ -693,21 +693,21 @@ export default function CustomerStorefront({
                       return (
                         <div
                           key={product.id}
-                          className="bg-white rounded-lg border border-gray-200 overflow-hidden flex flex-col justify-between hover:shadow-md transition-shadow relative p-2.5"
+                          className="bg-white rounded-lg border border-nv-200 overflow-hidden flex flex-col justify-between hover:shadow-md transition-shadow relative p-2.5"
                         >
                           {/* Top Badges: Store's Choice / Best Seller */}
                           <div className="flex items-start justify-between gap-1 mb-1 min-h-[22px]">
                             {isStoresChoice ? (
-                              <div className="bg-[#232f3e] text-white text-[9px] font-black px-1.5 py-0.5 rounded-xs flex items-center gap-1">
-                                <span className="text-[#febd69]">Store's</span>
+                              <div className="bg-em-900 text-white text-[9px] font-black px-1.5 py-0.5 rounded-xs flex items-center gap-1">
+                                <span className="text-em-300">Store's</span>
                                 <span>Choice</span>
                               </div>
                             ) : isBestSeller ? (
-                              <div className="bg-[#e67a00] text-white text-[9px] font-black px-1.5 py-0.5 rounded-xs">
+                              <div className="bg-em-500 text-white text-[9px] font-black px-1.5 py-0.5 rounded-xs">
                                 #1 Best Seller
                               </div>
                             ) : hasDiscount ? (
-                              <div className="bg-[#cc0c39] text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded-xs">
+                              <div className="bg-em-700 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded-xs">
                                 -{discountPct}% Deal
                               </div>
                             ) : (
@@ -717,12 +717,12 @@ export default function CustomerStorefront({
                             {/* Wishlist Heart */}
                             <button
                               onClick={() => toggleWishlist(product.id)}
-                              className="w-6 h-6 rounded-full flex items-center justify-center text-gray-400 hover:text-red-500 cursor-pointer"
+                              className="w-6 h-6 rounded-full flex items-center justify-center text-ink/40 hover:text-ink cursor-pointer"
                               title="Add to Wishlist"
                             >
                               <Heart
                                 size={15}
-                                className={isWish ? "fill-red-500 text-red-500" : "text-gray-400"}
+                                className={isWish ? "fill-em-500 text-ink" : "text-ink/40"}
                               />
                             </button>
                           </div>
@@ -730,11 +730,11 @@ export default function CustomerStorefront({
                           {/* Product Image Box */}
                           <div
                             onClick={() => setQuickViewProduct(product)}
-                            className="h-32 bg-[#f8f8f8] rounded-md flex items-center justify-center text-5xl relative cursor-pointer group mb-2 overflow-hidden"
+                            className="h-32 bg-nv-50 rounded-md flex items-center justify-center text-5xl relative cursor-pointer group mb-2 overflow-hidden"
                           >
                             {renderProductImage(product.image, "text-5xl group-hover:scale-110 transition-transform duration-200")}
                             {product.stock <= 5 && product.stock > 0 && (
-                              <span className="absolute bottom-1 left-1 bg-red-100 text-red-700 text-[8px] font-bold px-1 rounded">
+                              <span className="absolute bottom-1 left-1 bg-em-100 text-ink text-[8px] font-bold px-1 rounded">
                                 {isBn ? `${product.stock} pɛ na aka` : `Only ${product.stock} left`}
                               </span>
                             )}
@@ -743,28 +743,28 @@ export default function CustomerStorefront({
                           {/* Product Information */}
                           <div className="space-y-1">
                             {/* Brand / Category */}
-                            <div className="text-[10px] text-gray-500 uppercase tracking-wider font-semibold truncate">
+                            <div className="text-[10px] text-ink/55 uppercase tracking-wider font-semibold truncate">
                               {product.brand || product.category}
                             </div>
 
                             {/* Product Title */}
                             <h4
                               onClick={() => setQuickViewProduct(product)}
-                              className="text-xs font-semibold text-[#0f1111] line-clamp-2 leading-tight cursor-pointer hover:text-[#007185]"
+                              className="text-xs font-semibold text-ink line-clamp-2 leading-tight cursor-pointer hover:text-em-700"
                             >
                               {isBn ? product.nameBn || product.name : product.name}
                             </h4>
 
                             {/* Amazon Star Rating */}
                             <div className="flex items-center gap-1 text-[11px]">
-                              <div className="flex text-[#de7921]">
-                                <Star size={11} className="fill-[#de7921]" />
-                                <Star size={11} className="fill-[#de7921]" />
-                                <Star size={11} className="fill-[#de7921]" />
-                                <Star size={11} className="fill-[#de7921]" />
-                                <Star size={11} className="fill-[#de7921]" />
+                              <div className="flex text-em-600">
+                                <Star size={11} className="fill-em-600" />
+                                <Star size={11} className="fill-em-600" />
+                                <Star size={11} className="fill-em-600" />
+                                <Star size={11} className="fill-em-600" />
+                                <Star size={11} className="fill-em-600" />
                               </div>
-                              <span className="text-[10px] text-[#007185] font-semibold hover:underline">
+                              <span className="text-[10px] text-em-700 font-semibold hover:underline">
                                 ({tNum(45 + (product.id * 17) % 350)})
                               </span>
                             </div>
@@ -773,14 +773,14 @@ export default function CustomerStorefront({
                             <div className="pt-0.5">
                               <div className="flex items-baseline gap-1 flex-wrap">
                                 {hasDiscount && (
-                                  <span className="text-xs font-light text-[#cc0c39]">-{discountPct}%</span>
+                                  <span className="text-xs font-light text-ink">-{discountPct}%</span>
                                 )}
-                                <span className="text-base font-extrabold text-[#0f1111]">
+                                <span className="text-base font-extrabold text-ink">
                                   {formatTaka(product.sellPrice)}
                                 </span>
                               </div>
                               {hasDiscount && (
-                                <div className="text-[10px] text-gray-500">
+                                <div className="text-[10px] text-ink/55">
                                   <span>M.R.P.: </span>
                                   <span className="line-through">₵{fakeMrp}</span>
                                 </div>
@@ -788,17 +788,17 @@ export default function CustomerStorefront({
                             </div>
 
                             {/* Prime / Express Delivery Badge */}
-                            <div className="flex items-center gap-1 text-[10px] text-[#0f1111] pt-0.5">
-                              <span className="text-[#007185] font-black italic">✓express</span>
-                              <span className="text-gray-600 truncate">{isBn ? "Yɛde bɛbrɛ wo ɔkyena" : "Get it by Tomorrow"}</span>
+                            <div className="flex items-center gap-1 text-[10px] text-ink pt-0.5">
+                              <span className="text-em-700 font-black italic">✓express</span>
+                              <span className="text-ink/65 truncate">{isBn ? "Yɛde bɛbrɛ wo ɔkyena" : "Get it by Tomorrow"}</span>
                             </div>
 
                             {/* In Stock Tag */}
                             <div className="text-[10px]">
                               {product.stock > 0 ? (
-                                <span className="text-[#007600] font-bold">{isBn ? "Akorae Wɔ Hɔ" : "In Stock"}</span>
+                                <span className="text-em-700 font-bold">{isBn ? "Akorae Wɔ Hɔ" : "In Stock"}</span>
                               ) : (
-                                <span className="text-[#b12704] font-bold">{isBn ? "Akorae Asa" : "Currently unavailable"}</span>
+                                <span className="text-ink font-bold">{isBn ? "Akorae Asa" : "Currently unavailable"}</span>
                               )}
                             </div>
                           </div>
@@ -806,19 +806,19 @@ export default function CustomerStorefront({
                           {/* Action Buttons: Yellow Amazon Button or Stepper */}
                           <div className="pt-2">
                             {qtyInCart > 0 ? (
-                              <div className="flex items-center justify-between bg-gray-100 rounded-full border border-gray-300 p-1">
+                              <div className="flex items-center justify-between bg-nv-100 rounded-full border border-nv-300 p-1">
                                 <button
                                   onClick={() => addToCart(product, -1)}
-                                  className="w-7 h-7 rounded-full bg-white text-gray-700 hover:bg-gray-200 flex items-center justify-center font-bold shadow-2xs cursor-pointer"
+                                  className="w-7 h-7 rounded-full bg-white text-ink/75 hover:bg-nv-200 flex items-center justify-center font-bold shadow-2xs cursor-pointer"
                                 >
-                                  {qtyInCart === 1 ? <Trash2 size={12} className="text-red-500" /> : <Minus size={12} />}
+                                  {qtyInCart === 1 ? <Trash2 size={12} className="text-ink" /> : <Minus size={12} />}
                                 </button>
-                                <span className="text-xs font-black text-[#0f1111]">
+                                <span className="text-xs font-black text-ink">
                                   {tNum(qtyInCart)}
                                 </span>
                                 <button
                                   onClick={() => addToCart(product, 1)}
-                                  className="w-7 h-7 rounded-full bg-[#ffd814] text-black hover:bg-[#f7ca00] flex items-center justify-center font-bold shadow-2xs cursor-pointer"
+                                  className="w-7 h-7 rounded-full bg-em-300 text-black hover:bg-em-400 flex items-center justify-center font-bold shadow-2xs cursor-pointer"
                                 >
                                   <Plus size={12} />
                                 </button>
@@ -829,8 +829,8 @@ export default function CustomerStorefront({
                                 disabled={product.stock <= 0}
                                 className={`w-full text-xs font-semibold py-2 px-3 rounded-full shadow-xs transition-transform active:scale-95 flex items-center justify-center gap-1 cursor-pointer ${
                                   product.stock > 0
-                                    ? "bg-[#ffd814] hover:bg-[#f7ca00] active:bg-[#f0b800] text-[#0f1111] border border-[#fcd200]"
-                                    : "bg-gray-200 text-gray-400 border border-gray-300 cursor-not-allowed"
+                                    ? "bg-em-300 hover:bg-em-400 active:bg-em-400 text-ink border border-em-400"
+                                    : "bg-nv-200 text-ink/40 border border-nv-300 cursor-not-allowed"
                                 }`}
                               >
                                 <span>{isBn ? "Fa Gu Kɛntɛn Mu" : "Add to Cart"}</span>
@@ -844,37 +844,37 @@ export default function CustomerStorefront({
                 </div>
 
                 {/* 4.6 TRUST BADGES & VALUE PROPOSITION */}
-                <div className="p-3 bg-white mx-2 rounded-xl border border-gray-200 space-y-3 mt-4">
-                  <h4 className="text-xs font-bold text-gray-800 uppercase tracking-wider text-center">
+                <div className="p-3 bg-white mx-2 rounded-xl border border-nv-200 space-y-3 mt-4">
+                  <h4 className="text-xs font-bold text-ink uppercase tracking-wider text-center">
                     {isBn ? `Adɛn nti na ɛsɛ sɛ wotɔ nnoɔma wɔ ${settings.shopName}?` : `Why Shop at ${settings.shopName}?`}
                   </h4>
                   <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="flex items-center gap-2 p-2 bg-gray-50 rounded-lg">
-                      <Truck size={18} className="text-[#007185] flex-shrink-0" />
+                    <div className="flex items-center gap-2 p-2 bg-nv-50 rounded-lg">
+                      <Truck size={18} className="text-em-700 flex-shrink-0" />
                       <div>
-                        <div className="font-bold text-[#0f1111]">{isBn ? "Delivery Ntɛmntɛm" : "Fast Delivery"}</div>
-                        <div className="text-[10px] text-gray-500">{isBn ? "Wɔ simma 45-60 ntam" : "Within 45-60 mins"}</div>
+                        <div className="font-bold text-ink">{isBn ? "Delivery Ntɛmntɛm" : "Fast Delivery"}</div>
+                        <div className="text-[10px] text-ink/55">{isBn ? "Wɔ simma 45-60 ntam" : "Within 45-60 mins"}</div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 p-2 bg-gray-50 rounded-lg">
-                      <ShieldCheck size={18} className="text-[#007600] flex-shrink-0" />
+                    <div className="flex items-center gap-2 p-2 bg-nv-50 rounded-lg">
+                      <ShieldCheck size={18} className="text-em-700 flex-shrink-0" />
                       <div>
-                        <div className="font-bold text-[#0f1111]">{isBn ? "100% Nnoɔma Pa" : "100% Genuine"}</div>
-                        <div className="text-[10px] text-gray-500">{isBn ? "Nnoɔma Pa a Wɔahwɛ Mu" : "Verified Quality"}</div>
+                        <div className="font-bold text-ink">{isBn ? "100% Nnoɔma Pa" : "100% Genuine"}</div>
+                        <div className="text-[10px] text-ink/55">{isBn ? "Nnoɔma Pa a Wɔahwɛ Mu" : "Verified Quality"}</div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 p-2 bg-gray-50 rounded-lg">
-                      <CreditCard size={18} className="text-[#f08804] flex-shrink-0" />
+                    <div className="flex items-center gap-2 p-2 bg-nv-50 rounded-lg">
+                      <CreditCard size={18} className="text-ink flex-shrink-0" />
                       <div>
-                        <div className="font-bold text-[#0f1111]">{isBn ? "Sika Pɔtee Delivery Akyi" : "Cash on Delivery"}</div>
-                        <div className="text-[10px] text-gray-500">{isBn ? "Tua sika wɔ wo fie" : "Pay at doorstep"}</div>
+                        <div className="font-bold text-ink">{isBn ? "Sika Pɔtee Delivery Akyi" : "Cash on Delivery"}</div>
+                        <div className="text-[10px] text-ink/55">{isBn ? "Tua sika wɔ wo fie" : "Pay at doorstep"}</div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 p-2 bg-gray-50 rounded-lg">
+                    <div className="flex items-center gap-2 p-2 bg-nv-50 rounded-lg">
                       <MessageCircle size={18} className="text-[#25D366] flex-shrink-0" />
                       <div>
-                        <div className="font-bold text-[#0f1111]">{isBn ? "WhatsApp Nkɔmmɔ" : "WhatsApp Chat"}</div>
-                        <div className="text-[10px] text-gray-500">{isBn ? "Mmuaeɛ ntɛm" : "Direct response"}</div>
+                        <div className="font-bold text-ink">{isBn ? "WhatsApp Nkɔmmɔ" : "WhatsApp Chat"}</div>
+                        <div className="text-[10px] text-ink/55">{isBn ? "Mmuaeɛ ntɛm" : "Direct response"}</div>
                       </div>
                     </div>
                   </div>
@@ -888,15 +888,15 @@ export default function CustomerStorefront({
                 {/* 2.1 Customer Profile Header Card */}
                 {customer.isRegistered && customer.name ? (
                   // REGISTERED CUSTOMER (Has placed an order or entered name)
-                  <div className="bg-gradient-to-r from-[#84d8d8] to-[#99e2d0] p-4 rounded-xl shadow-xs flex items-center justify-between">
+                  <div className="bg-gradient-to-r from-em-200 to-em-200 p-4 rounded-xl shadow-xs flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-full bg-[#131921] text-[#febd69] text-xl font-black flex items-center justify-center border border-white/30">
+                      <div className="w-12 h-12 rounded-full bg-em-950 text-em-300 text-xl font-black flex items-center justify-center border border-white/30">
                         {customer.name.slice(0, 1).toUpperCase()}
                       </div>
                       <div>
-                        <div className="text-[11px] text-teal-900 font-semibold">{isBn ? "Akwaaba," : "Hello,"}</div>
-                        <div className="text-base font-extrabold text-[#0f1111] leading-tight">{customer.name}</div>
-                        <div className="text-[11px] text-gray-700 font-mono mt-0.5">{customer.phone}</div>
+                        <div className="text-[11px] text-ink font-semibold">{isBn ? "Akwaaba," : "Hello,"}</div>
+                        <div className="text-base font-extrabold text-ink leading-tight">{customer.name}</div>
+                        <div className="text-[11px] text-ink/75 font-mono mt-0.5">{customer.phone}</div>
                       </div>
                     </div>
 
@@ -906,26 +906,26 @@ export default function CustomerStorefront({
                         setTempProfilePhone(customer.phone);
                         setIsEditProfileOpen(true);
                       }}
-                      className="text-xs font-bold text-[#007185] bg-white/80 hover:bg-white px-2.5 py-1 rounded-md shadow-2xs cursor-pointer"
+                      className="text-xs font-bold text-em-700 bg-white/80 hover:bg-white px-2.5 py-1 rounded-md shadow-2xs cursor-pointer"
                     >
                       {isBn ? "Sesa" : "Edit"}
                     </button>
                   </div>
                 ) : (
                   // GUEST SHOPPER BANNER (Zero signup barrier)
-                  <div className="bg-gradient-to-r from-[#84d8d8] to-[#99e2d0] p-4 rounded-xl shadow-xs space-y-2">
+                  <div className="bg-gradient-to-r from-em-200 to-em-200 p-4 rounded-xl shadow-xs space-y-2">
                     <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-full bg-white text-[#007185] text-xl font-bold flex items-center justify-center shadow-xs flex-shrink-0">
+                      <div className="w-12 h-12 rounded-full bg-white text-em-700 text-xl font-bold flex items-center justify-center shadow-xs flex-shrink-0">
                         <User size={24} />
                       </div>
                       <div>
-                        <div className="inline-block bg-teal-800 text-white text-[9px] font-extrabold px-1.5 py-0.2 rounded uppercase">
+                        <div className="inline-block bg-em-800 text-white text-[9px] font-extrabold px-1.5 py-0.2 rounded uppercase">
                           {isBn ? "Otɔfoɔ a Ɔbaa Kwa" : "Guest Shopper"}
                         </div>
-                        <h3 className="text-base font-extrabold text-[#0f1111] leading-tight">
+                        <h3 className="text-base font-extrabold text-ink leading-tight">
                           {isBn ? "Akwaaba, Yɛn Otɔfoɔ Pa! 👋" : "Welcome, Guest Customer! 👋"}
                         </h3>
-                        <p className="text-[11px] text-teal-950 font-medium leading-snug">
+                        <p className="text-[11px] text-ink font-medium leading-snug">
                           {isBn
                             ? "Password anaa sign-up biara nni ho. Tɔ nnoɔma ntɛm pa ara."
                             : "Shop directly without passwords or signup forms."}
@@ -953,10 +953,10 @@ export default function CustomerStorefront({
                         });
                       }
                     }}
-                    className="p-3 bg-white rounded-lg border border-gray-200 text-left hover:border-gray-400 transition-colors shadow-2xs cursor-pointer"
+                    className="p-3 bg-white rounded-lg border border-nv-200 text-left hover:border-nv-400 transition-colors shadow-2xs cursor-pointer"
                   >
-                    <div className="text-xs font-extrabold text-[#0f1111]">{isBn ? "Wo Ntɔdeɛ Nyinaa" : "Your Orders"}</div>
-                    <div className="text-[10px] text-gray-500 mt-0.5">
+                    <div className="text-xs font-extrabold text-ink">{isBn ? "Wo Ntɔdeɛ Nyinaa" : "Your Orders"}</div>
+                    <div className="text-[10px] text-ink/55 mt-0.5">
                       {customerOrders.length > 0
                         ? (isBn ? `${customerOrders.length} ntɔdeɛ a ɛrekɔ so` : `${customerOrders.length} active orders`)
                         : (isBn ? "Ntɔdeɛ biara nni hɔ" : "No orders placed yet")}
@@ -971,43 +971,43 @@ export default function CustomerStorefront({
                         message: `${wishlist.length} items in wishlist`,
                       });
                     }}
-                    className="p-3 bg-white rounded-lg border border-gray-200 text-left hover:border-gray-400 transition-colors shadow-2xs cursor-pointer"
+                    className="p-3 bg-white rounded-lg border border-nv-200 text-left hover:border-nv-400 transition-colors shadow-2xs cursor-pointer"
                   >
-                    <div className="text-xs font-extrabold text-[#0f1111]">{isBn ? "Nnoɔma a Wopɛ" : "Your Wishlist"}</div>
-                    <div className="text-[10px] text-gray-500 mt-0.5">{wishlist.length} {isBn ? "nnoɔma a wɔakora so" : "saved items"}</div>
+                    <div className="text-xs font-extrabold text-ink">{isBn ? "Nnoɔma a Wopɛ" : "Your Wishlist"}</div>
+                    <div className="text-[10px] text-ink/55 mt-0.5">{wishlist.length} {isBn ? "nnoɔma a wɔakora so" : "saved items"}</div>
                   </button>
 
                   <button
                     onClick={() => setIsLocationModalOpen(true)}
-                    className="p-3 bg-white rounded-lg border border-gray-200 text-left hover:border-gray-400 transition-colors shadow-2xs cursor-pointer"
+                    className="p-3 bg-white rounded-lg border border-nv-200 text-left hover:border-nv-400 transition-colors shadow-2xs cursor-pointer"
                   >
-                    <div className="text-xs font-extrabold text-[#0f1111]">{isBn ? "Delivery Beaeɛ" : "Delivery Area"}</div>
-                    <div className="text-[10px] text-gray-500 mt-0.5 truncate">{selectedLocation}</div>
+                    <div className="text-xs font-extrabold text-ink">{isBn ? "Delivery Beaeɛ" : "Delivery Area"}</div>
+                    <div className="text-[10px] text-ink/55 mt-0.5 truncate">{selectedLocation}</div>
                   </button>
 
                   <button
                     onClick={() => {
                       window.open(`https://wa.me/8801712345678?text=${encodeURIComponent(`Hello ${settings.shopName}, I have a question about shopping online!`)}`, "_blank");
                     }}
-                    className="p-3 bg-white rounded-lg border border-gray-200 text-left hover:border-gray-400 transition-colors shadow-2xs cursor-pointer"
+                    className="p-3 bg-white rounded-lg border border-nv-200 text-left hover:border-nv-400 transition-colors shadow-2xs cursor-pointer"
                   >
-                    <div className="text-xs font-extrabold text-[#007600] flex items-center gap-1">
+                    <div className="text-xs font-extrabold text-em-700 flex items-center gap-1">
                       <MessageCircle size={13} />
                       <span>{isBn ? "Otɔfoɔ Nhwɛsoɔ" : "Customer Care"}</span>
                     </div>
-                    <div className="text-[10px] text-gray-500 mt-0.5">{isBn ? "WhatsApp Mmoa Pɔtee" : "Direct WhatsApp Help"}</div>
+                    <div className="text-[10px] text-ink/55 mt-0.5">{isBn ? "WhatsApp Mmoa Pɔtee" : "Direct WhatsApp Help"}</div>
                   </button>
                 </div>
 
                 {/* 2.3 Order History Section */}
-                <div className="bg-white p-3.5 rounded-xl border border-gray-200 space-y-2.5">
+                <div className="bg-white p-3.5 rounded-xl border border-nv-200 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-extrabold text-[#0f1111] flex items-center gap-1.5">
-                      <Package size={14} className="text-[#007185]" />
+                    <h4 className="text-xs font-extrabold text-ink flex items-center gap-1.5">
+                      <Package size={14} className="text-em-700" />
                       <span>{isBn ? "Wo Ntɔdeɛ Nyinaa" : "Your Orders"}</span>
                     </h4>
                     {customerOrders.length > 0 && (
-                      <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-full">
+                      <span className="text-[10px] text-em-700 font-bold bg-em-50 px-2 py-0.5 rounded-full">
                         {tNum(customerOrders.length)} {isBn ? "Ntɔdeɛ Nyinaa" : "Orders"}
                       </span>
                     )}
@@ -1019,43 +1019,43 @@ export default function CustomerStorefront({
                       {customerOrders.map(order => (
                         <div
                           key={order.id}
-                          className="p-3 bg-gray-50 rounded-xl border border-gray-200 space-y-2"
+                          className="p-3 bg-nv-50 rounded-xl border border-nv-200 space-y-2"
                         >
                           <div className="flex items-center justify-between">
-                            <div className="font-extrabold text-xs text-[#0f1111]">
+                            <div className="font-extrabold text-xs text-ink">
                               #{order.id}
                             </div>
-                            <span className="text-[10px] text-gray-500 font-mono">
+                            <span className="text-[10px] text-ink/55 font-mono">
                               {order.date} • {order.time}
                             </span>
                           </div>
 
                           {/* Live Status Indicator */}
-                          <div className="flex items-center gap-1.5 text-xs text-emerald-700 font-bold bg-emerald-50/70 p-2 rounded-lg border border-emerald-200">
-                            <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
+                          <div className="flex items-center gap-1.5 text-xs text-em-700 font-bold bg-em-50/70 p-2 rounded-lg border border-em-200">
+                            <span className="w-2 h-2 rounded-full bg-em-600 animate-pulse" />
                             <span>
                               {isBn ? "Wɔagye Ntɔdeɛ No — Ɛrehyehyɛ wɔ dukan mu" : "Order Confirmed — Packing at store"}
                             </span>
                           </div>
 
                           {/* Item summary */}
-                          <div className="text-xs text-gray-600 space-y-1 pt-1">
+                          <div className="text-xs text-ink/65 space-y-1 pt-1">
                             {order.items.map((item, idx) => (
                               <div key={idx} className="flex justify-between items-center text-[11px]">
                                 <span className="truncate max-w-[200px] flex items-center gap-1">
                                   {renderProductImage(item.image, "text-xs", "w-4 h-4 object-contain inline-block")} {item.name} × {tNum(item.qty)}
                                 </span>
-                                <span className="font-bold text-[#0f1111]">
+                                <span className="font-bold text-ink">
                                   {formatTaka(item.price * item.qty)}
                                 </span>
                               </div>
                             ))}
                           </div>
 
-                          <div className="flex items-center justify-between pt-2 border-t border-gray-200">
-                            <div className="text-xs font-bold text-gray-700">
+                          <div className="flex items-center justify-between pt-2 border-t border-nv-200">
+                            <div className="text-xs font-bold text-ink/75">
                               {isBn ? "Akatua Nyinaa:" : "Total:"}{" "}
-                              <span className="text-sm font-black text-[#b12704]">{formatTaka(order.total)}</span>
+                              <span className="text-sm font-black text-ink">{formatTaka(order.total)}</span>
                             </div>
 
                             <button
@@ -1067,7 +1067,7 @@ export default function CustomerStorefront({
                                 });
                                 setActiveTab("cart");
                               }}
-                              className="bg-[#ffd814] hover:bg-[#f7ca00] text-[#0f1111] text-[11px] font-bold px-3 py-1 rounded-full border border-[#fcd200] shadow-2xs"
+                              className="bg-em-300 hover:bg-em-400 text-ink text-[11px] font-bold px-3 py-1 rounded-full border border-em-400 shadow-2xs"
                             >
                               {isBn ? "San Tɔ Bio" : "Buy Again"}
                             </button>
@@ -1077,19 +1077,19 @@ export default function CustomerStorefront({
                     </div>
                   ) : (
                     // EMPTY ORDERS STATE FOR GUEST
-                    <div className="p-4 text-center space-y-2 bg-gray-50 rounded-xl border border-dashed border-gray-300">
+                    <div className="p-4 text-center space-y-2 bg-nv-50 rounded-xl border border-dashed border-nv-300">
                       <div className="text-3xl">📦</div>
-                      <div className="text-xs font-bold text-[#0f1111]">
+                      <div className="text-xs font-bold text-ink">
                         {isBn ? "Ntɔdeɛ biara nni hɔ" : "No orders placed yet"}
                       </div>
-                      <p className="text-[11px] text-gray-500 max-w-xs mx-auto">
+                      <p className="text-[11px] text-ink/55 max-w-xs mx-auto">
                         {isBn
                           ? "Fa nnoɔma gu wo kɛntɛn mu na hyɛ ntɔdeɛ aseɛ. Wonhia akawnt biara!"
                           : "Add items to your cart and place an order. No account needed!"}
                       </p>
                       <button
                         onClick={() => setActiveTab("home")}
-                        className="mt-1 bg-[#ffd814] hover:bg-[#f7ca00] text-[#0f1111] text-xs font-bold px-4 py-1.5 rounded-full border border-[#fcd200] shadow-2xs cursor-pointer"
+                        className="mt-1 bg-em-300 hover:bg-em-400 text-ink text-xs font-bold px-4 py-1.5 rounded-full border border-em-400 shadow-2xs cursor-pointer"
                       >
                         {isBn ? "Firi Aseɛ Tɔ Nnoɔma" : "Start Shopping"}
                       </button>
@@ -1099,11 +1099,11 @@ export default function CustomerStorefront({
 
                 {/* 2.4 Track Previous Order with Phone (Guest Convenience) */}
                 {!customer.isRegistered && (
-                  <div className="bg-white p-3.5 rounded-xl border border-gray-200 space-y-2">
-                    <h4 className="text-xs font-extrabold text-[#0f1111]">
+                  <div className="bg-white p-3.5 rounded-xl border border-nv-200 space-y-2">
+                    <h4 className="text-xs font-extrabold text-ink">
                       {isBn ? "Woahyehyɛ ntɔdeɛ dedaw? Hwɛ gyinabea" : "Already placed an order? Track it"}
                     </h4>
-                    <p className="text-[11px] text-gray-500">
+                    <p className="text-[11px] text-ink/55">
                       {isBn
                         ? "Twerɛ wo fon nɔma sɛdeɛ wobɛhunu wo ntɔdeɛ gyinabea:"
                         : "Enter your phone number to look up past order status:"}
@@ -1114,7 +1114,7 @@ export default function CustomerStorefront({
                         value={phoneLookupInput}
                         onChange={e => setPhoneLookupInput(e.target.value)}
                         placeholder="024XXXXXXX"
-                        className="flex-1 text-xs p-2 rounded-lg border border-gray-300 outline-none font-mono"
+                        className="flex-1 text-xs p-2 rounded-lg border border-nv-300 outline-none font-mono"
                       />
                       <button
                         onClick={() => {
@@ -1153,7 +1153,7 @@ export default function CustomerStorefront({
                             });
                           }
                         }}
-                        className="bg-[#ffd814] hover:bg-[#f7ca00] text-[#0f1111] text-xs font-bold px-3 py-2 rounded-lg border border-[#fcd200]"
+                        className="bg-em-300 hover:bg-em-400 text-ink text-xs font-bold px-3 py-2 rounded-lg border border-em-400"
                       >
                         {isBn ? "Hwɛ Gyinabea" : "Track"}
                       </button>
@@ -1162,15 +1162,15 @@ export default function CustomerStorefront({
                 )}
 
                 {/* 2.5 Merchant Store Details Card */}
-                <div className="bg-white p-3.5 rounded-xl border border-gray-200 space-y-2">
-                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#0f1111]">
-                    <Store size={15} className="text-[#007185]" />
+                <div className="bg-white p-3.5 rounded-xl border border-nv-200 space-y-2">
+                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-ink">
+                    <Store size={15} className="text-em-700" />
                     <span>{isBn ? "Dukan No Ho Nsɛm" : "About the Store"}</span>
                   </div>
-                  <div className="text-xs text-gray-600 leading-relaxed">
-                    <p className="font-bold text-[#0f1111]">{settings.shopName}</p>
+                  <div className="text-xs text-ink/65 leading-relaxed">
+                    <p className="font-bold text-ink">{settings.shopName}</p>
                     <p>{settings.address || "Plot 14, Oxford Street, Osu, Accra, Ghana"}</p>
-                    <p className="font-mono text-[11px] mt-1 text-[#007185] font-bold">
+                    <p className="font-mono text-[11px] mt-1 text-em-700 font-bold">
                       📞 {settings.phone || "+233 24 412 3456"}
                     </p>
                   </div>
@@ -1182,31 +1182,31 @@ export default function CustomerStorefront({
             {activeTab === "cart" && (
               <div className="p-3 space-y-3">
                 {/* Subtotal & Proceed to Buy Sticky Block */}
-                <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-xs space-y-3">
+                <div className="bg-white p-4 rounded-xl border border-nv-200 shadow-xs space-y-3">
                   <div className="flex items-baseline justify-between">
-                    <span className="text-sm text-gray-700">
+                    <span className="text-sm text-ink/75">
                       {isBn ? `Nyinaa Nketewa (Nnoɔma ${totalItemsCount}):` : `Subtotal (${totalItemsCount} items):`}
                     </span>
-                    <span className="text-xl font-black text-[#0f1111]">
+                    <span className="text-xl font-black text-ink">
                       {formatTaka(subtotal)}
                     </span>
                   </div>
 
                   {/* Free Delivery Bar */}
                   {isFreeDelivery ? (
-                    <div className="flex items-center gap-1.5 text-xs text-[#007600] font-bold bg-emerald-50 p-2 rounded-lg border border-emerald-200">
+                    <div className="flex items-center gap-1.5 text-xs text-em-700 font-bold bg-em-50 p-2 rounded-lg border border-em-200">
                       <CheckCircle size={14} />
                       <span>{isBn ? "Wo ntɔdeɛ no anya FREE Delivery!" : "Your order qualifies for FREE Delivery!"}</span>
                     </div>
                   ) : (
-                    <div className="space-y-1 bg-amber-50 p-2.5 rounded-lg border border-amber-200 text-xs text-amber-900">
+                    <div className="space-y-1 bg-em-50 p-2.5 rounded-lg border border-em-200 text-xs text-ink">
                       <div className="flex justify-between font-bold text-[11px]">
                         <span>{isBn ? "Fa bi ka ho na wo nsa aka FREE delivery" : "Add more for FREE delivery"}</span>
                         <span>{formatTaka(freeDeliveryThreshold - subtotal)}</span>
                       </div>
-                      <div className="w-full bg-amber-200 h-2 rounded-full overflow-hidden">
+                      <div className="w-full bg-em-200 h-2 rounded-full overflow-hidden">
                         <div
-                          className="bg-[#f08804] h-full transition-all duration-300"
+                          className="bg-em-500 h-full transition-all duration-300"
                           style={{ width: `${Math.min(100, (subtotal / freeDeliveryThreshold) * 100)}%` }}
                         />
                       </div>
@@ -1225,8 +1225,8 @@ export default function CustomerStorefront({
                     disabled={cart.length === 0}
                     className={`w-full py-3 rounded-full font-bold text-sm shadow-xs transition-transform active:scale-95 cursor-pointer flex items-center justify-center gap-2 ${
                       cart.length > 0
-                        ? "bg-[#ffd814] hover:bg-[#f7ca00] active:bg-[#f0b800] text-[#0f1111] border border-[#fcd200]"
-                        : "bg-gray-200 text-gray-400 border border-gray-300 cursor-not-allowed"
+                        ? "bg-em-300 hover:bg-em-400 active:bg-em-400 text-ink border border-em-400"
+                        : "bg-nv-200 text-ink/40 border border-nv-300 cursor-not-allowed"
                     }`}
                   >
                     <span>{isBn ? `Tua Ka Seesei (${tNum(totalItemsCount)}nnoɔma)` : `Proceed to Buy (${totalItemsCount} items)`}</span>
@@ -1253,18 +1253,18 @@ export default function CustomerStorefront({
                 </div>
 
                 {/* Promo Code Input Card */}
-                <div className="bg-white p-3 rounded-xl border border-gray-200 flex items-center gap-2">
-                  <Tag size={15} className="text-[#f08804]" />
+                <div className="bg-white p-3 rounded-xl border border-nv-200 flex items-center gap-2">
+                  <Tag size={15} className="text-ink" />
                   <input
                     type="text"
                     value={couponCode}
                     onChange={e => setCouponCode(e.target.value)}
                     placeholder={isBn ? "Promo code (e.g. SAVE20)" : "Promo code (e.g. SAVE50)"}
-                    className="flex-1 text-xs uppercase font-mono text-[#0f1111] outline-none"
+                    className="flex-1 text-xs uppercase font-mono text-ink outline-none"
                   />
                   <button
                     onClick={handleApplyCoupon}
-                    className="bg-gray-100 hover:bg-gray-200 text-[#0f1111] text-xs font-bold px-3 py-1.5 rounded-md border border-gray-300 cursor-pointer"
+                    className="bg-nv-100 hover:bg-nv-200 text-ink text-xs font-bold px-3 py-1.5 rounded-md border border-nv-300 cursor-pointer"
                   >
                     {isBn ? "Fa Yɛ Adwuma" : "Apply"}
                   </button>
@@ -1273,17 +1273,17 @@ export default function CustomerStorefront({
                 {/* Cart Items List */}
                 <div className="space-y-2">
                   {cart.length === 0 ? (
-                    <div className="bg-white p-8 rounded-xl text-center space-y-3 border border-gray-200">
+                    <div className="bg-white p-8 rounded-xl text-center space-y-3 border border-nv-200">
                       <div className="text-4xl">🛒</div>
-                      <div className="font-extrabold text-sm text-[#0f1111]">
+                      <div className="font-extrabold text-sm text-ink">
                         {isBn ? "Wo Kɛntɛn da mpan" : "Your Amazon Cart is empty"}
                       </div>
-                      <p className="text-xs text-gray-500">
+                      <p className="text-xs text-ink/55">
                         {isBn ? "Hwɛ ɛnnɛ boɔ so teɛ nnoɔma ma wo kɛntɛn nyɛ ma." : "Check out today's deals to fill your cart."}
                       </p>
                       <button
                         onClick={() => setActiveTab("home")}
-                        className="bg-[#ffd814] hover:bg-[#f7ca00] text-[#0f1111] font-bold text-xs px-4 py-2 rounded-full border border-[#fcd200]"
+                        className="bg-em-300 hover:bg-em-400 text-ink font-bold text-xs px-4 py-2 rounded-full border border-em-400"
                       >
                         {isBn ? "Toa Ntɔdeɛ So" : "Continue Shopping"}
                       </button>
@@ -1292,46 +1292,46 @@ export default function CustomerStorefront({
                     cart.map(({ product, qty }) => (
                       <div
                         key={product.id}
-                        className="bg-white p-3 rounded-xl border border-gray-200 flex gap-3 relative shadow-2xs"
+                        className="bg-white p-3 rounded-xl border border-nv-200 flex gap-3 relative shadow-2xs"
                       >
                         {/* Thumbnail */}
-                        <div className="w-20 h-20 bg-[#f8f8f8] rounded-lg border border-gray-200 flex items-center justify-center text-3xl flex-shrink-0 overflow-hidden">
+                        <div className="w-20 h-20 bg-nv-50 rounded-lg border border-nv-200 flex items-center justify-center text-3xl flex-shrink-0 overflow-hidden">
                           {renderProductImage(product.image, "text-3xl")}
                         </div>
 
                         {/* Details */}
                         <div className="flex-1 min-w-0 space-y-1">
-                          <h4 className="text-xs font-bold text-[#0f1111] line-clamp-2 leading-tight">
+                          <h4 className="text-xs font-bold text-ink line-clamp-2 leading-tight">
                             {isBn ? product.nameBn || product.name : product.name}
                           </h4>
 
-                          <div className="text-sm font-extrabold text-[#0f1111]">
+                          <div className="text-sm font-extrabold text-ink">
                             {formatTaka(product.sellPrice)}
                           </div>
 
-                          <div className="text-[10px] text-[#007600] font-bold">
+                          <div className="text-[10px] text-em-700 font-bold">
                             {isBn ? "Akorae Wɔ Hɔ" : "In Stock"}
                           </div>
 
-                          <div className="text-[10px] text-gray-500">
+                          <div className="text-[10px] text-ink/55">
                             Eligible for FREE Shipping
                           </div>
 
                           {/* Stepper + Delete Action Row */}
                           <div className="pt-2 flex items-center gap-3 flex-wrap">
-                            <div className="flex items-center bg-gray-100 rounded-lg border border-gray-300 p-0.5">
+                            <div className="flex items-center bg-nv-100 rounded-lg border border-nv-300 p-0.5">
                               <button
                                 onClick={() => addToCart(product, -1)}
-                                className="w-6 h-6 rounded bg-white text-gray-700 hover:bg-gray-200 flex items-center justify-center font-bold text-xs"
+                                className="w-6 h-6 rounded bg-white text-ink/75 hover:bg-nv-200 flex items-center justify-center font-bold text-xs"
                               >
-                                {qty === 1 ? <Trash2 size={12} className="text-red-500" /> : <Minus size={12} />}
+                                {qty === 1 ? <Trash2 size={12} className="text-ink" /> : <Minus size={12} />}
                               </button>
-                              <span className="w-7 text-center font-bold text-xs text-[#0f1111]">
+                              <span className="w-7 text-center font-bold text-xs text-ink">
                                 {tNum(qty)}
                               </span>
                               <button
                                 onClick={() => addToCart(product, 1)}
-                                className="w-6 h-6 rounded bg-white text-gray-700 hover:bg-gray-200 flex items-center justify-center font-bold text-xs"
+                                className="w-6 h-6 rounded bg-white text-ink/75 hover:bg-nv-200 flex items-center justify-center font-bold text-xs"
                               >
                                 <Plus size={12} />
                               </button>
@@ -1339,7 +1339,7 @@ export default function CustomerStorefront({
 
                             <button
                               onClick={() => removeFromCart(product.id)}
-                              className="text-xs text-[#007185] hover:underline font-medium"
+                              className="text-xs text-em-700 hover:underline font-medium"
                             >
                               {isBn ? "Pepa" : "Delete"}
                             </button>
@@ -1354,7 +1354,7 @@ export default function CustomerStorefront({
                                   message: isBn ? "Wɔde nnoɔma no akɔ deɛ wɔakora so mu." : "Item moved to saved items.",
                                 });
                               }}
-                              className="text-xs text-[#007185] hover:underline font-medium"
+                              className="text-xs text-em-700 hover:underline font-medium"
                             >
                               {isBn ? "Kora so ma akyire" : "Save for later"}
                             </button>
@@ -1371,27 +1371,27 @@ export default function CustomerStorefront({
             {activeTab === "menu" && (
               <div className="p-3 space-y-3">
                 {/* Menu Header Card */}
-                <div className="bg-white p-3.5 rounded-xl border border-gray-200 flex items-center justify-between">
+                <div className="bg-white p-3.5 rounded-xl border border-nv-200 flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-lg bg-[#232f3e] text-[#febd69] font-bold flex items-center justify-center text-sm">
+                    <div className="w-9 h-9 rounded-lg bg-em-900 text-em-300 font-bold flex items-center justify-center text-sm">
                       🛍️
                     </div>
                     <div>
-                      <div className="text-xs font-bold text-[#0f1111]">{settings.shopName} Menu</div>
-                      <div className="text-[10px] text-gray-500">{isBn ? "Hwɛ dukan no nkyekyɛmu nyinaa" : "Explore all store sections"}</div>
+                      <div className="text-xs font-bold text-ink">{settings.shopName} Menu</div>
+                      <div className="text-[10px] text-ink/55">{isBn ? "Hwɛ dukan no nkyekyɛmu nyinaa" : "Explore all store sections"}</div>
                     </div>
                   </div>
                   <button
                     onClick={() => setLang(l => (l === "bn" ? "en" : "bn"))}
-                    className="text-xs font-bold bg-gray-100 hover:bg-gray-200 px-2 py-1 rounded"
+                    className="text-xs font-bold bg-nv-100 hover:bg-nv-200 px-2 py-1 rounded"
                   >
                     🌐 {isBn ? "English" : "Twi (Akan)"}
                   </button>
                 </div>
 
                 {/* Explore Departments Grid */}
-                <div className="bg-white p-3.5 rounded-xl border border-gray-200 space-y-2">
-                  <h4 className="text-xs font-extrabold text-[#0f1111] uppercase tracking-wider">{isBn ? "Tɔ Nnoɔma Sɛdeɛ Kuw Teɛ" : "Shop by Category"}</h4>
+                <div className="bg-white p-3.5 rounded-xl border border-nv-200 space-y-2">
+                  <h4 className="text-xs font-extrabold text-ink uppercase tracking-wider">{isBn ? "Tɔ Nnoɔma Sɛdeɛ Kuw Teɛ" : "Shop by Category"}</h4>
                   <div className="grid grid-cols-2 gap-2 pt-1">
                     {categories.filter(c => c.id !== "all").map(cat => (
                       <button
@@ -1400,12 +1400,12 @@ export default function CustomerStorefront({
                           setSelectedCategory(cat.id);
                           setActiveTab("home");
                         }}
-                        className="p-2.5 rounded-lg border border-gray-200 hover:border-[#f08804] bg-gray-50 hover:bg-white text-left transition-all flex items-center gap-2 cursor-pointer"
+                        className="p-2.5 rounded-lg border border-nv-200 hover:border-em-500 bg-nv-50 hover:bg-white text-left transition-all flex items-center gap-2 cursor-pointer"
                       >
                         <span className="text-xl">{cat.icon}</span>
                         <div className="min-w-0">
-                          <div className="text-xs font-bold text-[#0f1111] truncate">{isBn ? cat.nameBn : cat.name}</div>
-                          <div className="text-[9px] text-gray-500">Shop Now →</div>
+                          <div className="text-xs font-bold text-ink truncate">{isBn ? cat.nameBn : cat.name}</div>
+                          <div className="text-[9px] text-ink/55">Shop Now →</div>
                         </div>
                       </button>
                     ))}
@@ -1413,33 +1413,33 @@ export default function CustomerStorefront({
                 </div>
 
                 {/* Customer Service & Merchant Help */}
-                <div className="bg-white p-3.5 rounded-xl border border-gray-200 space-y-2">
-                  <h4 className="text-xs font-extrabold text-[#0f1111] uppercase tracking-wider">{isBn ? "Atɔfoɔ Som & Mmoa" : "Customer Service & Help"}</h4>
-                  <div className="divide-y divide-gray-100 text-xs">
+                <div className="bg-white p-3.5 rounded-xl border border-nv-200 space-y-2">
+                  <h4 className="text-xs font-extrabold text-ink uppercase tracking-wider">{isBn ? "Atɔfoɔ Som & Mmoa" : "Customer Service & Help"}</h4>
+                  <div className="divide-y divide-nv-100 text-xs">
                     <button
                       onClick={() => {
                         window.open(`https://wa.me/8801712345678`, "_blank");
                       }}
-                      className="w-full py-2.5 flex items-center justify-between text-[#0f1111] hover:text-[#007185] font-medium"
+                      className="w-full py-2.5 flex items-center justify-between text-ink hover:text-em-700 font-medium"
                     >
                       <span className="flex items-center gap-2">
-                        <MessageCircle size={14} className="text-emerald-600" />
+                        <MessageCircle size={14} className="text-em-600" />
                         <span>{isBn ? "WhatsApp Mmoa Seesei" : "Live WhatsApp Support"}</span>
                       </span>
-                      <ChevronRight size={14} className="text-gray-400" />
+                      <ChevronRight size={14} className="text-ink/40" />
                     </button>
 
                     <button
                       onClick={() => {
                         window.open(`tel:${settings.phone || "01712345678"}`);
                       }}
-                      className="w-full py-2.5 flex items-center justify-between text-[#0f1111] hover:text-[#007185] font-medium"
+                      className="w-full py-2.5 flex items-center justify-between text-ink hover:text-em-700 font-medium"
                     >
                       <span className="flex items-center gap-2">
-                        <Phone size={14} className="text-[#007185]" />
+                        <Phone size={14} className="text-em-700" />
                         <span>{isBn ? "Frɛ Dukan Fon So" : "Call Store Hotline"}</span>
                       </span>
-                      <ChevronRight size={14} className="text-gray-400" />
+                      <ChevronRight size={14} className="text-ink/40" />
                     </button>
 
                     <button
@@ -1450,13 +1450,13 @@ export default function CustomerStorefront({
                           message: isBn ? "Sɛ anyɛ yie a, gye foforɔ wɔ delivery bere mu." : "Instant return & replacement on delivery.",
                         });
                       }}
-                      className="w-full py-2.5 flex items-center justify-between text-[#0f1111] hover:text-[#007185] font-medium"
+                      className="w-full py-2.5 flex items-center justify-between text-ink hover:text-em-700 font-medium"
                     >
                       <span className="flex items-center gap-2">
-                        <ShieldCheck size={14} className="text-[#007600]" />
+                        <ShieldCheck size={14} className="text-em-700" />
                         <span>{isBn ? "Sanba & Bɔhyɛ" : "Returns & Guarantees"}</span>
                       </span>
-                      <ChevronRight size={14} className="text-gray-400" />
+                      <ChevronRight size={14} className="text-ink/40" />
                     </button>
                   </div>
                 </div>
@@ -1467,16 +1467,16 @@ export default function CustomerStorefront({
           {/* ========================================================================= */}
           {/* 5. AMAZON MOBILE WEB BOTTOM 4-TAB NAVIGATION BAR                          */}
           {/* ========================================================================= */}
-          <nav className="fixed bottom-0 max-w-md w-full bg-white border-t border-gray-300 py-1.5 px-3 flex items-center justify-around z-40 shadow-lg select-none">
+          <nav className="fixed bottom-0 max-w-md w-full bg-white border-t border-nv-300 py-1.5 px-3 flex items-center justify-around z-40 shadow-lg select-none">
             {/* Tab 1: Home */}
             <button
               onClick={() => setActiveTab("home")}
               className={`flex flex-col items-center gap-0.5 cursor-pointer flex-1 py-1 transition-colors relative ${
-                activeTab === "home" ? "text-[#007185] font-black" : "text-gray-600 hover:text-black"
+                activeTab === "home" ? "text-em-700 font-black" : "text-ink/65 hover:text-black"
               }`}
             >
               {activeTab === "home" && (
-                <span className="absolute -top-1.5 w-8 h-1 bg-[#007185] rounded-full" />
+                <span className="absolute -top-1.5 w-8 h-1 bg-em-700 rounded-full" />
               )}
               <Home size={20} className={activeTab === "home" ? "stroke-[2.5]" : "stroke-[1.8]"} />
               <span className="text-[10px] tracking-tight">{isBn ? "Fie (Home)" : "Home"}</span>
@@ -1486,11 +1486,11 @@ export default function CustomerStorefront({
             <button
               onClick={() => setActiveTab("you")}
               className={`flex flex-col items-center gap-0.5 cursor-pointer flex-1 py-1 transition-colors relative ${
-                activeTab === "you" ? "text-[#007185] font-black" : "text-gray-600 hover:text-black"
+                activeTab === "you" ? "text-em-700 font-black" : "text-ink/65 hover:text-black"
               }`}
             >
               {activeTab === "you" && (
-                <span className="absolute -top-1.5 w-8 h-1 bg-[#007185] rounded-full" />
+                <span className="absolute -top-1.5 w-8 h-1 bg-em-700 rounded-full" />
               )}
               <User size={20} className={activeTab === "you" ? "stroke-[2.5]" : "stroke-[1.8]"} />
               <span className="text-[10px] tracking-tight">{isBn ? "Wo" : "You"}</span>
@@ -1500,16 +1500,16 @@ export default function CustomerStorefront({
             <button
               onClick={() => setActiveTab("cart")}
               className={`flex flex-col items-center gap-0.5 cursor-pointer flex-1 py-1 transition-colors relative ${
-                activeTab === "cart" ? "text-[#007185] font-black" : "text-gray-600 hover:text-black"
+                activeTab === "cart" ? "text-em-700 font-black" : "text-ink/65 hover:text-black"
               }`}
             >
               {activeTab === "cart" && (
-                <span className="absolute -top-1.5 w-8 h-1 bg-[#007185] rounded-full" />
+                <span className="absolute -top-1.5 w-8 h-1 bg-em-700 rounded-full" />
               )}
               <div className="relative">
                 <ShoppingCart size={20} className={activeTab === "cart" ? "stroke-[2.5]" : "stroke-[1.8]"} />
                 {totalItemsCount > 0 && (
-                  <span className="absolute -top-1.5 -right-2.5 bg-[#f08804] text-black text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center shadow-xs border border-white">
+                  <span className="absolute -top-1.5 -right-2.5 bg-em-500 text-black text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center shadow-xs border border-white">
                     {tNum(totalItemsCount)}
                   </span>
                 )}
@@ -1521,11 +1521,11 @@ export default function CustomerStorefront({
             <button
               onClick={() => setActiveTab("menu")}
               className={`flex flex-col items-center gap-0.5 cursor-pointer flex-1 py-1 transition-colors relative ${
-                activeTab === "menu" ? "text-[#007185] font-black" : "text-gray-600 hover:text-black"
+                activeTab === "menu" ? "text-em-700 font-black" : "text-ink/65 hover:text-black"
               }`}
             >
               {activeTab === "menu" && (
-                <span className="absolute -top-1.5 w-8 h-1 bg-[#007185] rounded-full" />
+                <span className="absolute -top-1.5 w-8 h-1 bg-em-700 rounded-full" />
               )}
               <Menu size={20} className={activeTab === "menu" ? "stroke-[2.5]" : "stroke-[1.8]"} />
               <span className="text-[10px] tracking-tight">{isBn ? "Dwumadie Ahodoɔ" : "Menu"}</span>
@@ -1539,63 +1539,63 @@ export default function CustomerStorefront({
       {/* ========================================================================= */}
       {quickViewProduct && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl flex flex-col relative border border-gray-200">
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl flex flex-col relative border border-nv-200">
             {/* Close button */}
             <button
               onClick={() => setQuickViewProduct(null)}
-              className="absolute top-3 right-3 w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 flex items-center justify-center z-10 cursor-pointer"
+              className="absolute top-3 right-3 w-8 h-8 rounded-full bg-nv-100 hover:bg-nv-200 text-ink/75 flex items-center justify-center z-10 cursor-pointer"
             >
               <X size={18} />
             </button>
 
             <div className="p-4 sm:p-6 space-y-4">
               {/* Product Category & Brand */}
-              <div className="text-xs text-gray-500 uppercase tracking-wider font-bold">
+              <div className="text-xs text-ink/55 uppercase tracking-wider font-bold">
                 {quickViewProduct.brand || settings.shopName} • {quickViewProduct.category}
               </div>
 
               {/* Product Big Title */}
-              <h3 className="text-base sm:text-lg font-bold text-[#0f1111] leading-snug">
+              <h3 className="text-base sm:text-lg font-bold text-ink leading-snug">
                 {isBn ? quickViewProduct.nameBn || quickViewProduct.name : quickViewProduct.name}
               </h3>
 
               {/* Amazon App Star Rating */}
               <div className="flex items-center gap-2 text-xs">
-                <div className="flex text-[#de7921]">
-                  <Star size={14} className="fill-[#de7921]" />
-                  <Star size={14} className="fill-[#de7921]" />
-                  <Star size={14} className="fill-[#de7921]" />
-                  <Star size={14} className="fill-[#de7921]" />
-                  <Star size={14} className="fill-[#de7921]" />
+                <div className="flex text-em-600">
+                  <Star size={14} className="fill-em-600" />
+                  <Star size={14} className="fill-em-600" />
+                  <Star size={14} className="fill-em-600" />
+                  <Star size={14} className="fill-em-600" />
+                  <Star size={14} className="fill-em-600" />
                 </div>
-                <span className="text-[#007185] font-bold hover:underline">4.8 out of 5</span>
-                <span className="text-gray-400">|</span>
-                <span className="text-gray-600">324 ratings</span>
+                <span className="text-em-700 font-bold hover:underline">4.8 out of 5</span>
+                <span className="text-ink/40">|</span>
+                <span className="text-ink/65">324 ratings</span>
               </div>
 
               {/* Product Big Image */}
-              <div className="h-48 sm:h-56 bg-[#f8f8f8] rounded-xl flex items-center justify-center text-7xl relative shadow-inner overflow-hidden">
+              <div className="h-48 sm:h-56 bg-nv-50 rounded-xl flex items-center justify-center text-7xl relative shadow-inner overflow-hidden">
                 {renderProductImage(quickViewProduct.image, "text-7xl")}
-                <div className="absolute top-2 left-2 bg-[#232f3e] text-white text-[10px] font-black px-2 py-0.5 rounded">
+                <div className="absolute top-2 left-2 bg-em-900 text-white text-[10px] font-black px-2 py-0.5 rounded">
                   Store's Choice
                 </div>
               </div>
 
               {/* Price Block */}
-              <div className="bg-gray-50 p-3.5 rounded-xl border border-gray-200 space-y-1">
+              <div className="bg-nv-50 p-3.5 rounded-xl border border-nv-200 space-y-1">
                 <div className="flex items-baseline gap-2">
-                  <span className="text-sm font-light text-[#cc0c39]">-25%</span>
-                  <span className="text-2xl font-black text-[#0f1111]">
+                  <span className="text-sm font-light text-ink">-25%</span>
+                  <span className="text-2xl font-black text-ink">
                     {formatTaka(quickViewProduct.sellPrice)}
                   </span>
                 </div>
-                <div className="text-xs text-gray-500">
+                <div className="text-xs text-ink/55">
                   <span>M.R.P.: </span>
                   <span className="line-through">₵{Math.round(quickViewProduct.sellPrice * 1.33)}</span>
-                  <span className="ml-2 text-emerald-700 font-bold">You Save: ₵{Math.round(quickViewProduct.sellPrice * 0.33)}</span>
+                  <span className="ml-2 text-em-700 font-bold">You Save: ₵{Math.round(quickViewProduct.sellPrice * 0.33)}</span>
                 </div>
-                <div className="text-xs text-gray-700 pt-1 flex items-center gap-1 font-medium">
-                  <Truck size={14} className="text-[#007185]" />
+                <div className="text-xs text-ink/75 pt-1 flex items-center gap-1 font-medium">
+                  <Truck size={14} className="text-em-700" />
                   <span>{isBn ? "Wobɛtumi anya FREE Express Delivery" : "Eligible for FREE Express Delivery"}</span>
                 </div>
               </div>
@@ -1603,11 +1603,11 @@ export default function CustomerStorefront({
               {/* Stock status */}
               <div className="text-xs">
                 {quickViewProduct.stock > 0 ? (
-                  <span className="text-[#007600] font-bold text-sm">
+                  <span className="text-em-700 font-bold text-sm">
                     {isBn ? "Ɛwɔ Hɔ - Tɔ seesei ma delivery ntɛm" : "In Stock - Order now for fast delivery"}
                   </span>
                 ) : (
-                  <span className="text-[#b12704] font-bold">
+                  <span className="text-ink font-bold">
                     {isBn ? "Seesei nnoɔma no asa wɔ akorae" : "Currently out of stock"}
                   </span>
                 )}
@@ -1620,7 +1620,7 @@ export default function CustomerStorefront({
                     addToCart(quickViewProduct, 1);
                     setQuickViewProduct(null);
                   }}
-                  className="w-full py-3 bg-[#ffd814] hover:bg-[#f7ca00] active:bg-[#f0b800] text-[#0f1111] font-bold text-sm rounded-full border border-[#fcd200] shadow-xs cursor-pointer"
+                  className="w-full py-3 bg-em-300 hover:bg-em-400 active:bg-em-400 text-ink font-bold text-sm rounded-full border border-em-400 shadow-xs cursor-pointer"
                 >
                   {isBn ? "Fa Gu Kɛntɛn Mu" : "Add to Cart"}
                 </button>
@@ -1634,15 +1634,15 @@ export default function CustomerStorefront({
                     if (customer.address) setCheckoutAddress(customer.address);
                     setIsCheckoutOpen(true);
                   }}
-                  className="w-full py-3 bg-[#ffa41c] hover:bg-[#fa8900] active:bg-[#e07b00] text-[#0f1111] font-bold text-sm rounded-full border border-[#ff8f00] shadow-xs cursor-pointer"
+                  className="w-full py-3 bg-em-400 hover:bg-em-500 active:bg-em-500 text-ink font-bold text-sm rounded-full border border-em-500 shadow-xs cursor-pointer"
                 >
                   {isBn ? "Tɔ Seesei Ara" : "Buy Now"}
                 </button>
               </div>
 
               {/* Secure transaction guarantee */}
-              <div className="text-[11px] text-gray-500 text-center flex items-center justify-center gap-1 pt-1">
-                <ShieldCheck size={14} className="text-gray-400" />
+              <div className="text-[11px] text-ink/55 text-center flex items-center justify-center gap-1 pt-1">
+                <ShieldCheck size={14} className="text-ink/40" />
                 <span>{isBn ? "Ahobammbɔ • Sika Pɔtee Delivery Akyi" : "Secure transaction • Cash on Delivery"}</span>
               </div>
             </div>
@@ -1655,18 +1655,18 @@ export default function CustomerStorefront({
       {/* ========================================================================= */}
       {isLocationModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-4 space-y-3 shadow-2xl border border-gray-200">
-            <div className="flex items-center justify-between pb-2 border-b border-gray-200">
-              <h3 className="text-sm font-extrabold text-[#0f1111] flex items-center gap-1.5">
-                <MapPin size={16} className="text-[#007185]" />
+          <div className="bg-white rounded-2xl max-w-sm w-full p-4 space-y-3 shadow-2xl border border-nv-200">
+            <div className="flex items-center justify-between pb-2 border-b border-nv-200">
+              <h3 className="text-sm font-extrabold text-ink flex items-center gap-1.5">
+                <MapPin size={16} className="text-em-700" />
                 <span>{isBn ? "Paw wo beaeɛ" : "Choose your location"}</span>
               </h3>
-              <button onClick={() => setIsLocationModalOpen(false)} className="text-gray-400 hover:text-black">
+              <button onClick={() => setIsLocationModalOpen(false)} className="text-ink/40 hover:text-black">
                 <X size={16} />
               </button>
             </div>
 
-            <p className="text-xs text-gray-600">
+            <p className="text-xs text-ink/65">
               {isBn ? "Paw wo beaeɛ na hunu delivery ntɛmntɛm ne sɛdeɛ ɛwɔ hɔ:" : "Select your area to see accurate delivery speed and availability:"}
             </p>
 
@@ -1696,15 +1696,15 @@ export default function CustomerStorefront({
                   }}
                   className={`w-full p-2.5 rounded-lg border text-left flex items-center justify-between text-xs transition-colors cursor-pointer ${
                     selectedLocation === loc.name
-                      ? "bg-teal-50 border-[#007185] font-bold text-[#007185]"
-                      : "bg-gray-50 border-gray-200 hover:bg-gray-100 text-[#0f1111]"
+                      ? "bg-em-50 border-em-700 font-bold text-em-700"
+                      : "bg-nv-50 border-nv-200 hover:bg-nv-100 text-ink"
                   }`}
                 >
                   <div className="flex items-center gap-2">
                     <MapPin size={13} />
                     <span>{loc.name}</span>
                   </div>
-                  <span className="text-[10px] text-gray-500 font-mono">{loc.time}</span>
+                  <span className="text-[10px] text-ink/55 font-mono">{loc.time}</span>
                 </button>
               ))}
             </div>
@@ -1717,38 +1717,38 @@ export default function CustomerStorefront({
       {/* ========================================================================= */}
       {isEditProfileOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl border border-gray-200">
-            <div className="flex items-center justify-between pb-2 border-b border-gray-200">
-              <h3 className="text-sm font-extrabold text-[#0f1111]">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl border border-nv-200">
+            <div className="flex items-center justify-between pb-2 border-b border-nv-200">
+              <h3 className="text-sm font-extrabold text-ink">
                 {isBn ? "Sesa Otɔfoɔ Ho Nsɛm" : "Edit Customer Profile"}
               </h3>
-              <button onClick={() => setIsEditProfileOpen(false)} className="text-gray-400 hover:text-black">
+              <button onClick={() => setIsEditProfileOpen(false)} className="text-ink/40 hover:text-black">
                 <X size={16} />
               </button>
             </div>
 
             <div className="space-y-3">
               <div>
-                <label className="text-[11px] font-bold text-gray-700 block mb-1">
+                <label className="text-[11px] font-bold text-ink/75 block mb-1">
                   {isBn ? "Wo Din" : "Your Name"}
                 </label>
                 <input
                   type="text"
                   value={tempProfileName}
                   onChange={e => setTempProfileName(e.target.value)}
-                  className="w-full text-xs p-2 rounded-lg border border-gray-300 outline-none"
+                  className="w-full text-xs p-2 rounded-lg border border-nv-300 outline-none"
                 />
               </div>
 
               <div>
-                <label className="text-[11px] font-bold text-gray-700 block mb-1">
+                <label className="text-[11px] font-bold text-ink/75 block mb-1">
                   {isBn ? "Telefon Nɔma" : "Phone Number"}
                 </label>
                 <input
                   type="tel"
                   value={tempProfilePhone}
                   onChange={e => setTempProfilePhone(e.target.value)}
-                  className="w-full text-xs p-2 rounded-lg border border-gray-300 outline-none font-mono"
+                  className="w-full text-xs p-2 rounded-lg border border-nv-300 outline-none font-mono"
                 />
               </div>
 
@@ -1771,7 +1771,7 @@ export default function CustomerStorefront({
                     });
                   }
                 }}
-                className="w-full py-2.5 bg-[#ffd814] hover:bg-[#f7ca00] text-[#0f1111] font-bold text-xs rounded-full border border-[#fcd200] shadow-xs cursor-pointer"
+                className="w-full py-2.5 bg-em-300 hover:bg-em-400 text-ink font-bold text-xs rounded-full border border-em-400 shadow-xs cursor-pointer"
               >
                 {isBn ? "Kora Nsesaeɛ So" : "Save Changes"}
               </button>
@@ -1786,30 +1786,30 @@ export default function CustomerStorefront({
       {isMediaSearchOpen && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3">
           <div className="bg-white rounded-2xl max-w-sm w-full p-5 text-center space-y-4 shadow-2xl">
-            <div className="w-16 h-16 rounded-full bg-teal-100 text-[#007185] flex items-center justify-center mx-auto text-2xl">
+            <div className="w-16 h-16 rounded-full bg-em-100 text-em-700 flex items-center justify-center mx-auto text-2xl">
               {isMediaSearchOpen === "camera" ? <Camera size={28} /> : <Mic size={28} />}
             </div>
 
             <div>
-              <h3 className="text-sm font-extrabold text-[#0f1111]">
+              <h3 className="text-sm font-extrabold text-ink">
                 {isMediaSearchOpen === "camera"
                   ? (isBn ? "Mfonyin Nhwehwɛmu" : "Amazon Visual Lens Search")
                   : (isBn ? "Nne So Nhwehwɛmu" : "Amazon Voice Assistant")}
               </h3>
-              <p className="text-xs text-gray-500 mt-1">
+              <p className="text-xs text-ink/55 mt-1">
                 {isMediaSearchOpen === "camera"
                   ? (isBn ? "Kyerɛ mfonyintwafoɔ kɔ nnoɔma anaa barcode so na hwehwɛ ntɛm" : "Point camera at an item or barcode to search instantly")
                   : (isBn ? "Ka: 'Frytol ngoo' anaa 'Ɛmo'..." : "Say: 'Sunflower cooking oil' or 'Rice'...")}
               </p>
             </div>
 
-            <div className="p-3 bg-gray-100 rounded-lg text-xs font-mono text-gray-700">
+            <div className="p-3 bg-nv-100 rounded-lg text-xs font-mono text-ink/75">
               {isMediaSearchOpen === "camera" ? "Scanning active..." : "Listening..."}
             </div>
 
             <button
               onClick={() => setIsMediaSearchOpen(null)}
-              className="w-full py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold text-xs rounded-full cursor-pointer"
+              className="w-full py-2 bg-nv-200 hover:bg-nv-300 text-ink font-bold text-xs rounded-full cursor-pointer"
             >
               {isBn ? "To Mu" : "Close"}
             </button>
@@ -1822,11 +1822,11 @@ export default function CustomerStorefront({
       {/* ========================================================================= */}
       {isCheckoutOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl max-w-md w-full max-h-[92vh] overflow-y-auto shadow-2xl flex flex-col border border-gray-200">
+          <div className="bg-white rounded-2xl max-w-md w-full max-h-[92vh] overflow-y-auto shadow-2xl flex flex-col border border-nv-200">
             {/* Modal Header */}
-            <div className="p-4 bg-[#232f3e] text-white flex items-center justify-between sticky top-0 z-10">
+            <div className="p-4 bg-em-900 text-white flex items-center justify-between sticky top-0 z-10">
               <div className="flex items-center gap-2">
-                <div className="w-6 h-6 rounded bg-[#febd69] text-black font-black text-xs flex items-center justify-center">
+                <div className="w-6 h-6 rounded bg-em-300 text-black font-black text-xs flex items-center justify-center">
                   🛒
                 </div>
                 <h3 className="font-extrabold text-sm">
@@ -1837,7 +1837,7 @@ export default function CustomerStorefront({
               </div>
               <button
                 onClick={resetCheckout}
-                className="text-gray-300 hover:text-white p-1 rounded cursor-pointer"
+                className="text-em-200 hover:text-white p-1 rounded cursor-pointer"
               >
                 <X size={18} />
               </button>
@@ -1846,21 +1846,21 @@ export default function CustomerStorefront({
             {checkoutStep === "details" ? (
               <div className="p-4 sm:p-6 space-y-4">
                 {/* Zero-signup notice */}
-                <div className="flex items-center gap-1.5 text-xs text-emerald-800 bg-emerald-50 p-2 rounded-lg border border-emerald-200 font-medium">
-                  <CheckCircle size={14} className="text-emerald-600 flex-shrink-0" />
+                <div className="flex items-center gap-1.5 text-xs text-em-800 bg-em-50 p-2 rounded-lg border border-em-200 font-medium">
+                  <CheckCircle size={14} className="text-em-600 flex-shrink-0" />
                   <span>{isBn ? "Wonhia sign-up biara: Hyehyɛ address na hyɛ ntɔdeɛ aseɛ ntɛm." : "Zero Sign-up: Enter address & place your order instantly."}</span>
                 </div>
 
                 {/* Step 1: Shipping Address */}
                 <div className="space-y-2">
-                  <div className="text-xs font-black uppercase text-gray-500 tracking-wider flex items-center gap-1">
-                    <span className="w-4 h-4 rounded-full bg-[#febd69] text-black text-[10px] font-bold flex items-center justify-center">1</span>
+                  <div className="text-xs font-black uppercase text-ink/55 tracking-wider flex items-center gap-1">
+                    <span className="w-4 h-4 rounded-full bg-em-300 text-black text-[10px] font-bold flex items-center justify-center">1</span>
                     <span>{isBn ? "1. Delivery Beaeɛ" : "1. Shipping Address"}</span>
                   </div>
 
                   <div className="space-y-2">
                     <div>
-                      <label className="text-[11px] font-bold text-gray-700 block mb-0.5">
+                      <label className="text-[11px] font-bold text-ink/75 block mb-0.5">
                         {isBn ? "Wo Din Nyinaa" : "Your Full Name"} *
                       </label>
                       <input
@@ -1868,12 +1868,12 @@ export default function CustomerStorefront({
                         value={checkoutName}
                         onChange={e => setCheckoutName(e.target.value)}
                         placeholder={isBn ? "e.g. Yaw Asante" : "e.g. Tanvir Hasan"}
-                        className="w-full text-xs p-2 rounded-lg border border-gray-300 focus:border-[#f08804] outline-none"
+                        className="w-full text-xs p-2 rounded-lg border border-nv-300 focus:border-em-500 outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="text-[11px] font-bold text-gray-700 block mb-0.5">
+                      <label className="text-[11px] font-bold text-ink/75 block mb-0.5">
                         {isBn ? "Mobile Telefon Nɔma" : "Mobile Phone Number"} *
                       </label>
                       <input
@@ -1881,12 +1881,12 @@ export default function CustomerStorefront({
                         value={checkoutPhone}
                         onChange={e => setCheckoutPhone(e.target.value)}
                         placeholder="01712-XXXXXX"
-                        className="w-full text-xs p-2 rounded-lg border border-gray-300 focus:border-[#f08804] outline-none font-mono"
+                        className="w-full text-xs p-2 rounded-lg border border-nv-300 focus:border-em-500 outline-none font-mono"
                       />
                     </div>
 
                     <div>
-                      <label className="text-[11px] font-bold text-gray-700 block mb-0.5">
+                      <label className="text-[11px] font-bold text-ink/75 block mb-0.5">
                         {isBn ? "Tempɔn Address / Ofie / Kube" : "Street Address / House / Road"} *
                       </label>
                       <input
@@ -1894,18 +1894,18 @@ export default function CustomerStorefront({
                         value={checkoutAddress}
                         onChange={e => setCheckoutAddress(e.target.value)}
                         placeholder={isBn ? "Ofie Nɔma, Tempɔn, Beaeɛ" : "House #, Road #, Flat #"}
-                        className="w-full text-xs p-2 rounded-lg border border-gray-300 focus:border-[#f08804] outline-none"
+                        className="w-full text-xs p-2 rounded-lg border border-nv-300 focus:border-em-500 outline-none"
                       />
                     </div>
 
                     <div>
-                      <label className="text-[11px] font-bold text-gray-700 block mb-0.5">
+                      <label className="text-[11px] font-bold text-ink/75 block mb-0.5">
                         {isBn ? "Mmantam & Kuropɔn" : "Area & City"}
                       </label>
                       <select
                         value={checkoutArea}
                         onChange={e => setCheckoutArea(e.target.value)}
-                        className="w-full text-xs p-2 rounded-lg border border-gray-300 focus:border-[#f08804] outline-none bg-white cursor-pointer"
+                        className="w-full text-xs p-2 rounded-lg border border-nv-300 focus:border-em-500 outline-none bg-white cursor-pointer"
                       >
                         <option value="Osu / Oxford Street, Accra">Osu / Oxford Street, Accra</option>
                         <option value="East Legon, Accra">East Legon, Accra</option>
@@ -1921,9 +1921,9 @@ export default function CustomerStorefront({
                 </div>
 
                 {/* Step 2: Payment Method */}
-                <div className="space-y-2 pt-2 border-t border-gray-200">
-                  <div className="text-xs font-black uppercase text-gray-500 tracking-wider flex items-center gap-1">
-                    <span className="w-4 h-4 rounded-full bg-[#febd69] text-black text-[10px] font-bold flex items-center justify-center">2</span>
+                <div className="space-y-2 pt-2 border-t border-nv-200">
+                  <div className="text-xs font-black uppercase text-ink/55 tracking-wider flex items-center gap-1">
+                    <span className="w-4 h-4 rounded-full bg-em-300 text-black text-[10px] font-bold flex items-center justify-center">2</span>
                     <span>{isBn ? "2. Kwan a Wobɛfa So Atua" : "2. Payment Method"}</span>
                   </div>
 
@@ -1933,8 +1933,8 @@ export default function CustomerStorefront({
                       onClick={() => setPaymentMethod("cod")}
                       className={`p-2.5 rounded-lg border flex items-center justify-between text-xs cursor-pointer transition-colors ${
                         paymentMethod === "cod"
-                          ? "bg-amber-50/50 border-[#f08804] text-[#0f1111] font-bold"
-                          : "bg-white border-gray-200 text-gray-700 hover:bg-gray-50"
+                          ? "bg-em-50/50 border-em-500 text-ink font-bold"
+                          : "bg-white border-nv-200 text-ink/75 hover:bg-nv-50"
                       }`}
                     >
                       <div className="flex items-center gap-2">
@@ -1947,7 +1947,7 @@ export default function CustomerStorefront({
                         />
                         <span>{isBn ? "Sika Pɔtee Delivery Akyi (COD)" : "Cash on Delivery (COD)"}</span>
                       </div>
-                      <span className="text-[10px] bg-gray-100 px-1.5 py-0.5 rounded font-normal">Pay cash</span>
+                      <span className="text-[10px] bg-nv-100 px-1.5 py-0.5 rounded font-normal">Pay cash</span>
                     </label>
 
                     {/* MTN MoMo / Mobile Money Option */}
@@ -1955,8 +1955,8 @@ export default function CustomerStorefront({
                       onClick={() => setPaymentMethod("bkash")}
                       className={`p-2.5 rounded-lg border flex items-center justify-between text-xs cursor-pointer transition-colors ${
                         paymentMethod === "bkash"
-                          ? "bg-amber-50/50 border-amber-500 text-[#0f1111] font-bold"
-                          : "bg-white border-gray-200 text-gray-700 hover:bg-gray-50"
+                          ? "bg-em-50/50 border-em-500 text-ink font-bold"
+                          : "bg-white border-nv-200 text-ink/75 hover:bg-nv-50"
                       }`}
                     >
                       <div className="flex items-center gap-2">
@@ -1965,11 +1965,11 @@ export default function CustomerStorefront({
                           name="payment"
                           checked={paymentMethod === "bkash"}
                           onChange={() => setPaymentMethod("bkash")}
-                          className="accent-amber-500"
+                          className="accent-em-500"
                         />
                         <span>{isBn ? "MTN MoMo / Telecel Cash" : "MTN MoMo / Telecel Cash"}</span>
                       </div>
-                      <span className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-bold">Instant</span>
+                      <span className="text-[10px] bg-em-100 text-ink px-1.5 py-0.5 rounded font-bold">Instant</span>
                     </label>
 
                     {/* WhatsApp Direct Option */}
@@ -1977,8 +1977,8 @@ export default function CustomerStorefront({
                       onClick={() => setPaymentMethod("whatsapp")}
                       className={`p-2.5 rounded-lg border flex items-center justify-between text-xs cursor-pointer transition-colors ${
                         paymentMethod === "whatsapp"
-                          ? "bg-emerald-50/50 border-emerald-500 text-[#0f1111] font-bold"
-                          : "bg-white border-gray-200 text-gray-700 hover:bg-gray-50"
+                          ? "bg-em-50/50 border-em-500 text-ink font-bold"
+                          : "bg-white border-nv-200 text-ink/75 hover:bg-nv-50"
                       }`}
                     >
                       <div className="flex items-center gap-2">
@@ -1987,44 +1987,44 @@ export default function CustomerStorefront({
                           name="payment"
                           checked={paymentMethod === "whatsapp"}
                           onChange={() => setPaymentMethod("whatsapp")}
-                          className="accent-emerald-600"
+                          className="accent-em-600"
                         />
                         <span>{isBn ? "Si So Dua wɔ WhatsApp Nkɔmmɔ Mu" : "Confirm via WhatsApp Chat"}</span>
                       </div>
-                      <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-bold">1-Click</span>
+                      <span className="text-[10px] bg-em-100 text-em-800 px-1.5 py-0.5 rounded font-bold">1-Click</span>
                     </label>
                   </div>
                 </div>
 
                 {/* Step 3: Order Summary */}
-                <div className="space-y-1.5 pt-2 border-t border-gray-200 text-xs">
-                  <div className="flex justify-between text-gray-600">
+                <div className="space-y-1.5 pt-2 border-t border-nv-200 text-xs">
+                  <div className="flex justify-between text-ink/65">
                     <span>{isBn ? "Nnoɔma Nyinaa:" : "Items Total:"}</span>
                     <span>{formatTaka(subtotal)}</span>
                   </div>
 
-                  <div className="flex justify-between text-gray-600">
+                  <div className="flex justify-between text-ink/65">
                     <span>{isBn ? "Delivery Ka:" : "Delivery Fee:"}</span>
-                    <span>{deliveryFee === 0 ? <strong className="text-emerald-700">FREE</strong> : formatTaka(deliveryFee)}</span>
+                    <span>{deliveryFee === 0 ? <strong className="text-em-700">FREE</strong> : formatTaka(deliveryFee)}</span>
                   </div>
 
                   {couponDiscount > 0 && (
-                    <div className="flex justify-between text-[#cc0c39] font-bold">
+                    <div className="flex justify-between text-ink font-bold">
                       <span>{isBn ? "Boɔ So Teɛ:" : "Promo Discount:"}</span>
                       <span>-{formatTaka(couponDiscount)}</span>
                     </div>
                   )}
 
-                  <div className="flex justify-between text-sm font-black text-[#0f1111] pt-1 border-t border-gray-200">
+                  <div className="flex justify-between text-sm font-black text-ink pt-1 border-t border-nv-200">
                     <span>{isBn ? "Order Nyinaa:" : "Order Total:"}</span>
-                    <span className="text-base text-[#b12704]">{formatTaka(grandTotal)}</span>
+                    <span className="text-base text-ink">{formatTaka(grandTotal)}</span>
                   </div>
                 </div>
 
                 {/* Yellow Big Order Button */}
                 <button
                   onClick={handlePlaceOrder}
-                  className="w-full py-3.5 bg-[#ffd814] hover:bg-[#f7ca00] active:bg-[#f0b800] text-[#0f1111] font-bold text-sm rounded-full border border-[#fcd200] shadow-md transition-transform active:scale-95 cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full py-3.5 bg-em-300 hover:bg-em-400 active:bg-em-400 text-ink font-bold text-sm rounded-full border border-em-400 shadow-md transition-transform active:scale-95 cursor-pointer flex items-center justify-center gap-2"
                 >
                   <ShieldCheck size={16} />
                   <span>{isBn ? `Hyɛ Wo Ntɔdeɛ Aseɛ wɔ ₵ Mu` : `Place Your Order in BDT`}</span>
@@ -2033,33 +2033,33 @@ export default function CustomerStorefront({
             ) : (
               /* Success Screen */
               <div className="p-6 text-center space-y-4">
-                <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
+                <div className="w-16 h-16 rounded-full bg-em-100 text-em-600 flex items-center justify-center mx-auto">
                   <CheckCircle size={36} />
                 </div>
 
                 <div>
-                  <h3 className="text-lg font-black text-[#0f1111]">
+                  <h3 className="text-lg font-black text-ink">
                     {isBn ? "Ntɔdeɛ no akɔ, medaase!" : "Order placed, thank you!"}
                   </h3>
-                  <p className="text-xs text-gray-500 mt-1">
+                  <p className="text-xs text-ink/55 mt-1">
                     {isBn ? `Wɔamane nkratoɔ. Ntɔdeɛ #${orderId}` : `Confirmation sent. Order #${orderId}`}
                   </p>
                 </div>
 
                 {/* Simulated Tracking timeline */}
-                <div className="bg-gray-50 p-4 rounded-xl border border-gray-200 space-y-3 text-left text-xs">
-                  <div className="font-bold text-gray-700">{isBn ? "Delivery Gyinabea a Wɔahwɛ:" : "Estimated Delivery Status:"}</div>
+                <div className="bg-nv-50 p-4 rounded-xl border border-nv-200 space-y-3 text-left text-xs">
+                  <div className="font-bold text-ink/75">{isBn ? "Delivery Gyinabea a Wɔahwɛ:" : "Estimated Delivery Status:"}</div>
                   <div className="space-y-2 font-medium">
-                    <div className="flex items-center gap-2 text-emerald-700 font-bold">
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" />
+                    <div className="flex items-center gap-2 text-em-700 font-bold">
+                      <span className="w-2.5 h-2.5 rounded-full bg-em-600" />
                       <span>{isBn ? "Wɔahyehyɛ Ntɔdeɛ No & Asi So Dua" : "Order Placed & Confirmed"}</span>
                     </div>
-                    <div className="flex items-center gap-2 text-[#007185] font-bold">
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#007185] animate-pulse" />
+                    <div className="flex items-center gap-2 text-em-700 font-bold">
+                      <span className="w-2.5 h-2.5 rounded-full bg-em-700 animate-pulse" />
                       <span>{isBn ? "Ɛrehyehyɛ wɔ ${settings.shopName}" : `Packing at ${settings.shopName}`}</span>
                     </div>
-                    <div className="flex items-center gap-2 text-gray-400">
-                      <span className="w-2.5 h-2.5 rounded-full bg-gray-300" />
+                    <div className="flex items-center gap-2 text-ink/40">
+                      <span className="w-2.5 h-2.5 rounded-full bg-nv-300" />
                       <span>{isBn ? "Ɛrekɔ delivery (Ɛnnɛ, 45m)" : "Out for delivery (Today, 45m)"}</span>
                     </div>
                   </div>
@@ -2071,7 +2071,7 @@ export default function CustomerStorefront({
                       resetCheckout();
                       setActiveTab("you");
                     }}
-                    className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-[#0f1111] font-bold text-xs rounded-full border border-gray-300 cursor-pointer"
+                    className="flex-1 py-2.5 bg-nv-100 hover:bg-nv-200 text-ink font-bold text-xs rounded-full border border-nv-300 cursor-pointer"
                   >
                     {isBn ? "Hwɛ Wɔ Wo Ntɔdeɛ Mu" : "View in Your Orders"}
                   </button>
@@ -2080,7 +2080,7 @@ export default function CustomerStorefront({
                       resetCheckout();
                       setActiveTab("home");
                     }}
-                    className="flex-1 py-2.5 bg-[#ffd814] hover:bg-[#f7ca00] text-[#0f1111] font-bold text-xs rounded-full border border-[#fcd200] cursor-pointer"
+                    className="flex-1 py-2.5 bg-em-300 hover:bg-em-400 text-ink font-bold text-xs rounded-full border border-em-400 cursor-pointer"
                   >
                     {isBn ? "Toa Ntɔdeɛ So" : "Continue Shopping"}
                   </button>

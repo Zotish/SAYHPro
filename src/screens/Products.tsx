@@ -15,8 +15,8 @@ interface ProductsProps {
 const statusBadge = (status: Product["status"], isBn: boolean) => {
   const map = {
     "in-stock": { label: "In Stock", labelBn: "Akorae Wɔ Hɔ", cls: "bg-em-50 text-ink border border-em-200" },
-    "low-stock": { label: "Low Stock", labelBn: "Akorae Aka Kakra", cls: "bg-ac-50 text-ink border border-ac-200" },
-    "out-of-stock": { label: "Out of Stock", labelBn: "Akorae Asa", cls: "bg-red-50 text-ink border border-red-200" },
+    "low-stock": { label: "Low Stock", labelBn: "Akorae Aka Kakra", cls: "bg-em-50 text-ink border border-em-200" },
+    "out-of-stock": { label: "Out of Stock", labelBn: "Akorae Asa", cls: "bg-nv-100 text-ink border border-nv-300 font-semibold" },
   };
   const m = map[status] || map["in-stock"];
   return (
@@ -155,7 +155,7 @@ export default function Products({ lang, showAdd = false, setScreen, onBack }: P
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `SAYHPro_Products_${Date.now()}.csv`);
+    link.setAttribute("download", `HAID_Products_${Date.now()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -204,7 +204,7 @@ export default function Products({ lang, showAdd = false, setScreen, onBack }: P
             </button>
             <button
               onClick={() => setShowAIScanner(true)}
-              className="px-2.5 py-2 bg-em-800/90 hover:bg-em-900 border-l border-white/20 transition-fast cursor-pointer flex items-center gap-1 text-amber-300"
+              className="px-2.5 py-2 bg-em-800/90 hover:bg-em-900 border-l border-white/20 transition-fast cursor-pointer flex items-center gap-1 text-em-200"
               title={isBn ? "AI Mfonyin Nhwehwɛmu" : "AI Camera Scan"}
             >
               <Sparkles size={15} className="animate-pulse" />
@@ -224,7 +224,7 @@ export default function Products({ lang, showAdd = false, setScreen, onBack }: P
         ].map(s => (
           <div key={s.label} className="bg-white rounded-2xl p-4 shadow-sm border border-nv-200">
             <div className="text-xs text-ink/70 font-medium mb-1">{isBn ? s.labelBn : s.label}</div>
-            <div className="num text-lg sm:text-xl font-bold text-ink">{s.value}</div>
+            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink">{s.value}</div>
           </div>
         ))}
       </div>
@@ -333,7 +333,7 @@ export default function Products({ lang, showAdd = false, setScreen, onBack }: P
                         </button>
                         <button
                           onClick={() => deleteProduct(p.id)}
-                          className="p-1.5 rounded-lg text-ink hover:text-ink hover:bg-red-50 transition-fast"
+                          className="p-1.5 rounded-lg text-ink hover:text-ink hover:bg-nv-100 transition-fast"
                           title="Delete"
                         >
                           <Trash2 size={15} />
@@ -420,11 +420,11 @@ export default function Products({ lang, showAdd = false, setScreen, onBack }: P
                   setShowAddModal(false);
                   setShowAIScanner(true);
                 }}
-                className="p-3.5 rounded-2xl bg-gradient-to-r from-em-50 via-emerald-50/70 to-amber-50/40 border border-em-200 hover:border-em-500 hover:shadow-xs transition-all flex items-center justify-between cursor-pointer group"
+                className="p-3.5 rounded-2xl bg-gradient-to-r from-em-50 via-em-50/70 to-em-50/40 border border-em-200 hover:border-em-500 hover:shadow-xs transition-all flex items-center justify-between cursor-pointer group"
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-em-600 to-emerald-700 text-white flex items-center justify-center shadow-xs flex-shrink-0">
-                    <Sparkles size={17} className="text-amber-300 animate-pulse" />
+                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-em-600 to-em-700 text-white flex items-center justify-center shadow-xs flex-shrink-0">
+                    <Sparkles size={17} className="text-em-200 animate-pulse" />
                   </div>
                   <div>
                     <div className="text-xs font-bold text-ink group-hover:text-em-800 flex items-center gap-1.5">
@@ -663,7 +663,7 @@ export default function Products({ lang, showAdd = false, setScreen, onBack }: P
               onClick={() => {
                 window.print();
               }}
-              className="w-full py-2 bg-nv-900 hover:bg-black text-white rounded-xl text-xs font-bold"
+              className="w-full py-2 bg-ink hover:bg-black text-white rounded-xl text-xs font-bold"
             >
               {isBn ? "Tintim Ahyɛnsodeɛ" : "Print Label"}
             </button>

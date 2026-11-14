@@ -1,22 +1,59 @@
 import { useState, useRef, useEffect } from "react";
 import {
-  LayoutDashboard, Scan, ShoppingCart, QrCode, Package, Boxes, Users, Truck,
+  LayoutDashboard, ShoppingCart, Package, Boxes, Users, Truck,
   CreditCard, Receipt, Wallet, UserCheck, BarChart2, Bell, Settings,
   Search, Globe, LogOut, Menu, X, Home, ArrowLeft,
-  Plus, ChevronDown, Check, Clock, Calculator, Sliders, Target,
-  MessageSquare, Landmark, Store, Globe2, ShieldAlert, MessageCircle
+  Plus, ChevronDown, Clock, Calculator, Sliders, Target,
+  MessageSquare, Landmark, Store, ShieldAlert, MessageCircle, UtensilsCrossed, Scissors, Sprout
 } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { useApp, businessKindOf } from "../context/AppContext";
 import GlobalSearchModal from "./GlobalSearchModal";
 import MobileMoreSheet from "./MobileMoreSheet";
 
 type Screen = string;
 
-/** Screens whose header row is a bare right-aligned action button with
- *  nothing on the left (CustomerDue's "Add Due Entry", Inventory's "Add
- *  Stock") — the mobile back arrow overlays into that empty space instead
- *  of taking its own row, so it lines up with the button. */
-const screensWithInlineBack = ["dues", "customerdetail", "inventory", "purchases", "cash", "messages", "products", "addproduct", "expenses", "customers", "suppliers", "employees", "delivery", "reports", "tax", "profitloss", "marketing", "fintech", "reselling", "alerts", "advisory", "analytics", "stockvelocity", "priceshock", "volumesimulator", "targetprofit"];
+/** Short titles for the phone app bar (back arrow + title) that Layout
+ *  shows above every screen below `lg`. */
+const MOBILE_TITLES: Record<string, { en: string; bn: string }> = {
+  pos: { en: "New Sale", bn: "Tɔn Foforɔ" },
+  sales: { en: "New Sale", bn: "Tɔn Foforɔ" },
+  restaurant: { en: "Restaurant", bn: "Adidibea" },
+  jobs: { en: "Job Orders", bn: "Adwuma" },
+  farm: { en: "Farm", bn: "Afuo" },
+  messages: { en: "Messages", bn: "Nkrasɛm" },
+  marketing: { en: "Marketing", bn: "Dawubɔ" },
+  delivery: { en: "Delivery Hub", bn: "Kɔmafoɔ Hub" },
+  fintech: { en: "Banking & Loans", bn: "Sikakorabea & Bosea" },
+  reselling: { en: "Reselling", bn: "Tɔ Na Tɔn" },
+  website: { en: "Online Store", bn: "Intanɛte Dukan" },
+  alerts: { en: "Business Alerts", bn: "Kɔkɔbɔ" },
+  inventory: { en: "Stock", bn: "Akorae" },
+  products: { en: "Stock", bn: "Akorae" },
+  addproduct: { en: "Stock", bn: "Akorae" },
+  customers: { en: "Customers", bn: "Atɔfoɔ" },
+  dues: { en: "Customer Dues", bn: "Aka" },
+  customerdetail: { en: "Customer Dues", bn: "Aka" },
+  expenses: { en: "Expenses", bn: "Ka a Wɔabɔ" },
+  cash: { en: "Cash & Accounts", bn: "Sika & Akawnt" },
+  purchases: { en: "Purchases", bn: "Nnoɔma a Wɔatɔ" },
+  suppliers: { en: "Suppliers", bn: "Agorɔfoɔ" },
+  employees: { en: "Employees", bn: "Adwumayɛfoɔ" },
+  stockvelocity: { en: "Stock Movement Rates", bn: "Nnoɔma Kɔ Ntɛm" },
+  advisory: { en: "Restock Advisory", bn: "Deɛ Ɛsɛ Sɛ Wotɔ" },
+  priceshock: { en: "Price Advisory", bn: "Tɔn Boɔ Afotu" },
+  volumesimulator: { en: "Volume Predictor", bn: "Dodow Nhwehwɛmu" },
+  targetprofit: { en: "Performance Comparison", bn: "Dwumadie Ntoto" },
+  analytics: { en: "Business Analytics", bn: "Nhwehwɛmu" },
+  reports: { en: "Reports", bn: "Amanneɛbɔ" },
+  tax: { en: "Tax & VAT", bn: "Towtua & VAT" },
+  profitloss: { en: "Profit & Loss", bn: "Mfasoɔ & Nkogu" },
+  notifications: { en: "Notifications", bn: "Nkaebɔ" },
+  settings: { en: "Settings", bn: "Nhyehyɛeɛ" },
+  invoice: { en: "Invoice & Receipt", bn: "Krataa & Rasiid" },
+};
+
+/** Full-height screens that draw their own top bar on a phone. */
+const SCREENS_WITH_OWN_MOBILE_BAR = ["messages", "pos", "sales"];
 
 interface LayoutProps {
   currentScreen: Screen;
@@ -34,7 +71,6 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
     markNotificationRead,
     markAllNotificationsRead,
     settings,
-    updateSettings,
     products,
     customers,
     tNum,
@@ -43,13 +79,11 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [shopMenuOpen, setShopMenuOpen] = useState(false);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
 
   const notifRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
-  const shopRef = useRef<HTMLDivElement>(null);
 
   const isBn = lang === "bn";
   const unreadNotifs = notifications.filter(n => !n.read);
@@ -68,38 +102,43 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
     const handleClickOutside = (e: MouseEvent) => {
       if (notifRef.current && !notifRef.current.contains(e.target as Node)) setNotifOpen(false);
       if (profileRef.current && !profileRef.current.contains(e.target as Node)) setProfileOpen(false);
-      if (shopRef.current && !shopRef.current.contains(e.target as Node)) setShopMenuOpen(false);
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  // Restaurant / Jobs / Farm: show the one that fits the business type
+  const kind = businessKindOf(settings.businessType);
+  const bizSlotHidden = kind === "artisan" ? ["restaurant", "farm"] : kind === "farm" ? ["restaurant", "jobs"] : ["jobs", "farm"];
+
   const navItems = [
     { id: "dashboard", icon: LayoutDashboard, label: "Dashboard", labelBn: "Dwumadibea" },
-    { id: "pos", icon: Scan, label: "POS / New Sale", labelBn: "Tua Ka / POS", highlight: true },
-    { id: "messages", icon: MessageCircle, label: "Messaging & Chat", labelBn: "Nkitahodie & Nkɔmbɔ", badge: 3, badgeColor: "bg-em-600" },
-    { id: "marketing", icon: MessageSquare, label: "Marketing (SMS & FB)", labelBn: "Dawubɔ (SMS & FB)" },
-    { id: "delivery", icon: Truck, label: "Delivery Aggregator", labelBn: "Kɔmafoɔ / Delivery" },
+    { id: "restaurant", icon: UtensilsCrossed, label: "Restaurant", labelBn: "Adidibea" },
+    { id: "jobs", icon: Scissors, label: "Job Orders", labelBn: "Adwuma" },
+    { id: "farm", icon: Sprout, label: "Farm", labelBn: "Afuo" },
+    { id: "messages", icon: MessageCircle, label: "Messages", labelBn: "Nkitahodie & Nkɔmbɔ", badge: 3, badgeColor: "bg-em-600" },
+    { id: "marketing", icon: MessageSquare, label: "Marketing", labelBn: "Dawubɔ" },
+    { id: "delivery", icon: Truck, label: "Delivery Hub", labelBn: "Kɔmafoɔ Hub" },
     { id: "fintech", icon: Landmark, label: "Banking & Loans", labelBn: "Sikakorabea & Bosea" },
-    { id: "reselling", icon: Store, label: "Reselling Network", labelBn: "Tɔ Na Tɔn / Reselling" },
-    { id: "website", icon: Globe2, label: "Online Storefront", labelBn: "Intanɛte Dukan" },
-    { id: "alerts", icon: ShieldAlert, label: "Monitoring & Alerts", labelBn: "Ahwɛso & Kɔkɔbɔ" },
-    { id: "inventory", icon: Boxes, label: "Stock", labelBn: "Akorae (Stock)", badge: lowStockCount > 0 ? lowStockCount : undefined, badgeColor: "bg-ac-600" },
+    { id: "reselling", icon: Store, label: "Reselling", labelBn: "Tɔ Na Tɔn" },
+    { id: "alerts", icon: ShieldAlert, label: "Business Alerts", labelBn: "Kɔkɔbɔ" },
+    { id: "inventory", icon: Boxes, label: "Stock", labelBn: "Akorae (Stock)", badge: lowStockCount > 0 ? lowStockCount : undefined, badgeColor: "bg-em-600" },
     { id: "customers", icon: Users, label: "Customers", labelBn: "Atɔfoɔ (Customers)", badge: customers.length },
-    { id: "dues", icon: CreditCard, label: "Customer Dues", labelBn: "Aka / Bosea (Dues)", badge: dueCustomersCount > 0 ? dueCustomersCount : undefined, badgeColor: "bg-red-600" },
+    { id: "dues", icon: CreditCard, label: "Customer Dues", labelBn: "Aka / Bosea (Dues)", badge: dueCustomersCount > 0 ? dueCustomersCount : undefined, badgeColor: "bg-em-600" },
     { id: "expenses", icon: Receipt, label: "Expenses", labelBn: "Ka a Wɔabɔ (Expenses)" },
     { id: "cash", icon: Wallet, label: "Cash & Accounts", labelBn: "Sika & Akawnt" },
     { id: "purchases", icon: Truck, label: "Purchases", labelBn: "Nnoɔma a Wɔatɔ" },
     { id: "suppliers", icon: Users, label: "Suppliers", labelBn: "Agorɔfoɔ (Suppliers)" },
     { id: "employees", icon: UserCheck, label: "Employees", labelBn: "Adwumayɛfoɔ (Staff)" },
-    { id: "stockvelocity", icon: Clock, label: "Stock Velocity", labelBn: "Nnoɔma Kɔ Ntɛm" },
-    { id: "priceshock", icon: Calculator, label: "Wholesale Quoter", labelBn: "Holesela Boɔ" },
-    { id: "volumesimulator", icon: Sliders, label: "Volume Simulator", labelBn: "Dodow Nhwehwɛmu" },
-    { id: "targetprofit", icon: Target, label: "Target Profit", labelBn: "Mfasoɔ Botae" },
-    { id: "advisory", icon: Package, label: "Buy Advisory", labelBn: "Afotu / Advisory" },
+    { id: "stockvelocity", icon: Clock, label: "Stock Movement Rates", labelBn: "Nnoɔma Kɔ Ntɛm" },
+    { id: "advisory", icon: Package, label: "Restock Advisory", labelBn: "Deɛ Ɛsɛ Sɛ Wotɔ" },
+    { id: "priceshock", icon: Calculator, label: "Price Advisory", labelBn: "Tɔn Boɔ Afotu" },
+    { id: "volumesimulator", icon: Sliders, label: "Volume Predictor", labelBn: "Dodow Nhwehwɛmu" },
+    { id: "targetprofit", icon: Target, label: "Performance Comparison", labelBn: "Dwumadie Ntoto" },
     { id: "analytics", icon: BarChart2, label: "Business Analytics", labelBn: "Nhwehwɛmu (Analytics)" },
-    { id: "reports", icon: BarChart2, label: "Reports & P&L", labelBn: "Amanneɛbɔ (Reports)" },
-    { id: "notifications", icon: Bell, label: "Notifications", labelBn: "Nkaebɔ (Alerts)", badge: unreadNotifs.length > 0 ? unreadNotifs.length : undefined, badgeColor: "bg-red-600" },
+    { id: "reports", icon: BarChart2, label: "Reports", labelBn: "Amanneɛbɔ" },
+    { id: "tax", icon: Landmark, label: "Tax & VAT", labelBn: "GRA Tax & VAT" },
+    { id: "notifications", icon: Bell, label: "Notifications", labelBn: "Nkaebɔ (Alerts)", badge: unreadNotifs.length > 0 ? unreadNotifs.length : undefined, badgeColor: "bg-em-600" },
     { id: "settings", icon: Settings, label: "Settings", labelBn: "Nhyehyɛeɛ (Settings)" },
   ];
 
@@ -112,11 +151,6 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
     { id: "dues", icon: CreditCard, label: "Dues", labelBn: "Dues" },
   ];
 
-  const branches = [
-    "Accra Central (Osu)",
-    "Kumasi Adum Branch",
-    "Tema Community 1",
-  ];
 
   return (
     <div className="flex h-screen overflow-hidden bg-nv-50 select-none">
@@ -143,48 +177,17 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
           ${sidebarOpen ? "translate-x-0 opacity-100 visible" : "-translate-x-full opacity-0 lg:opacity-100 invisible lg:visible pointer-events-none lg:pointer-events-auto lg:translate-x-0"}
         `}
       >
-        {/* Shop Selector Dropdown */}
-        <div className="relative px-3 pt-3 flex items-center gap-2" ref={shopRef}>
-          <button
-            onClick={() => setShopMenuOpen(!shopMenuOpen)}
-            className="flex-1 flex items-center gap-2.5 p-2.5 rounded-xl bg-nv-50 hover:bg-nv-100 border border-nv-200 transition-fast text-left cursor-pointer"
-          >
+        {/* Shop */}
+        <div className="px-3 pt-3">
+          <div className="flex items-center gap-2.5 p-2.5 rounded-xl bg-nv-50 border border-nv-200">
             <div className="w-8 h-8 rounded-lg bg-em-600 flex items-center justify-center flex-shrink-0 text-white text-xs font-bold shadow-xs">
               {settings.shopName.slice(0, 2).toUpperCase()}
             </div>
             <div className="flex-1 min-w-0">
-              <div className="text-ink text-sm font-semibold truncate">
-                {isBn ? settings.shopNameBn || settings.shopName : settings.shopName}
-              </div>
-              <div className="text-nv-500 text-[11px] truncate">{settings.branch}</div>
+              <div className="text-ink text-sm font-semibold truncate">{isBn ? settings.shopNameBn || settings.shopName : settings.shopName}</div>
+              <div className="text-ink/55 text-[11px] truncate">{settings.branch}</div>
             </div>
-            <ChevronDown
-              size={14}
-              className={`text-nv-400 transition-transform ${shopMenuOpen ? "rotate-180" : ""}`}
-            />
-          </button>
-
-          {shopMenuOpen && (
-            <div className="absolute top-full left-3 right-3 mt-1.5 bg-white border border-nv-200 rounded-xl shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95">
-              <div className="text-[10px] font-semibold text-nv-400 uppercase px-2 py-1">
-                {isBn ? "Sesa Baa (Select Branch)" : "Select Branch"}
-              </div>
-              {branches.map(branch => (
-                <button
-                  key={branch}
-                  onClick={() => {
-                    updateSettings({ branch });
-                    setShopMenuOpen(false);
-                  }}
-                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-fast text-left cursor-pointer
-                    ${settings.branch === branch ? "bg-em-50 text-em-700 font-semibold" : "text-ink hover:bg-nv-50"}`}
-                >
-                  <span className="truncate">{branch}</span>
-                  {settings.branch === branch && <Check size={14} className="text-em-600" />}
-                </button>
-              ))}
-            </div>
-          )}
+          </div>
         </div>
 
         {/* New Sale Button */}
@@ -197,13 +200,13 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
             className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-em-600 hover:bg-em-700 text-white font-semibold text-sm transition-colors shadow-xs cursor-pointer"
           >
             <Plus size={17} />
-            <span>{isBn ? "Tua Ka / POS Foforɔ" : "New Sale (POS)"}</span>
+            <span>{isBn ? "Tɔn Foforɔ" : "New Sale"}</span>
           </button>
         </div>
 
         {/* Nav Links */}
         <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-0.5 mt-1 scrollbar-none">
-          {navItems.map(item => {
+          {navItems.filter(item => item.id !== bizSlotHidden[0] && item.id !== bizSlotHidden[1]).map(item => {
             const isActive =
               currentScreen === item.id ||
               (item.id === "inventory" && (currentScreen === "products" || currentScreen === "addproduct")) ||
@@ -222,18 +225,18 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
                   w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm transition-colors group text-left cursor-pointer
                   ${isActive
                     ? "bg-nv-100 text-ink font-semibold"
-                    : "text-nv-600 hover:text-ink hover:bg-nv-50"
+                    : "text-ink/65 hover:text-ink hover:bg-nv-50"
                   }
                 `}
               >
-                <item.icon size={17} className={`flex-shrink-0 group-hover:text-em-600 ${isActive ? "text-ink" : "text-nv-500"}`} />
+                <item.icon size={17} className={`flex-shrink-0 group-hover:text-em-600 ${isActive ? "text-ink" : "text-ink/55"}`} />
                 <span className="flex-1 truncate">{isBn ? item.labelBn : item.label}</span>
                 {item.badge !== undefined && (
                   <span
                     className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
                       item.badgeColor
                         ? `${item.badgeColor} text-white`
-                        : "bg-nv-200 text-nv-700"
+                        : "bg-em-100 text-em-800"
                     }`}
                   >
                     {tNum(item.badge)}
@@ -243,30 +246,6 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
             );
           })}
 
-          {/* Quick Demo Shortcuts */}
-          <div className="pt-3 mt-3 border-t border-nv-200">
-            <p className="text-nv-400 text-[11px] font-semibold px-3 mb-1.5 uppercase tracking-wider">
-              {isBn ? "Hwɛbea Foforɔ (Special Views)" : "Special Views"}
-            </p>
-            {[
-              { id: "invoice", label: "Invoice & Receipt", labelBn: "Invois Hwɛbea" },
-              { id: "mobile-pos", label: "Mobile POS View", labelBn: "Mobaele Tɔn" },
-              { id: "storefront", label: "Customer Storefront (Live)", labelBn: "Kastama Dukan" },
-            ].map(item => (
-              <button
-                key={item.id}
-                onClick={() => {
-                  setScreen(item.id);
-                  setSidebarOpen(false);
-                }}
-                className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs transition-fast text-left cursor-pointer
-                  ${currentScreen === item.id ? "text-ink font-semibold bg-nv-100" : "text-nv-500 hover:text-ink hover:bg-nv-50"}`}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-current flex-shrink-0" />
-                <span className="truncate">{isBn ? item.labelBn : item.label}</span>
-              </button>
-            ))}
-          </div>
         </nav>
 
         {/* Sidebar Footer User */}
@@ -277,12 +256,12 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
             </div>
             <div className="flex-1 min-w-0">
               <div className="text-ink text-xs font-semibold truncate">{settings.ownerName}</div>
-              <div className="text-nv-500 text-[10px]">Owner / Admin</div>
+              <div className="text-ink/55 text-[10px]">Owner / Admin</div>
             </div>
             <button
               onClick={() => onLogout?.()}
               title={isBn ? "Pue Wɔ Mu (Logout)" : "Logout"}
-              className="text-nv-400 hover:text-red-600 p-1.5 rounded-lg hover:bg-nv-100 transition-fast cursor-pointer"
+              className="text-ink/40 hover:text-ink p-1.5 rounded-lg hover:bg-nv-100 transition-fast cursor-pointer"
             >
               <LogOut size={14} />
             </button>
@@ -345,7 +324,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
             >
               <Bell size={18} />
               {unreadNotifs.length > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center shadow-sm">
+                <span className="absolute -top-1 -right-1 w-4 h-4 bg-em-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center shadow-sm">
                   {tNum(unreadNotifs.length)}
                 </span>
               )}
@@ -357,7 +336,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
                   <div className="flex items-center gap-1.5">
                     <span className="font-display font-bold text-ink text-sm">{isBn ? "Nkaebɔ" : "Notifications"}</span>
                     {unreadNotifs.length > 0 && (
-                      <span className="px-1.5 py-0.2 text-[10px] bg-red-100 text-ink rounded-full font-bold">
+                      <span className="px-1.5 py-0.2 text-[10px] bg-em-100 text-ink rounded-full font-bold">
                         {tNum(unreadNotifs.length)}
                       </span>
                     )}
@@ -453,7 +432,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
                       onLogout?.();
                       setProfileOpen(false);
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-ink hover:bg-red-50 transition-fast text-left mt-1 border-t border-nv-100 pt-2"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-ink hover:bg-nv-100 transition-fast text-left mt-1 border-t border-nv-100 pt-2"
                   >
                     <LogOut size={14} />
                     <span>{isBn ? "Pue Wɔ Mu (Logout)" : "Logout"}</span>
@@ -464,28 +443,39 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
           </div>
         </header>
 
-        {/* Content Area */}
-        <main className={`flex-1 ${currentScreen === "messages" ? "overflow-hidden flex flex-col h-full" : "overflow-y-auto"} bg-nv-50 pb-20 lg:pb-0`}>
-          {/* Back button — mobile only. Desktop keeps the full sidebar as its
-              nav model and doesn't need a "back", but on a phone this is the
-              only way out of a feature screen since the header is hidden.
+        {/* Phone app bar — one consistent back arrow + page title for every
+            screen below `lg` (desktop navigates with the sidebar instead). */}
+        {!SCREENS_WITH_OWN_MOBILE_BAR.includes(currentScreen) && (
+          <div className="lg:hidden flex-shrink-0 h-14 bg-white border-b border-nv-200 px-2 flex items-center gap-1 z-30 pt-[env(safe-area-inset-top)] box-content">
+            <button
+              onClick={() => (onBack ? onBack() : setScreen("dashboard"))}
+              aria-label={isBn ? "San Kɔ Akyi" : "Go back"}
+              className="w-10 h-10 rounded-full flex items-center justify-center text-ink active:bg-nv-100 flex-shrink-0 cursor-pointer"
+            >
+              <ArrowLeft size={20} />
+            </button>
+            <h1 className="flex-1 min-w-0 truncate font-display font-bold text-[15px] text-ink">
+              {MOBILE_TITLES[currentScreen] ? (isBn ? MOBILE_TITLES[currentScreen].bn : MOBILE_TITLES[currentScreen].en) : ""}
+            </h1>
+            {/* Screens can place their own icon buttons here (e.g. Reports: print, download) */}
+            <div id="mobile-bar-actions" className="flex items-center flex-shrink-0" />
+          </div>
+        )}
 
-              Screens in screensWithInlineBack render this arrow themselves,
-              as a real flex sibling inside their own header row (so it can
-              never overlap that row's own content) — Layout stays out of
-              their way entirely. Every other screen gets the arrow here,
-              on its own row above whatever the screen renders. */}
-          {onBack && !screensWithInlineBack.includes(currentScreen) && (
-            <div className="lg:hidden px-4 sm:px-6 pt-3">
-              <button
-                onClick={onBack}
-                aria-label={isBn ? "San Kɔ Akyi" : "Go back"}
-                className="w-9 h-9 rounded-full bg-nv-100 flex items-center justify-center text-ink active:bg-nv-200"
-              >
-                <ArrowLeft size={18} />
-              </button>
-            </div>
-          )}
+        {/* Content Area */}
+        <main
+          className={`flex-1 ${
+            currentScreen === "messages" || currentScreen === "pos" || currentScreen === "sales"
+              ? "overflow-hidden flex flex-col h-full"
+              : "overflow-y-auto"
+          } bg-nv-50 ${
+            currentScreen === "messages"
+              ? "pb-0"
+              : currentScreen === "pos" || currentScreen === "sales"
+              ? "pb-[calc(4rem+env(safe-area-inset-bottom,0px))] lg:pb-0"
+              : "pb-20 lg:pb-0"
+          }`}
+        >
           {children}
         </main>
       </div>

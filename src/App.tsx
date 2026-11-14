@@ -36,6 +36,10 @@ import StockVelocity from "./screens/StockVelocity";
 import WholesaleQuoter from "./screens/WholesaleQuoter";
 import VolumeSimulator from "./screens/VolumeSimulator";
 import TargetProfit from "./screens/TargetProfit";
+import Restaurant from "./screens/Restaurant";
+import Jobs from "./screens/Jobs";
+import Farm from "./screens/Farm";
+import LimitAlertPopup from "./components/LimitAlertPopup";
 
 type AppState = "login" | "onboarding" | "app";
 type Screen =
@@ -45,7 +49,7 @@ type Screen =
   | "profitloss" | "mobile-dashboard" | "mobile-pos" | "invoice"
   | "marketing" | "delivery" | "fintech" | "reselling" | "website" | "alerts"
   | "messages" | "advisory" | "analytics" | "storefront" | "tax"
-  | "stockvelocity" | "priceshock" | "volumesimulator" | "targetprofit";
+  | "stockvelocity" | "priceshock" | "volumesimulator" | "targetprofit" | "restaurant" | "jobs" | "farm";
 
 /** Tracks the same breakpoint Layout uses to swap to its mobile chrome (lg). */
 function useIsMobile() {
@@ -98,6 +102,8 @@ function MainApp() {
     });
   };
 
+  // Every view below gets the limit popup on top (Sell included)
+  const renderBody = () => {
   // Direct Customer Storefront Route (bypasses merchant login for external customers)
   if (screenRaw === "storefront") {
     return (
@@ -136,7 +142,7 @@ function MainApp() {
   if (screenRaw === "invoice") {
     return (
       <Layout currentScreen={screenRaw} setScreen={setScreen} onLogout={() => setAppState("login")} onBack={goBack}>
-        <Invoice lang={lang} setScreen={setScreen} />
+        <Invoice lang={lang} setScreen={setScreen} onBack={goBack} />
       </Layout>
     );
   }
@@ -162,7 +168,7 @@ function MainApp() {
         return <Dashboard lang={lang} setScreen={setScreen} />;
       case "pos":
       case "sales":
-        return <POS lang={lang} setScreen={setScreen} />;
+        return <POS lang={lang} setScreen={setScreen} onBack={goBack} />;
       case "products":
       case "addproduct":
       case "inventory":
@@ -192,7 +198,7 @@ function MainApp() {
       case "employees":
         return <Employees lang={lang} onBack={goBack} />;
       case "notifications":
-        return <Notifications lang={lang} />;
+        return <Notifications lang={lang} setScreen={setScreen} />;
       case "marketing":
         return <Marketing lang={lang} setScreen={setScreen} onBack={goBack} />;
       case "delivery":
@@ -217,6 +223,12 @@ function MainApp() {
         return <VolumeSimulator lang={lang} setScreen={setScreen} onBack={goBack} />;
       case "targetprofit":
         return <TargetProfit lang={lang} setScreen={setScreen} onBack={goBack} />;
+      case "restaurant":
+        return <Restaurant lang={lang} setScreen={setScreen} onBack={goBack} />;
+      case "jobs":
+        return <Jobs lang={lang} />;
+      case "farm":
+        return <Farm lang={lang} />;
       case "analytics":
         return <BusinessAnalytics lang={lang} setScreen={setScreen} onBack={goBack} />;
       default:
@@ -228,6 +240,14 @@ function MainApp() {
     <Layout currentScreen={screenRaw} setScreen={setScreen} onLogout={() => setAppState("login")} onBack={goBack}>
       {renderScreen()}
     </Layout>
+  );
+  };
+
+  return (
+    <>
+      {renderBody()}
+      {appState === "app" && <LimitAlertPopup setScreen={setScreen} />}
+    </>
   );
 }
 

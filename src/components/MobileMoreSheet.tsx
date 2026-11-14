@@ -1,9 +1,9 @@
 import {
-  Box, BarChart2, FileText, Landmark, Truck, MessageSquare,
-  Store, Globe2, ShieldAlert, UserCheck, Settings, X, LucideIcon,
-  Clock, Calculator, Sliders, Target
+  BarChart2, Landmark, Truck, MessageSquare,
+  Store, ShieldAlert, UserCheck, Settings, X, LucideIcon,
+  Sliders, Target, UtensilsCrossed, Scissors, Sprout
 } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { useApp, businessKindOf } from "../context/AppContext";
 
 export interface MobileServiceItem {
   id: string;
@@ -27,57 +27,30 @@ export default function MobileMoreSheet({
   setScreen,
   lang,
 }: MobileMoreSheetProps) {
-  const { products, tNum } = useApp();
+  const { tNum, settings } = useApp();
+  // One slot follows the business type: artisans get Jobs, farmers get Farm
+  const kind = businessKindOf(settings.businessType);
   const isBn = lang === "bn";
-
-  // Calculate urgent reorder or low-stock items for Buy Advisory badge
-  const lowStockCount = products.filter(p => p.status === "low-stock" || p.status === "out-of-stock").length;
-  const urgentCount = lowStockCount > 0 ? lowStockCount : 3;
 
   // Exactly the 12 features from the mobile drawer
   const moreServices: MobileServiceItem[] = [
     {
-      id: "stockvelocity",
-      icon: Clock,
-      label: "Stock Velocity",
-      labelBn: isBn ? "Nnoɔma Kɔ Ntɛm" : "Stock Velocity",
-    },
-    {
-      id: "priceshock",
-      icon: Calculator,
-      label: "Wholesale Quoter",
-      labelBn: isBn ? "Holesela Boɔ" : "Wholesale Quoter",
-    },
-    {
       id: "volumesimulator",
       icon: Sliders,
-      label: "Volume Simulator",
-      labelBn: isBn ? "Dodow Nhwehwɛmu" : "Volume Simulator",
+      label: "Volume Predictor",
+      labelBn: isBn ? "Dodow Nhwehwɛmu" : "Volume Predictor",
     },
     {
       id: "targetprofit",
       icon: Target,
-      label: "Target Profit",
-      labelBn: isBn ? "Mfasoɔ Botae" : "Target Profit",
-    },
-    {
-      id: "advisory",
-      icon: Box,
-      label: "Buy Advisory",
-      labelBn: isBn ? "Afotu / Advisory" : "Buy Advisory",
-      badge: urgentCount,
+      label: "Performance Comparison",
+      labelBn: isBn ? "Dwumadie Ntoto" : "Performance Comparison",
     },
     {
       id: "analytics",
       icon: BarChart2,
-      label: "Analytics",
-      labelBn: isBn ? "Nhwehwɛmu (Analytics)" : "Analytics",
-    },
-    {
-      id: "reports",
-      icon: FileText,
-      label: "Financial Reports",
-      labelBn: isBn ? "Sika Amanneɛbɔ" : "Financial Reports",
+      label: "Business Analytics",
+      labelBn: isBn ? "Nhwehwɛmu (Analytics)" : "Business Analytics",
     },
     {
       id: "tax",
@@ -88,8 +61,8 @@ export default function MobileMoreSheet({
     {
       id: "delivery",
       icon: Truck,
-      label: "Courier Hub",
-      labelBn: isBn ? "Kɔmafoɔ Hub" : "Courier Hub",
+      label: "Delivery Hub",
+      labelBn: isBn ? "Kɔmafoɔ Hub" : "Delivery Hub",
     },
     {
       id: "marketing",
@@ -100,8 +73,8 @@ export default function MobileMoreSheet({
     {
       id: "fintech",
       icon: Landmark,
-      label: "Bank & Loans",
-      labelBn: isBn ? "Sikakorabea & Bosea" : "Bank & Loans",
+      label: "Banking & Loans",
+      labelBn: isBn ? "Sikakorabea & Bosea" : "Banking & Loans",
     },
     {
       id: "reselling",
@@ -110,16 +83,10 @@ export default function MobileMoreSheet({
       labelBn: isBn ? "Tɔ Na Tɔn" : "Reselling",
     },
     {
-      id: "website",
-      icon: Globe2,
-      label: "Storefront",
-      labelBn: isBn ? "Intanɛte Dukan" : "Storefront",
-    },
-    {
       id: "alerts",
       icon: ShieldAlert,
-      label: "Alerts",
-      labelBn: isBn ? "Kɔkɔbɔ (Alerts)" : "Alerts",
+      label: "Business Alerts",
+      labelBn: isBn ? "Kɔkɔbɔ (Alerts)" : "Business Alerts",
     },
     {
       id: "employees",
@@ -127,6 +94,11 @@ export default function MobileMoreSheet({
       label: "Employees",
       labelBn: isBn ? "Adwumayɛfoɔ (Staff)" : "Employees",
     },
+    kind === "artisan"
+      ? { id: "jobs", icon: Scissors, label: "Job Orders", labelBn: isBn ? "Adwuma" : "Job Orders" }
+      : kind === "farm"
+        ? { id: "farm", icon: Sprout, label: "Farm", labelBn: isBn ? "Afuo" : "Farm" }
+        : { id: "restaurant", icon: UtensilsCrossed, label: "Restaurant", labelBn: isBn ? "Adidibea" : "Restaurant" },
     {
       id: "settings",
       icon: Settings,
@@ -174,7 +146,7 @@ export default function MobileMoreSheet({
               <div className="relative w-10 h-10 flex items-center justify-center text-ink group-hover:text-em-700 transition-colors">
                 <item.icon size={26} strokeWidth={1.6} />
                 {item.badge ? (
-                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-600 text-white text-[9px] font-bold flex items-center justify-center shadow-xs">
+                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-em-600 text-white text-[9px] font-bold flex items-center justify-center shadow-xs">
                     {tNum(item.badge)}
                   </span>
                 ) : null}

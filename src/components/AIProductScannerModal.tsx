@@ -35,7 +35,7 @@ interface MarketProductMatch {
 // Ghana FMCG retail market database for packet recognition
 const FMCG_PACKET_DATABASE: MarketProductMatch[] = [
   {
-    name: "Radhuni Turmeric Powder 100g",
+    name: "Radhuni Turmeric",
     nameBn: "Tasty Tom Tomato Mix 70g",
     brand: "Radhuni",
     amount: "100g",
@@ -50,7 +50,7 @@ const FMCG_PACKET_DATABASE: MarketProductMatch[] = [
     tags: ["Ghana Provisions", "100% Pure", "BSTI Certified", "Halal"]
   },
   {
-    name: "Fresh Fortified Soybean Oil 1L",
+    name: "Fresh Soybean Oil 1L",
     nameBn: "Frytol Vegetable Cooking Oil 1L",
     brand: "Fresh",
     amount: "1 Liter",
@@ -65,7 +65,7 @@ const FMCG_PACKET_DATABASE: MarketProductMatch[] = [
     tags: ["Vitamin A Fortified", "Cholesterol Free", "1L Pet"]
   },
   {
-    name: "Pran Frooto Mango Drink 250ml",
+    name: "Pran Frooto Mango",
     nameBn: "Don Simon Multifrutas Juice 1L",
     brand: "Pran",
     amount: "250ml",
@@ -364,7 +364,7 @@ export default function AIProductScannerModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="bg-white rounded-3xl w-full max-w-xl shadow-2xl border border-nv-200 overflow-hidden flex flex-col max-h-[92vh]">
         {/* Modal Header */}
         <div className="px-5 pt-4 pb-1 bg-white flex items-center justify-end">
@@ -382,7 +382,7 @@ export default function AIProductScannerModal({
           {/* Main Viewport: Camera / Scanner HUD */}
           {!detectedProduct ? (
             <div className="space-y-3">
-              <div className="relative w-full aspect-4/3 sm:aspect-16/10 rounded-2xl bg-nv-950 overflow-hidden shadow-inner border-2 border-nv-800 flex items-center justify-center">
+              <div className="relative w-full aspect-4/3 sm:aspect-16/10 rounded-2xl bg-ink overflow-hidden shadow-inner border-2 border-ink/80 flex items-center justify-center">
                 {/* Live Video Feed */}
                 <video
                   ref={videoRef}
@@ -395,13 +395,13 @@ export default function AIProductScannerModal({
                 {/* Fallback View if no camera */}
                 {!hasCamera && (
                   <div className="text-center p-6 space-y-2.5">
-                    <div className="w-14 h-14 rounded-2xl bg-nv-900 border border-nv-700 flex items-center justify-center text-nv-400 mx-auto">
+                    <div className="w-14 h-14 rounded-2xl bg-ink border border-ink/80 flex items-center justify-center text-em-300 mx-auto">
                       <Camera size={26} />
                     </div>
                     <div className="text-white text-xs font-semibold">
                       {isBn ? "Camera resiesie ne ho..." : "Camera Initializing or Permission Needed"}
                     </div>
-                    <p className="text-nv-400 text-[11px] max-w-xs mx-auto">
+                    <p className="text-em-200 text-[11px] max-w-xs mx-auto">
                       {isBn
                         ? "Sɛ kamera no ammue a, wubetumi a-tua nnoɔma nhwɛsodeɛ a ɛwɔ aseɛ no so na woasɔ AI detection no ahwɛ."
                         : "You can click any demo product packet below or upload a photo to test AI packet extraction."}
@@ -507,7 +507,7 @@ export default function AIProductScannerModal({
               <div className="pt-2 border-t border-nv-100 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-ink flex items-center gap-1.5">
-                    <Sparkles size={13} className="text-amber-500" />
+                    <Sparkles size={13} className="text-ink" />
                     <span>{isBn ? "Sɔ hwɛ: Fa nnoɔma yi yɛ nhwɛsoɔ:" : "Quick Demo: Click to Simulate AI Packet Scan:"}</span>
                   </span>
                   <span className="text-[10px] text-ink/60">{isBn ? "Ghana FMCG Nnoɔma" : "Popular BD FMCG"}</span>
@@ -568,7 +568,7 @@ export default function AIProductScannerModal({
                       <span className="px-2 py-0.5 rounded-md bg-nv-100 text-ink text-[10px] font-mono font-bold">
                         {detectedProduct.sku}
                       </span>
-                      <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold">
+                      <span className="px-2 py-0.5 rounded-md bg-em-100 text-ink text-[10px] font-bold">
                         {detectedProduct.amount}
                       </span>
                     </div>
@@ -606,7 +606,7 @@ export default function AIProductScannerModal({
                   </div>
                   <div>
                     <div className="text-[10px] text-ink/60 font-medium">{isBn ? "Mfasoɔ %" : "Profit Margin"}</div>
-                    <div className="num font-bold text-xs sm:text-sm text-emerald-600">
+                    <div className="num font-bold text-xs sm:text-sm text-em-600">
                       +{Math.round((((Number(customSellPrice) || detectedProduct.sellPrice) - (Number(customBuyPrice) || detectedProduct.buyPrice)) / (Number(customBuyPrice) || detectedProduct.buyPrice)) * 100)}%
                     </div>
                   </div>

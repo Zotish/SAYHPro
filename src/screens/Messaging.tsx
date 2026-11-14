@@ -1,12 +1,6 @@
 import { useState, useRef, useEffect } from "react";
-import {
-  Search, Send, Phone, Paperclip, CheckCheck,
-  Check, Users, Truck, UserCheck, Clock, Plus, ExternalLink,
-  Receipt, FileText, ArrowLeft, MoreVertical, Smartphone, CheckCircle2,
-  User
-} from "lucide-react";
+import { Search, Send, Phone, ArrowLeft, CheckCheck } from "lucide-react";
 import { useApp } from "../context/AppContext";
-import { toast } from "../components/Toast";
 
 interface MessagingProps {
   lang: "en" | "bn";
@@ -186,7 +180,7 @@ const defaultConversations: Conversation[] = [
 ];
 
 export default function Messaging({ lang, setScreen }: MessagingProps) {
-  const { customers, suppliers, settings, tNum, formatTaka } = useApp();
+  const { customers, settings, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [conversations, setConversations] = useState<Conversation[]>(defaultConversations);
@@ -194,344 +188,189 @@ export default function Messaging({ lang, setScreen }: MessagingProps) {
   const [activeConvId, setActiveConvId] = useState<string>(defaultConversations[0].id);
   const [search, setSearch] = useState("");
   const [inputText, setInputText] = useState("");
-  const [activeChannel, setActiveChannel] = useState<"chat" | "whatsapp" | "sms">("chat");
+  const [channel, setChannel] = useState<"chat" | "whatsapp" | "sms">(defaultConversations[0].channel);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-
   const activeConv = conversations.find(c => c.id === activeConvId) || conversations[0];
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [activeConv?.messages]);
+  }, [activeConv?.messages, mobileChatOpen]);
 
-  const filteredConversations = conversations.filter(c => {
-    const matchSearch =
-      c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.nameBn.includes(search) ||
-      c.phone.includes(search);
-    const matchTab = activeTab === "all" || c.type === activeTab;
-    return matchSearch && matchTab;
-  });
+  const q = search.trim().toLowerCase();
+  const filtered = conversations.filter(
+    c =>
+      (activeTab === "all" || c.type === activeTab) &&
+      (!q || c.name.toLowerCase().includes(q) || c.nameBn.toLowerCase().includes(q) || c.phone.replace(/\s/g, "").includes(q.replace(/\s/g, "")))
+  );
 
-  const handleSendMessage = (textToSend?: string) => {
-    const msg = textToSend || inputText;
-    if (!msg.trim()) return;
+  // Customer record behind this chat (for the real amount owed)
+  const digits = (p: string) => p.replace(/\D/g, "");
+  const customer =
+    activeConv.type === "customer"
+      ? customers.find(c => c.name.toLowerCase() === activeConv.name.toLowerCase() || (c.phone && digits(c.phone) === digits(activeConv.phone)))
+      : undefined;
 
-    const newMsg: Message = {
-      id: `msg-${Date.now()}`,
-      sender: "me",
-      text: msg,
-      time: new Date().toLocaleTimeString(isBn ? "bn-BD" : "en-US", { hour: "2-digit", minute: "2-digit" }),
-      status: "sent",
-      channel: activeChannel,
-    };
+  const openChat = (c: Conversation) => {
+    setActiveConvId(c.id);
+    setChannel(c.channel);
+    setMobileChatOpen(true);
+    setConversations(prev => prev.map(item => (item.id === c.id ? { ...item, unreadCount: 0 } : item)));
+  };
 
+  const send = (textToSend?: string) => {
+    const msg = (textToSend ?? inputText).trim();
+    if (!msg) return;
+    const time = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+    const newMsg: Message = { id: `msg-${Date.now()}`, sender: "me", text: msg, time, status: "sent", channel };
     setConversations(prev =>
-      prev.map(c => {
-        if (c.id === activeConvId) {
-          return {
-            ...c,
-            lastMessage: msg,
-            lastMessageTime: "Just now",
-            messages: [...c.messages, newMsg],
-          };
-        }
-        return c;
-      })
+      prev.map(c => (c.id === activeConvId ? { ...c, lastMessage: msg, lastMessageTime: time, messages: [...c.messages, newMsg] } : c))
     );
-
     setInputText("");
-
-    // Simulate partner response after 1.5s
-    setTimeout(() => {
-      setConversations(prev =>
-        prev.map(c => {
-          if (c.id === activeConvId) {
-            const replyMsg: Message = {
-              id: `msg-${Date.now() + 1}`,
-              sender: "them",
-              text: isBn ? "Medaase, menya wo nkrasɛm na mereka akyerɛ wo ntɛm!" : "Thank you, received and confirming shortly!",
-              time: new Date().toLocaleTimeString(isBn ? "bn-BD" : "en-US", { hour: "2-digit", minute: "2-digit" }),
-              status: "read",
-              channel: activeChannel,
-            };
-            return {
-              ...c,
-              lastMessage: replyMsg.text,
-              lastMessageTime: "Just now",
-              messages: [...c.messages, replyMsg],
-            };
-          }
-          return c;
-        })
-      );
-    }, 1200);
+    // WhatsApp and SMS go out through the phone's own apps
+    const wa = digits(activeConv.phone).replace(/^0/, "233");
+    if (channel === "whatsapp") window.open(`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`, "_blank", "noopener");
+    if (channel === "sms") window.open(`sms:${activeConv.phone.replace(/\s/g, "")}?body=${encodeURIComponent(msg)}`, "_self");
   };
 
-  const handleSendDueReminder = () => {
-    const reminder = isBn
-      ? `Owura/Awuraa ${activeConv.nameBn || activeConv.name}, ${settings.shopName} kae wo wo aka ho. Yɛsrɛ wo tua bere a wobɛtumi. Medaase!`
-      : `Dear ${activeConv.name}, polite reminder from ${settings.shopName} regarding your store due ledger. Please settle at your convenience.`;
-    handleSendMessage(reminder);
-  };
+  const reminderText = () =>
+    isBn
+      ? `${activeConv.name}, nkaebɔ: wo ka wɔ ${settings.shopName} yɛ ${formatTaka(customer?.due || 0)}. Tua wɔ MTN MoMo so kɔ ${settings.phone}. Medaase!`
+      : `Hello ${activeConv.name}, a friendly reminder that your balance at ${settings.shopName} is ${formatTaka(customer?.due || 0)}. You can pay by MTN MoMo to ${settings.phone}. Thank you!`;
 
-  const handleSendInvoiceLink = () => {
-    const invoiceMsg = isBn
-      ? `Wo nnoɔma a wotɔɔ nkyɛeɛ no ho digital kasaa: https://sayhpro.com/invoice/INV-${Math.floor(1000 + Math.random() * 9000)}`
-      : `Digital receipt for your latest purchase: https://sayhpro.com/invoice/INV-${Math.floor(1000 + Math.random() * 9000)}`;
-    handleSendMessage(invoiceMsg);
-  };
+  const quickReplies = [
+    isBn ? "Wo ntɔdeɛ no ayɛ krado." : "Your order is ready.",
+    isBn ? "Yɛanya wo sika no. Medaase!" : "Payment received. Thank you!",
+    isBn ? "Nnoɔma foforɔ bɛba ɔkyena." : "New stock arrives tomorrow.",
+  ];
+
+  const tabs = [
+    { id: "all" as const, en: "All", bn: "Nyinaa" },
+    { id: "customer" as const, en: "Customers", bn: "Atɔfoɔ" },
+    { id: "supplier" as const, en: "Suppliers", bn: "Agorɔfoɔ" },
+    { id: "other" as const, en: "Staff", bn: "Afoforɔ" },
+  ];
+
+  const chipBase = "px-3 h-8 rounded-full border text-ink text-xs whitespace-nowrap flex-shrink-0 cursor-pointer";
+  const chip = `${chipBase} border-nv-200 bg-white hover:bg-nv-50 font-medium`;
+  const chipMain = `${chipBase} border-em-600 bg-em-50 font-semibold`;
 
   return (
     <div className="h-full flex-1 flex flex-col bg-nv-50 overflow-hidden">
-      {/* Main Grid: Left Conversation List, Right Chat Area */}
       <div className="flex-1 flex overflow-hidden">
-        {/* Left Panel: Conversation List */}
+        {/* ---------------- Chat list ---------------- */}
         <div className={`${mobileChatOpen ? "hidden sm:flex" : "flex"} w-full sm:w-80 md:w-96 border-r border-nv-200 bg-white flex-col flex-shrink-0`}>
-          {/* Mobile Screen Header (List View) */}
-          <div className="flex items-center gap-2.5 px-3.5 py-3 border-b border-nv-100 bg-white sm:hidden flex-shrink-0">
+          <div className="flex items-center gap-1 px-2 h-14 border-b border-nv-200 bg-white sm:hidden flex-shrink-0">
             <button
-              onClick={() => setScreen("mobile-dashboard")}
-              aria-label={isBn ? "San Kɔ Fie" : "Back to Home"}
-              className="w-8 h-8 rounded-full bg-nv-100 flex items-center justify-center text-ink active:bg-nv-200 flex-shrink-0"
+              onClick={() => setScreen("dashboard")}
+              aria-label={isBn ? "San kɔ fie" : "Back to Home"}
+              className="w-10 h-10 rounded-full flex items-center justify-center text-ink active:bg-nv-100 flex-shrink-0 cursor-pointer"
             >
-              <ArrowLeft size={16} />
+              <ArrowLeft size={20} />
             </button>
-            <h2 className="font-display font-bold text-base text-ink flex-1">
-              {isBn ? "Nkitahodie & Nkɔmbɔ" : "Messages & Chat"}
-            </h2>
+            <h2 className="font-display font-bold text-[15px] text-ink flex-1 truncate">{isBn ? "Nkrasɛm" : "Messages"}</h2>
           </div>
-          {/* Search & Tabs */}
-          <div className="p-3 border-b border-nv-100 space-y-2.5">
+
+          <div className="p-3 space-y-3 border-b border-nv-100">
             <div className="relative">
-              <Search size={15} className="absolute left-3 top-2.5 text-ink/40" />
+              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/45" />
               <input
-                type="text"
                 value={search}
                 onChange={e => setSearch(e.target.value)}
-                placeholder={isBn ? "Hwehwɛ din anaa fon nɔma..." : "Search by name or phone..."}
-                className="w-full pl-9 pr-3 py-1.5 bg-nv-50 border border-nv-200 rounded-xl text-xs text-ink placeholder:text-ink/40 focus:border-em-500"
+                placeholder={isBn ? "Hwehwɛ din anaa fon" : "Search name or phone"}
+                className="w-full h-10 pl-10 pr-3 text-sm bg-nv-50 border border-nv-200 rounded-xl focus:bg-white focus:border-em-600 focus:outline-hidden"
               />
             </div>
-
-            {/* Category Filter Tabs */}
-            <div className="flex gap-1 overflow-x-auto pb-0.5">
-              {[
-                { id: "all" as const, label: "All", labelBn: "Nyinaa" },
-                { id: "customer" as const, label: "Customers", labelBn: "Otɔfoɔ", icon: Users },
-                { id: "supplier" as const, label: "Suppliers", labelBn: "Agorɔfoɔ", icon: Truck },
-                { id: "other" as const, label: "Staff/Other", labelBn: "Nnoɔma Foforɔ (Others)", icon: UserCheck },
-              ].map(tab => (
+            <div className="grid grid-cols-4 gap-1 p-1 bg-nv-100 border border-nv-200 rounded-lg">
+              {tabs.map(t => (
                 <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors flex items-center gap-1 ${
-                    activeTab === tab.id
-                      ? "bg-em-700 text-white shadow-xs"
-                      : "bg-nv-50 text-ink/70 hover:bg-nv-100"
-                  }`}
+                  key={t.id}
+                  onClick={() => setActiveTab(t.id)}
+                  className={`py-1.5 rounded-md text-xs cursor-pointer truncate ${activeTab === t.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"}`}
                 >
-                  {isBn ? tab.labelBn : tab.label}
+                  {isBn ? t.bn : t.en}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Conversations Scroll */}
           <div className="flex-1 overflow-y-auto divide-y divide-nv-100">
-            {filteredConversations.map(c => {
-              const isSelected = c.id === activeConvId;
-              return (
-                <div
-                  key={c.id}
-                  onClick={() => {
-                    setActiveConvId(c.id);
-                    setMobileChatOpen(true);
-                    // Mark as read
-                    setConversations(prev =>
-                      prev.map(item => item.id === c.id ? { ...item, unreadCount: 0 } : item)
-                    );
-                  }}
-                  className={`p-3 sm:p-3.5 flex items-start gap-3 cursor-pointer transition-colors ${
-                    isSelected ? "bg-em-50/50 border-l-4 border-em-600" : "hover:bg-nv-50/80"
-                  }`}
-                >
-                  {/* Avatar */}
-                  <div className="relative flex-shrink-0">
-                    <div className="w-10 h-10 rounded-full bg-nv-200 text-ink font-bold flex items-center justify-center text-xs shadow-xs">
-                      {c.avatar}
-                    </div>
-                    {c.online && (
-                      <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-em-600 ring-2 ring-white" />
+            {filtered.map(c => (
+              <button
+                key={c.id}
+                onClick={() => openChat(c)}
+                className={`w-full px-4 py-3 flex items-center gap-3 text-left cursor-pointer ${c.id === activeConvId ? "sm:bg-nv-50" : ""} hover:bg-nv-50`}
+              >
+                <span className="w-10 h-10 rounded-full bg-white border border-nv-200 text-ink/70 text-xs font-bold flex items-center justify-center flex-shrink-0">
+                  {c.avatar}
+                </span>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className={`text-sm text-ink truncate ${c.unreadCount > 0 ? "font-bold" : "font-semibold"}`}>{isBn ? c.nameBn : c.name}</span>
+                    <span className={`text-[11px] flex-shrink-0 ${c.unreadCount > 0 ? "text-em-700 font-semibold" : "text-ink/45"}`}>{c.lastMessageTime}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 mt-0.5">
+                    <span className={`text-xs truncate ${c.unreadCount > 0 ? "text-ink" : "text-ink/55"}`}>{c.lastMessage}</span>
+                    {c.unreadCount > 0 && (
+                      <span className="min-w-5 h-5 px-1 rounded-full bg-em-600 text-white text-[10px] font-bold flex items-center justify-center flex-shrink-0">
+                        {tNum(c.unreadCount)}
+                      </span>
                     )}
                   </div>
-
-                  {/* Info */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between">
-                      <h4 className="font-semibold text-xs sm:text-sm text-ink truncate">
-                        {isBn ? c.nameBn : c.name}
-                      </h4>
-                      <span className="text-[10px] text-ink/50 flex-shrink-0 font-mono">
-                        {c.lastMessageTime}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 mt-0.5">
-                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-nv-100 text-ink/70 font-medium">
-                        {isBn ? c.roleOrTagBn : c.roleOrTag}
-                      </span>
-                      {c.channel === "whatsapp" && (
-                        <span className="text-[10px] text-emerald-600 font-bold">WhatsApp</span>
-                      )}
-                      {c.channel === "sms" && (
-                        <span className="text-[10px] text-blue-600 font-bold">SMS</span>
-                      )}
-                    </div>
-
-                    <p className="text-xs text-ink/70 truncate mt-1">
-                      {c.lastMessage}
-                    </p>
-                  </div>
-
-                  {/* Unread Badge */}
-                  {c.unreadCount > 0 && (
-                    <span className="w-5 h-5 rounded-full bg-em-600 text-white text-[10px] font-bold flex items-center justify-center flex-shrink-0">
-                      {tNum(c.unreadCount)}
-                    </span>
-                  )}
                 </div>
-              );
-            })}
-
-            {filteredConversations.length === 0 && (
-              <div className="p-8 text-center text-ink/50 text-xs">
-                {isBn ? "Nkɔmmɔ biara nni hɔ" : "No conversations found"}
-              </div>
-            )}
+              </button>
+            ))}
+            {filtered.length === 0 && <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Biribiara nni ha." : "No chats here."}</div>}
           </div>
         </div>
 
-        {/* Right Panel: Active Chat Thread */}
-        <div className={`${mobileChatOpen ? "flex" : "hidden sm:flex"} flex-1 flex-col bg-nv-50/50 overflow-hidden`}>
-          {/* Chat Partner Header */}
-          <div className="bg-white border-b border-nv-200 px-3 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-2 shadow-xs">
-            <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-              {/* Mobile Back to List */}
-              <button
-                onClick={() => setMobileChatOpen(false)}
-                className="sm:hidden w-8 h-8 rounded-full bg-nv-100 flex items-center justify-center text-ink active:bg-nv-200 flex-shrink-0"
-                title={isBn ? "San Kɔ Akyi" : "Back to chats"}
-              >
-                <ArrowLeft size={16} />
-              </button>
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-nv-100 border border-nv-200 text-ink flex items-center justify-center shadow-2xs flex-shrink-0">
-                <User size={18} className="text-ink" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <h3 className="font-display font-bold text-sm sm:text-base text-ink truncate leading-tight">
-                  {(isBn ? activeConv.nameBn : activeConv.name).split(" ")[0]}
-                </h3>
-                <p className="text-[11px] sm:text-xs text-ink/60 font-mono truncate mt-0.5">
-                  {activeConv.phone}
-                </p>
-              </div>
+        {/* ---------------- Chat ---------------- */}
+        <div className={`${mobileChatOpen ? "flex" : "hidden sm:flex"} flex-1 flex-col bg-nv-50 overflow-hidden`}>
+          <div className="bg-white border-b border-nv-200 px-2 sm:px-5 h-14 sm:h-16 flex items-center gap-2 sm:gap-3 flex-shrink-0">
+            <button
+              onClick={() => setMobileChatOpen(false)}
+              className="sm:hidden w-10 h-10 rounded-full flex items-center justify-center text-ink active:bg-nv-100 flex-shrink-0 cursor-pointer"
+              aria-label={isBn ? "San kɔ akyi" : "Back to chats"}
+            >
+              <ArrowLeft size={20} />
+            </button>
+            <span className="w-9 h-9 rounded-full bg-white border border-nv-200 text-ink/70 text-xs font-bold flex items-center justify-center flex-shrink-0">
+              {activeConv.avatar}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="font-display font-bold text-sm sm:text-base text-ink truncate leading-tight">{isBn ? activeConv.nameBn : activeConv.name}</div>
+              <div className="text-xs text-ink/55 truncate">{activeConv.phone}</div>
             </div>
-
-            {/* Quick Actions Header */}
-            <div className="flex items-center gap-1 sm:gap-1.5 flex-shrink-0">
-              {activeConv.type === "customer" && (
-                <>
-                  <button
-                    onClick={handleSendDueReminder}
-                    className="px-2 sm:px-2.5 py-1 sm:py-1.5 bg-red-50 hover:bg-red-100 active:scale-95 text-red-700 border border-red-200 rounded-xl text-[11px] sm:text-xs font-semibold transition-all whitespace-nowrap"
-                  >
-                    {isBn ? "Nkaebɔ" : "Reminder"}
-                  </button>
-                  <button
-                    onClick={handleSendInvoiceLink}
-                    className="px-2 sm:px-2.5 py-1 sm:py-1.5 bg-nv-100 hover:bg-nv-200 active:scale-95 text-ink rounded-xl text-[11px] sm:text-xs font-semibold transition-all whitespace-nowrap"
-                  >
-                    {isBn ? "Invois" : "Invoice"}
-                  </button>
-                </>
-              )}
-
-              {activeConv.type === "supplier" && (
-                <button
-                  onClick={() => setScreen("purchases")}
-                  className="px-2.5 py-1 sm:py-1.5 bg-em-50 hover:bg-em-100 active:scale-95 text-em-800 border border-em-200 rounded-xl text-[11px] sm:text-xs font-semibold transition-all flex items-center gap-1 whitespace-nowrap"
-                >
-                  <Truck size={13} /> {isBn ? "Ntɔdeɛ" : "Order"}
-                </button>
-              )}
-
-              <a
-                href={`tel:${activeConv.phone}`}
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl border border-nv-200 hover:bg-nv-100 active:scale-95 flex items-center justify-center text-ink transition-all flex-shrink-0"
-                title={isBn ? "Frɛ fon so" : "Call phone"}
-              >
-                <Phone size={14} />
-              </a>
-            </div>
+            <a
+              href={`tel:${activeConv.phone.replace(/\s/g, "")}`}
+              className="w-10 h-10 rounded-full border border-nv-200 hover:bg-nv-50 flex items-center justify-center text-ink flex-shrink-0"
+              aria-label={isBn ? "Frɛ" : "Call"}
+            >
+              <Phone size={16} />
+            </a>
           </div>
 
-          {/* Messages Body */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3.5">
-            <div className="flex justify-center">
-              <span className="text-[10px] uppercase font-bold text-ink/40 bg-nv-100 px-3 py-1 rounded-full">
-                {isBn ? "Ɛnnɛ Nkɔmmɔbɔ" : "Conversation Today"}
-              </span>
-            </div>
-
+          <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-2.5">
             {activeConv.messages.map(msg => {
               const isMe = msg.sender === "me";
               return (
-                <div
-                  key={msg.id}
-                  className={`flex flex-col ${isMe ? "items-end" : "items-start"}`}
-                >
+                <div key={msg.id} className={`flex ${isMe ? "justify-end" : "justify-start"}`}>
                   <div
-                    className={`max-w-[80%] sm:max-w-md p-3.5 rounded-2xl text-xs sm:text-sm leading-relaxed shadow-xs ${
-                      isMe
-                        ? "bg-em-700 text-white rounded-br-xs"
-                        : "bg-white text-ink border border-nv-200 rounded-bl-xs"
+                    className={`max-w-[85%] sm:max-w-md px-3.5 py-2.5 rounded-2xl text-sm leading-relaxed ${
+                      isMe ? "bg-em-700 text-white rounded-br-md" : "bg-white text-ink border border-nv-200 rounded-bl-md"
                     }`}
                   >
-                    {/* Attachment card if present */}
                     {msg.attachment && (
-                      <div
-                        className={`mb-2 p-2.5 rounded-xl flex items-center justify-between gap-3 text-xs ${
-                          isMe ? "bg-white/10 text-white" : "bg-nv-50 border border-nv-200 text-ink"
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Receipt size={16} />
-                          <span className="font-semibold truncate">{msg.attachment.title}</span>
-                        </div>
-                        {msg.attachment.amount !== undefined && (
-                          <span className="font-mono font-bold whitespace-nowrap">
-                            {formatTaka(msg.attachment.amount)}
-                          </span>
-                        )}
+                      <div className={`mb-2 px-3 py-2 rounded-xl flex items-center justify-between gap-3 text-xs ${isMe ? "bg-white/10" : "bg-nv-50 border border-nv-200"}`}>
+                        <span className="font-semibold truncate">{msg.attachment.title}</span>
+                        {msg.attachment.amount !== undefined && <span className="num font-bold whitespace-nowrap">{formatTaka(msg.attachment.amount)}</span>}
                       </div>
                     )}
-
                     <p>{msg.text}</p>
-
-                    {/* Metadata: time, channel, status */}
-                    <div
-                      className={`flex items-center justify-end gap-1 mt-1 text-[10px] ${
-                        isMe ? "text-white/70" : "text-ink/50"
-                      }`}
-                    >
-                      <span className="font-mono">{msg.time}</span>
-                      {msg.channel === "whatsapp" && <span>• WA</span>}
-                      {msg.channel === "sms" && <span>• SMS</span>}
-                      {isMe && (
-                        <CheckCheck size={13} className="text-white" />
-                      )}
+                    <div className={`flex items-center justify-end gap-1 mt-1 text-[10px] ${isMe ? "text-white/70" : "text-ink/45"}`}>
+                      <span>{msg.time}</span>
+                      {isMe && <CheckCheck size={13} />}
                     </div>
                   </div>
                 </div>
@@ -540,91 +379,62 @@ export default function Messaging({ lang, setScreen }: MessagingProps) {
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Quick Suggestions Row */}
-          <div className="px-4 py-2 bg-white/80 border-t border-nv-100 flex items-center gap-2 overflow-x-auto">
-            <span className="text-[11px] font-semibold text-ink/60 whitespace-nowrap">
-              {isBn ? "Mmuaeɛ Ntɛmntɛm:" : "Quick Replies:"}
-            </span>
-            {[
-              isBn ? "Wo ntɔdeɛ no ahyehyɛ asiesie." : "Your order is packed & ready.",
-              isBn ? "Wɔagye sika no, kyerɛw nhoma ayɛ foforɔ." : "Payment received, ledger updated.",
-              isBn ? "Nnoɔma foforɔ bɛba ɔkyena." : "New stock arrives tomorrow.",
-            ].map((chip, idx) => (
-              <button
-                key={idx}
-                onClick={() => handleSendMessage(chip)}
-                className="px-2.5 py-1 rounded-lg bg-nv-100 hover:bg-nv-200 text-ink text-xs font-medium whitespace-nowrap transition-colors"
-              >
-                {chip}
+          {/* Quick actions */}
+          <div className="px-3 sm:px-4 py-2 bg-white border-t border-nv-100 flex items-center gap-2 overflow-x-auto flex-shrink-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {customer && customer.due > 0 && (
+              <button onClick={() => send(reminderText())} className={chipMain}>
+                {isBn ? "Kae no ka" : "Send reminder"} <span className="num">{formatTaka(customer.due)}</span>
+              </button>
+            )}
+            {activeConv.type === "supplier" && (
+              <button onClick={() => setScreen("purchases")} className={chipMain}>
+                {isBn ? "Ntɔdeɛ foforɔ" : "New order"}
+              </button>
+            )}
+            {quickReplies.map(r => (
+              <button key={r} onClick={() => send(r)} className={chip}>
+                {r}
               </button>
             ))}
           </div>
 
-          {/* Input Bar */}
-          <div className="p-3 sm:p-4 bg-white border-t border-nv-200 flex-shrink-0 shadow-lg relative z-20 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-            {/* Channel Switcher */}
-            <div className="flex items-center gap-2 mb-2">
-              <span className="text-[11px] font-semibold text-ink/60">
-                {isBn ? "Mane fa:" : "Send via:"}
-              </span>
-              {(["chat", "whatsapp", "sms"] as const).map(ch => (
+          {/* Composer */}
+          <div className="px-3 sm:px-4 pt-2 bg-white border-t border-nv-200 flex-shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2">
+            <div className="inline-flex p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+              {([
+                { id: "chat", en: "App", bn: "App" },
+                { id: "whatsapp", en: "WhatsApp", bn: "WhatsApp" },
+                { id: "sms", en: "SMS", bn: "SMS" },
+              ] as const).map(ch => (
                 <button
-                  key={ch}
-                  onClick={() => setActiveChannel(ch)}
-                  className={`px-2.5 py-0.5 rounded-md text-xs font-semibold capitalize transition-colors ${
-                    activeChannel === ch
-                      ? "bg-ink text-white"
-                      : "bg-nv-100 text-ink/70 hover:bg-nv-200"
-                  }`}
+                  key={ch.id}
+                  onClick={() => setChannel(ch.id)}
+                  className={`px-3 py-1 rounded-md text-xs cursor-pointer ${channel === ch.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink/70 font-medium"}`}
                 >
-                  {ch === "chat" ? (isBn ? "App No Mu" : "In-App") : ch}
+                  {isBn ? ch.bn : ch.en}
                 </button>
               ))}
             </div>
-
             <form
               onSubmit={e => {
                 e.preventDefault();
-                handleSendMessage();
+                send();
               }}
               className="flex items-center gap-2"
             >
-              <button
-                type="button"
-                onClick={() => {
-                  toast({
-                    type: "info",
-                    title: isBn ? "Fa Faele Ka Ho" : "Attach File",
-                    message: "Select an Invoice, Product photo, or PDF document.",
-                  });
-                }}
-                className="w-10 h-10 rounded-xl border border-nv-200 hover:bg-nv-100 flex items-center justify-center text-ink transition-colors flex-shrink-0"
-                title={isBn ? "Fa faele ka ho" : "Attach file"}
-              >
-                <Paperclip size={16} />
-              </button>
-
               <input
-                type="text"
                 value={inputText}
                 onChange={e => setInputText(e.target.value)}
-                placeholder={
-                  activeChannel === "sms"
-                    ? isBn ? "Kyerɛw SMS nkrasɛm (1 credit)..." : "Type SMS message (1 credit)..."
-                    : activeChannel === "whatsapp"
-                    ? isBn ? "Kyerɛw WhatsApp nkrasɛm..." : "Type WhatsApp message..."
-                    : isBn ? "Kyerɛw nkrasɛm wɔ ha..." : "Type a message here..."
-                }
-                className="flex-1 border-2 border-nv-200 focus:border-em-500 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm bg-white text-ink placeholder:text-ink/40 shadow-2xs transition-colors outline-none"
+                placeholder={isBn ? "Kyerɛw nkrasɛm" : "Type a message"}
+                className="flex-1 min-w-0 h-11 px-4 bg-nv-50 border border-nv-200 rounded-full text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
               />
-
               <button
                 type="submit"
                 disabled={!inputText.trim()}
-                className="w-10 h-10 rounded-xl bg-em-600 hover:bg-em-700 disabled:opacity-40 text-white flex items-center justify-center shadow-md transition-colors flex-shrink-0"
-                title={isBn ? "Mane" : "Send"}
+                className="w-11 h-11 rounded-full bg-em-700 hover:bg-em-800 disabled:opacity-40 text-white flex items-center justify-center flex-shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                aria-label={isBn ? "Mane" : "Send"}
               >
-                <Send size={16} />
+                <Send size={17} />
               </button>
             </form>
           </div>

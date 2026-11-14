@@ -1,385 +1,360 @@
 import { useState } from "react";
-import { Plus, Phone, TrendingUp, Edit, Trash2, X, CreditCard, ArrowLeft, User, Camera } from "lucide-react";
+import { Plus, Phone, MessageCircle, Check, ChevronRight, Trash2, Camera } from "lucide-react";
 import { useApp, Employee } from "../context/AppContext";
+import BottomSheet from "../components/BottomSheet";
+import { initialsOf } from "../utils/avatar";
+import { toWhatsAppNumber } from "../utils/receiptPdf";
 
 interface EmployeesProps {
   lang: "en" | "bn";
   onBack?: () => void;
 }
 
-const roleColors: Record<string, string> = {
-  "Store Manager": "bg-nv-50 text-ink border border-nv-200",
-  "Cashier": "bg-em-50 text-ink border border-em-200",
-  "Sales Staff": "bg-nv-50 text-ink border border-nv-200",
-  "Inventory Staff": "bg-ac-50 text-ink border border-ac-200",
+const ROLES = [
+  { id: "Store Manager", labelBn: "Dukan Panyin" },
+  { id: "Cashier", labelBn: "Sika Sohwɛfoɔ" },
+  { id: "Sales Staff", labelBn: "Tɔnfoɔ" },
+  { id: "Inventory Staff", labelBn: "Akorae Sohwɛfoɔ" },
+];
+
+const field =
+  "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
+const label = "block text-xs font-semibold text-ink/70 mb-1.5";
+
+/** Was this salary already paid in the current calendar month? */
+const paidThisMonth = (e: Employee) => {
+  const d = new Date(e.lastPaid || "");
+  if (isNaN(d.getTime())) return false;
+  const now = new Date();
+  return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
 };
 
-export default function Employees({ lang, onBack }: EmployeesProps) {
+const readPhoto = (file: File, done: (dataUrl: string) => void) => {
+  const reader = new FileReader();
+  reader.onloadend = () => done(reader.result as string);
+  reader.readAsDataURL(file);
+};
+
+function Avatar({ e, size = "w-10 h-10 text-sm" }: { e: { name: string; photo?: string }; size?: string }) {
+  return e.photo ? (
+    <img src={e.photo} alt={e.name} className={`${size} rounded-full object-cover flex-shrink-0 border border-nv-200`} />
+  ) : (
+    <div className={`${size} rounded-full bg-white border border-nv-200 text-ink/70 flex items-center justify-center font-semibold flex-shrink-0`}>{initialsOf(e.name)}</div>
+  );
+}
+
+export default function Employees({ lang }: EmployeesProps) {
   const { employees, addEmployee, updateEmployee, deleteEmployee, paySalary, accounts, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
+  const monthName = new Date().toLocaleDateString("en-US", { month: "long" });
 
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [payingEmployee, setPayingEmployee] = useState<Employee | null>(null);
-  const [payAccountId, setPayAccountId] = useState("cash");
+  const [openId, setOpenId] = useState<number | null>(null);
 
-  // Add form state
+  // Add employee
+  const [showAdd, setShowAdd] = useState(false);
   const [name, setName] = useState("");
-  const [nameBn, setNameBn] = useState("");
-  const [role, setRole] = useState("Sales Staff");
+  const [role, setRole] = useState(ROLES[2].id);
   const [phone, setPhone] = useState("");
   const [salary, setSalary] = useState("");
-  const [joined, setJoined] = useState("Today");
   const [photo, setPhoto] = useState("");
 
-  const totalSalary = employees.reduce((s, e) => s + e.salary, 0);
+  const payroll = employees.reduce((s, e) => s + e.salary, 0);
+  const unpaid = employees.filter(e => !paidThisMonth(e));
+  const toPay = unpaid.reduce((s, e) => s + e.salary, 0);
 
-  const handleCreateEmployee = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || !phone.trim() || !salary) return;
-
-    addEmployee({
-      name,
-      nameBn: nameBn || name,
-      role,
-      roleBn: role === "Cashier" ? "Cashier" : role === "Store Manager" ? "Store Manager" : "Staff",
-      phone,
-      salary: Number(salary),
-      joined: joined || "Dec 2024",
-      photo: photo || undefined,
-    });
-
-    setShowAddModal(false);
+  const openAdd = () => {
     setName("");
-    setNameBn("");
+    setRole(ROLES[2].id);
     setPhone("");
     setSalary("");
     setPhoto("");
+    setShowAdd(true);
+  };
+  const canSave = name.trim().length > 1 && phone.replace(/\D/g, "").length >= 9 && Number(salary) > 0;
+  const saveEmployee = () => {
+    if (!canSave) return;
+    const r = ROLES.find(x => x.id === role);
+    addEmployee({
+      name: name.trim(),
+      nameBn: name.trim(),
+      role,
+      roleBn: r?.labelBn || role,
+      phone: phone.trim(),
+      salary: Number(salary),
+      joined: new Date().toLocaleDateString("en-US", { month: "short", year: "numeric" }),
+      photo: photo || undefined,
+    });
+    setShowAdd(false);
   };
 
-  const handlePaySalarySubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!payingEmployee) return;
-
-    paySalary(payingEmployee.id, payAccountId);
-    setPayingEmployee(null);
-  };
+  const open = employees.find(e => e.id === openId) || null;
 
   return (
-    <div className="p-4 sm:p-6 space-y-5 pb-24 lg:pb-8">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-3">
-        {onBack ? (
-          <button
-            onClick={onBack}
-            aria-label={isBn ? "San Kɔ Akyi" : "Go back"}
-            className="lg:hidden flex-shrink-0 w-9 h-9 rounded-full bg-nv-100 flex items-center justify-center text-ink active:bg-nv-200"
-          >
-            <ArrowLeft size={18} />
-          </button>
-        ) : <div />}
-
+    <div className="p-3 sm:p-6 space-y-4 sm:space-y-5 pb-6 lg:pb-8">
+      {/* Primary action */}
+      <div className="flex sm:justify-end">
         <button
-          onClick={() => setShowAddModal(true)}
-          className="ml-auto flex items-center gap-1.5 px-4 py-2 bg-em-700 hover:bg-em-800 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md transition-fast"
+          onClick={openAdd}
+          className="w-full sm:w-auto h-12 sm:h-10 px-5 flex items-center justify-center gap-2 bg-em-700 hover:bg-em-800 active:bg-em-900 text-white rounded-xl text-sm font-bold cursor-pointer transition-colors whitespace-nowrap"
         >
-          <Plus size={16} /> {isBn ? "Fa Adwumayɛfoɔ Foforɔ Ka Ho" : "Add Employee"}
+          <Plus size={18} /> {isBn ? "Adwumayɛfoɔ Foforɔ" : "Add Employee"}
         </button>
       </div>
 
-      {/* Summary KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {[
-          { label: "Total Staff", labelBn: "Adwumayɛfoɔ Nyinaa", value: tNum(employees.length) },
-          { label: "Monthly Payroll", labelBn: "Akatua Nyinaa Bosome Biara", value: formatTaka(totalSalary) },
-          { label: "Active Roles", labelBn: "Dibea a Ɛreyɛ Adwuma", value: tNum(4) },
-          { label: "Status", labelBn: "Gyinabea", value: isBn ? "Nyinaa Reyɛ Adwuma" : "All Active" },
-        ].map(s => (
-          <div key={s.label} className="bg-white rounded-2xl p-4 shadow-sm border border-nv-200">
-            <div className="text-xs text-ink/70 font-medium mb-1">{isBn ? s.labelBn : s.label}</div>
-            <div className="num text-lg sm:text-xl font-bold text-ink">{s.value}</div>
+      {/* Payroll */}
+      <div className="bg-white rounded-2xl border border-nv-200">
+        <div className="grid grid-cols-2 divide-x divide-nv-100">
+          <div className="p-4 sm:p-5 min-w-0">
+            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Akatua bosome biara" : "Monthly pay"}</div>
+            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(payroll)}</div>
           </div>
-        ))}
+          <div className="p-4 sm:p-5 min-w-0">
+            <div className="text-xs text-ink/55">
+              {isBn ? "Aka sɛ wotua" : "Still to pay"} · {monthName}
+            </div>
+            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(toPay)}</div>
+          </div>
+        </div>
+        <div className="flex items-center justify-between gap-4 px-4 sm:px-5 py-2.5 border-t border-nv-100 text-xs text-ink/55">
+          <span>
+            {isBn ? "Adwumayɛfoɔ" : "Staff"} <span className="num font-semibold text-ink">{tNum(employees.length)}</span>
+          </span>
+          <span>
+            {isBn ? "Wɔatua" : "Paid"} <span className="num font-semibold text-ink">{tNum(employees.length - unpaid.length)}</span>
+          </span>
+        </div>
       </div>
 
-      {/* Employee Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {employees.map(emp => {
-          const roleColor = roleColors[emp.role] || "bg-nv-100 text-ink";
-          return (
-            <div
-              key={emp.id}
-              className="bg-white rounded-2xl border border-nv-200 shadow-sm p-5 flex flex-col justify-between hover:shadow-md transition-fast"
+      {/* Staff */}
+      <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
+        <div className="px-4 sm:px-5 pt-4 pb-2">
+          <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Adwumayɛfoɔ" : "Staff"}</h3>
+        </div>
+        <div className="divide-y divide-nv-100">
+          {employees.map(e => {
+            const paid = paidThisMonth(e);
+            return (
+              <button key={e.id} onClick={() => setOpenId(e.id)} className="w-full px-4 sm:px-5 py-3.5 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer">
+                <Avatar e={e} />
+                <div className="flex-1 min-w-0">
+                  <div className="font-semibold text-sm text-ink truncate">{isBn ? e.nameBn : e.name}</div>
+                  <div className="text-xs text-ink/50 truncate mt-0.5">{isBn ? e.roleBn : e.role}</div>
+                </div>
+                <div className="text-right flex-shrink-0">
+                  <div className="num text-sm font-semibold text-ink">{formatTaka(e.salary)}</div>
+                  <div className={`text-xs mt-0.5 ${paid ? "text-em-700" : "text-ink/45"}`}>{paid ? (isBn ? "Wɔatua" : "Paid") : isBn ? "Ɛnnya ntuaeɛ" : "Not paid"}</div>
+                </div>
+                <ChevronRight size={16} className="hidden sm:block text-ink/25 flex-shrink-0" />
+              </button>
+            );
+          })}
+          {employees.length === 0 && <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Adwumayɛfoɔ biara nni hɔ." : "No staff yet."}</div>}
+        </div>
+      </div>
+
+      {/* ---------------- One employee ---------------- */}
+      {open && (
+        <EmployeeSheet
+          key={`${open.id}-${open.lastPaid}`}
+          employee={open}
+          accounts={accounts}
+          isBn={isBn}
+          onClose={() => setOpenId(null)}
+          onPay={account => paySalary(open.id, account)}
+          onPhoto={dataUrl => updateEmployee(open.id, { photo: dataUrl })}
+          onDelete={() => {
+            deleteEmployee(open.id);
+            setOpenId(null);
+          }}
+          formatTaka={formatTaka}
+        />
+      )}
+
+      {/* ---------------- Add employee ---------------- */}
+      <BottomSheet
+        open={showAdd}
+        onClose={() => setShowAdd(false)}
+        title={isBn ? "Adwumayɛfoɔ foforɔ" : "New employee"}
+        footer={
+          <div className="flex gap-2">
+            <button onClick={() => setShowAdd(false)} className="h-12 px-5 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
+              {isBn ? "Gyae" : "Cancel"}
+            </button>
+            <button
+              onClick={saveEmployee}
+              disabled={!canSave}
+              className="flex-1 h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
             >
-              <div>
-                <div className="flex items-start justify-between mb-3">
-                  <div className="flex items-center gap-3">
-                    <div className="relative group flex-shrink-0">
-                      {emp.photo ? (
-                        <img
-                          src={emp.photo}
-                          alt={emp.name}
-                          className="w-12 h-12 rounded-2xl object-cover shadow-xs border border-nv-200"
-                        />
-                      ) : (
-                        <div className="w-12 h-12 rounded-2xl border border-nv-200 flex items-center justify-center text-ink">
-                          <User size={22} />
-                        </div>
-                      )}
-                      <label
-                        className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-white border border-nv-200 shadow-xs flex items-center justify-center text-ink cursor-pointer hover:bg-nv-50 transition-fast"
-                        title={isBn ? "Fa mfonyin gu so / sesa" : "Upload / change photo"}
-                      >
-                        <Camera size={11} className="text-ink" />
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) {
-                              const reader = new FileReader();
-                              reader.onloadend = () => {
-                                updateEmployee(emp.id, { photo: reader.result as string });
-                              };
-                              reader.readAsDataURL(file);
-                            }
-                          }}
-                        />
-                      </label>
-                    </div>
-                    <div>
-                      <h3 className="font-bold text-base text-ink">{isBn ? emp.nameBn : emp.name}</h3>
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${roleColor}`}>
-                        {isBn ? emp.roleBn : emp.role}
-                      </span>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => deleteEmployee(emp.id)}
-                    className="p-1.5 rounded-lg text-ink hover:text-ink hover:bg-red-50 transition-fast"
-                    title="Delete"
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2 bg-nv-50 p-3 rounded-xl text-center my-3">
-                  <div>
-                    <div className="text-[10px] text-ink">{isBn ? "Bosome Akatua" : "Salary"}</div>
-                    <div className="num font-bold text-sm text-ink">{formatTaka(emp.salary)}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-ink">{isBn ? "Telefon" : "Contact"}</div>
-                    <div className="text-xs font-mono text-ink truncate">{emp.phone}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-ink">{isBn ? "Wɔde baeɛ" : "Joined"}</div>
-                    <div className="text-xs text-ink">{emp.joined}</div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-nv-100 flex items-center justify-between gap-2">
-                <span className="text-xs text-ink">
-                  Last Paid: <span className="font-semibold text-ink">{emp.lastPaid || "This Month"}</span>
-                </span>
-
-                <div className="flex items-center gap-2">
-                  <a
-                    href={`tel:${emp.phone}`}
-                    className="p-2 rounded-xl bg-nv-100 hover:bg-nv-200 text-ink transition-fast"
-                    title="Call"
-                  >
-                    <Phone size={14} />
-                  </a>
-                  <button
-                    onClick={() => setPayingEmployee(emp)}
-                    className="px-4 py-2 bg-em-700 hover:bg-em-800 text-white rounded-xl text-xs font-bold shadow-xs transition-fast"
-                  >
-                    {isBn ? "Akatua (Salary) Nna" : "Pay Salary"}
-                  </button>
-                </div>
+              <Check size={18} /> {isBn ? "Kora" : "Save employee"}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <label className="flex items-center gap-3 cursor-pointer w-fit">
+            <Avatar e={{ name: name || "?", photo }} size="w-14 h-14 text-base" />
+            <span className="text-sm font-semibold text-em-700">{photo ? (isBn ? "Sesa mfonini" : "Change photo") : isBn ? "Fa mfonini ka ho" : "Add photo"}</span>
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={ev => {
+                const f = ev.target.files?.[0];
+                if (f) readPhoto(f, setPhoto);
+              }}
+            />
+          </label>
+          <div>
+            <label className={label}>{isBn ? "Din" : "Full name"}</label>
+            <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Kojo Antwi" className={field} />
+          </div>
+          <div>
+            <label className={label}>{isBn ? "Adwuma" : "Role"}</label>
+            <div className="flex flex-wrap gap-2">
+              {ROLES.map(r => (
+                <button
+                  key={r.id}
+                  onClick={() => setRole(r.id)}
+                  className={`h-9 px-3.5 rounded-full border text-xs font-semibold cursor-pointer ${
+                    role === r.id ? "bg-em-50 border-em-500 text-em-800" : "bg-white border-nv-200 text-ink/70 hover:bg-nv-50"
+                  }`}
+                >
+                  {isBn ? r.labelBn : r.id}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="min-w-0">
+              <label className={label}>{isBn ? "Fon nɔma" : "Phone"}</label>
+              <input type="tel" inputMode="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="024 412 3456" className={`${field} num`} />
+            </div>
+            <div className="min-w-0">
+              <label className={label}>{isBn ? "Akatua (bosome)" : "Monthly salary"}</label>
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
+                <input type="number" min="0" step="any" value={salary} onChange={e => setSalary(e.target.value)} placeholder="0" className={`${field} num pl-7`} />
               </div>
             </div>
-          );
-        })}
-      </div>
-
-      {/* Add Employee Modal */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl w-full max-w-sm shadow-2xl border border-nv-200 p-5 space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-nv-100">
-              <h3 className="font-bold text-ink text-base">{isBn ? "Fa Adwumayɛfoɔ Ka Ho" : "Add Employee"}</h3>
-              <button onClick={() => setShowAddModal(false)} className="text-ink hover:text-ink">
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateEmployee} className="space-y-3 text-xs sm:text-sm">
-              <div>
-                <label className="block font-medium text-ink mb-1">{isBn ? "Din Nyinaa" : "Full Name"} *</label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={e => setName(e.target.value)}
-                  placeholder="e.g. Mahfuzur Rahman"
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500"
-                />
-              </div>
-
-              <div>
-                <label className="block font-medium text-ink mb-1">{isBn ? "Dibea / Adwuma" : "Role / Position"} *</label>
-                <select
-                  value={role}
-                  onChange={e => setRole(e.target.value)}
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2 bg-white focus:border-em-500"
-                >
-                  <option value="Cashier">Cashier / Cashier</option>
-                  <option value="Sales Staff">Sales Staff / Dukan Adwumayɛfoɔ</option>
-                  <option value="Store Manager">Store Manager / Dukan Panyin</option>
-                  <option value="Inventory Staff">Inventory Staff / Akorae Staff</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-medium text-ink mb-1">{isBn ? "Mobile Fon" : "Mobile Phone"} *</label>
-                <input
-                  type="tel"
-                  required
-                  value={phone}
-                  onChange={e => setPhone(e.target.value)}
-                  placeholder="024 000 0000"
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500 font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block font-medium text-ink mb-1">{isBn ? "Akatua / Bosome (₵)" : "Monthly Salary (₵)"} *</label>
-                <input
-                  type="number"
-                  required
-                  value={salary}
-                  onChange={e => setSalary(e.target.value)}
-                  placeholder="1200"
-                  className="num w-full border border-nv-200 rounded-xl px-3 py-2 font-bold text-ink focus:border-em-500"
-                />
-              </div>
-
-              <div>
-                <label className="block font-medium text-ink mb-1">{isBn ? "Adwumayɛfoɔ Mfonyin (Sɛ wopɛ)" : "Employee Photo (Optional)"}</label>
-                <div className="flex items-center gap-3">
-                  {photo ? (
-                    <div className="relative w-12 h-12 rounded-2xl overflow-hidden border border-nv-200 shadow-xs flex-shrink-0">
-                      <img src={photo} alt="Preview" className="w-full h-full object-cover" />
-                      <button
-                        type="button"
-                        onClick={() => setPhoto("")}
-                        className="absolute top-0 right-0 bg-black/60 text-white p-0.5 rounded-bl-lg hover:bg-black/80"
-                        title="Remove"
-                      >
-                        <X size={10} />
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="w-12 h-12 rounded-2xl border border-nv-200 flex items-center justify-center text-ink flex-shrink-0">
-                      <User size={22} />
-                    </div>
-                  )}
-                  <label className="cursor-pointer px-3 py-2 border border-nv-200 rounded-xl text-xs font-semibold text-ink bg-white hover:bg-nv-50 flex items-center gap-1.5 transition-fast shadow-2xs">
-                    <Camera size={13} className="text-ink/70" />
-                    <span>{photo ? (isBn ? "Sesa Mfonyin" : "Change Photo") : (isBn ? "Fa Mfonyin Gu So" : "Upload Photo")}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) {
-                          const reader = new FileReader();
-                          reader.onloadend = () => {
-                            setPhoto(reader.result as string);
-                          };
-                          reader.readAsDataURL(file);
-                        }
-                      }}
-                    />
-                  </label>
-                </div>
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="flex-1 py-2.5 border border-nv-200 rounded-xl font-semibold text-ink hover:bg-nv-50"
-                >
-                  {isBn ? "Gyae (Cancel)" : "Cancel"}
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 bg-em-700 hover:bg-em-800 text-white rounded-xl font-bold shadow-md"
-                >
-                  {isBn ? "Kora Adwumayɛfoɔ Nsɛm So" : "Save Employee"}
-                </button>
-              </div>
-            </form>
           </div>
         </div>
-      )}
-
-      {/* Pay Salary Modal */}
-      {payingEmployee && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white w-full max-w-sm rounded-2xl shadow-2xl border border-nv-200 p-5 space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-nv-100">
-              <h3 className="font-bold text-ink text-base">{isBn ? "Tua Akatua" : "Pay Salary"}</h3>
-              <button onClick={() => setPayingEmployee(null)} className="text-ink hover:text-ink">
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handlePaySalarySubmit} className="space-y-3 text-xs sm:text-sm">
-              <div className="p-3 bg-nv-50 rounded-xl space-y-1">
-                <div className="font-bold text-ink">{payingEmployee.name} ({payingEmployee.role})</div>
-                <div className="text-xs text-ink">Salary Amount: <span className="num font-bold text-ink">{formatTaka(payingEmployee.salary)}</span></div>
-              </div>
-
-              <div>
-                <label className="block font-medium text-ink mb-1">{isBn ? "Akatua Akawnt" : "Payment Account"}</label>
-                <select
-                  value={payAccountId}
-                  onChange={e => setPayAccountId(e.target.value)}
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2 bg-white focus:border-em-500"
-                >
-                  {accounts.map(a => (
-                    <option key={a.id} value={a.id}>
-                      {a.name} ({formatTaka(a.balance)})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setPayingEmployee(null)}
-                  className="flex-1 py-2.5 border border-nv-200 rounded-xl font-semibold text-ink hover:bg-nv-50"
-                >
-                  {isBn ? "Gyae (Cancel)" : "Cancel"}
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 bg-em-700 hover:bg-em-800 text-white rounded-xl font-bold shadow-md"
-                >
-                  {isBn ? "Si Akatua No So Dua" : "Confirm Payout"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      </BottomSheet>
     </div>
+  );
+}
+
+/** One employee: contact, salary and pay. */
+function EmployeeSheet({
+  employee,
+  accounts,
+  isBn,
+  onClose,
+  onPay,
+  onPhoto,
+  onDelete,
+  formatTaka,
+}: {
+  employee: Employee;
+  accounts: Array<{ id: string; name: string }>;
+  isBn: boolean;
+  onClose: () => void;
+  onPay: (accountId: string) => void;
+  onPhoto: (dataUrl: string) => void;
+  onDelete: () => void;
+  formatTaka: (n: number) => string;
+}) {
+  const [account, setAccount] = useState(accounts[0]?.id || "cash");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const paid = paidThisMonth(employee);
+  const wa = toWhatsAppNumber(employee.phone);
+  const tel = employee.phone.replace(/\s/g, "");
+  const action = "flex-1 h-11 rounded-xl border border-nv-200 bg-white hover:bg-nv-50 text-sm font-semibold text-ink flex items-center justify-center gap-1.5 cursor-pointer";
+
+  const info = (k: string, v: string) => (
+    <div className="min-w-0">
+      <div className="text-[11px] text-ink/50">{k}</div>
+      <div className="num text-sm font-semibold text-ink truncate mt-0.5">{v}</div>
+    </div>
+  );
+
+  return (
+    <BottomSheet
+      open
+      onClose={onClose}
+      title={isBn ? employee.nameBn : employee.name}
+      subtitle={`${isBn ? employee.roleBn : employee.role} · ${employee.phone}`}
+      footer={
+        <button
+          onClick={() => onPay(account)}
+          className={`w-full h-12 rounded-xl text-sm font-bold flex items-center justify-center gap-2 cursor-pointer ${
+            paid ? "border border-nv-200 text-ink hover:bg-nv-50" : "bg-em-700 hover:bg-em-800 active:bg-em-900 text-white"
+          }`}
+        >
+          <Check size={18} /> {paid ? (isBn ? "Tua bio" : "Pay again") : isBn ? "Tua akatua" : "Pay salary"} · <span className="num">{formatTaka(employee.salary)}</span>
+        </button>
+      }
+    >
+      <div className="space-y-5">
+        <div className="flex items-center gap-4">
+          <label className="relative cursor-pointer flex-shrink-0" title={isBn ? "Sesa mfonini" : "Change photo"}>
+            <Avatar e={employee} size="w-16 h-16 text-lg" />
+            <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-white border border-nv-200 flex items-center justify-center text-ink/70">
+              <Camera size={12} />
+            </span>
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={ev => {
+                const f = ev.target.files?.[0];
+                if (f) readPhoto(f, onPhoto);
+              }}
+            />
+          </label>
+          <div className="flex gap-2 flex-1">
+            <a href={`tel:${tel}`} className={action}>
+              <Phone size={16} /> {isBn ? "Frɛ" : "Call"}
+            </a>
+            {wa && (
+              <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" className={action}>
+                <MessageCircle size={16} /> WhatsApp
+              </a>
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-nv-200 p-4 grid grid-cols-3 gap-3">
+          {info(isBn ? "Akatua" : "Salary", formatTaka(employee.salary))}
+          {info(isBn ? "Ofii ase" : "Joined", employee.joined)}
+          {info(isBn ? "Tuaa a etwa to" : "Last paid", employee.lastPaid || "—")}
+        </div>
+
+        <div className="space-y-2">
+          <div className="text-xs font-semibold text-ink/70">{isBn ? "Tua fi" : "Pay from"}</div>
+          <select value={account} onChange={e => setAccount(e.target.value)} className={`${field} cursor-pointer`}>
+            {accounts.map(a => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+          {paid && (
+            <p className="text-xs text-em-800">
+              {isBn ? "Wɔatua bosome yi dada" : "Already paid this month"} ({employee.lastPaid}).
+            </p>
+          )}
+          <p className="text-xs text-ink/45">{isBn ? "Ɛbɛkɔ Ka (Salary) mu." : "Recorded under Expenses → Salary."}</p>
+        </div>
+
+        <button
+          onClick={() => (confirmDelete ? onDelete() : setConfirmDelete(true))}
+          className={`w-full h-10 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
+            confirmDelete ? "bg-ink text-white" : "text-ink hover:bg-nv-100"
+          }`}
+        >
+          <Trash2 size={14} /> {confirmDelete ? (isBn ? "Tap bio na yi no" : "Tap again to remove") : isBn ? "Yi adwumayɛfoɔ yi" : "Remove employee"}
+        </button>
+      </div>
+    </BottomSheet>
   );
 }

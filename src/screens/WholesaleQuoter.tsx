@@ -1,8 +1,10 @@
-import { useState, useMemo } from "react";
-import { ArrowLeft, Calculator, CheckCircle2, Info, ArrowRight } from "lucide-react";
-import { useApp, cleanProductName, cleanProductNameBn } from "../context/AppContext";
+import { useMemo, useState } from "react";
+import { ChevronDown, ChevronRight, Check, Search } from "lucide-react";
+import { useApp, Product, cleanProductName } from "../context/AppContext";
 import { toast } from "../components/Toast";
-import { calculateSalePriceAdvisory } from "../utils/erpCalculations";
+import BottomSheet from "../components/BottomSheet";
+import ProductThumb from "../components/ProductThumb";
+import { productMarginHistory, priceForMargin, MarginHistory } from "../utils/erpCalculations";
 
 interface WholesaleQuoterProps {
   lang: "en" | "bn";
@@ -10,256 +12,490 @@ interface WholesaleQuoterProps {
   onBack?: () => void;
 }
 
-export default function WholesaleQuoter({ lang, setScreen, onBack }: WholesaleQuoterProps) {
-  const { products, updateProduct, tNum, formatTaka } = useApp();
-  const isBn = lang === "bn";
+type Basis = "lowest" | "average" | "current" | "custom";
 
-  const [selectedProductId, setSelectedProductId] = useState<number>(products[0]?.id ?? 1);
-  const selectedProduct = useMemo(
-    () => products.find(p => p.id === selectedProductId) || products[0],
-    [products, selectedProductId]
+/** Cedi prices are quoted in 50 pesewa steps; round up so the margin is kept. */
+const roundUpHalf = (n: number) => Math.ceil(n * 2 - 1e-9) / 2;
+const marginOf = (cost: number, price: number) => (price > 0 ? ((price - cost) / price) * 100 : 0);
+
+const BASES: Array<{ id: Basis; label: string; labelBn: string; hint: string; hintBn: string }> = [
+  { id: "lowest", label: "Lowest past profit", labelBn: "Mfasoɔ a ɛba fam dada", hint: "Safest. Never earn less than before", hintBn: "Ɛyɛ dwoodwoo. Mfa nnya kakra sen kan no" },
+  { id: "average", label: "Usual profit", labelBn: "Mfasoɔ a ɛtaa ba", hint: "What you normally earn on this item", hintBn: "Deɛ wotaa nya" },
+  { id: "current", label: "Today's profit", labelBn: "Seesei mfasoɔ", hint: "What today's price earns at the old cost", hintBn: "Seesei boɔ ne tɔ boɔ dada" },
+  { id: "custom", label: "My own %", labelBn: "Me ankasa %", hint: "One profit % for every item", hintBn: "Mfasoɔ % baako ma nneɛma nyinaa" },
+];
+
+const field =
+  "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
+const label = "block text-xs font-semibold text-ink/70 mb-1.5";
+
+/**
+ * Feature 6 — when buying costs move, what should each item sell for so you keep
+ * at least the margin you used to make? Margin history comes from past sales made
+ * before the current cost.
+ */
+export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
+  const { products, sales, updateProduct, formatTaka, tNum } = useApp();
+  const isBn = lang === "bn";
+  const stocked = useMemo(() => products.filter(p => p.type !== "service"), [products]);
+
+  const [view, setView] = useState<"one" | "all">("one");
+  const [basis, setBasis] = useState<Basis>("lowest");
+  const [customMargin, setCustomMargin] = useState(20);
+  const [basisOpen, setBasisOpen] = useState(false);
+
+  const history = useMemo(() => {
+    const map = new Map<number, MarginHistory>();
+    stocked.forEach(p => map.set(p.id, productMarginHistory(p, sales, { excludeCost: p.buyPrice })));
+    return map;
+  }, [stocked, sales]);
+
+  /** The margin to protect for a product under the chosen basis. */
+  const marginFor = (p: Product): number => {
+    const h = history.get(p.id);
+    const current = marginOf(p.buyPrice, p.sellPrice);
+    if (basis === "custom") return customMargin;
+    if (basis === "lowest") return h?.lowestPct ?? current;
+    if (basis === "average") return h?.averagePct ?? current;
+    return current;
+  };
+
+  /** Everything the screen shows for one item at a given buying cost. */
+  const calc = (p: Product, cost: number) => {
+    const keep = marginFor(p);
+    const exact = priceForMargin(cost, keep);
+    const suggested = roundUpHalf(exact);
+    return {
+      keep,
+      exact,
+      suggested,
+      marginNow: marginOf(cost, p.sellPrice),
+      profit: p.sellPrice - cost,
+      below: p.sellPrice + 0.001 < suggested,
+    };
+  };
+
+  // ---------- one item ----------
+  const [productId, setProductId] = useState<number>(() => stocked[0]?.id ?? 0);
+  const product = stocked.find(p => p.id === productId) || stocked[0];
+  const [newCostInput, setNewCostInput] = useState<string>("");
+  const newCost = newCostInput !== "" ? Math.max(0, Number(newCostInput) || 0) : product?.buyPrice ?? 0;
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState("");
+
+  // ---------- all items ----------
+  const [batchCosts, setBatchCosts] = useState<Record<number, string>>({});
+  const [onlyFlagged, setOnlyFlagged] = useState(true);
+  const [rowId, setRowId] = useState<number | null>(null);
+  const [confirmAll, setConfirmAll] = useState(false);
+
+  const costFor = (p: Product) =>
+    batchCosts[p.id] !== undefined && batchCosts[p.id] !== "" ? Math.max(0, Number(batchCosts[p.id]) || 0) : p.buyPrice;
+  const batchRows = stocked.map(p => ({ p, cost: costFor(p), ...calc(p, costFor(p)) }));
+  const flagged = batchRows.filter(r => r.below);
+  const shownRows = onlyFlagged ? flagged : batchRows;
+  const priced = batchRows.filter(r => r.p.sellPrice > 0);
+  const avgMargin = priced.length ? priced.reduce((s, r) => s + r.marginNow, 0) / priced.length : 0;
+  const rowProduct = rowId !== null ? stocked.find(p => p.id === rowId) : undefined;
+
+  const basisInfo = BASES.find(b => b.id === basis)!;
+  const basisText = basis === "custom" ? `${customMargin}%` : isBn ? basisInfo.labelBn : basisInfo.label;
+
+  const apply = (p: Product, cost: number, price: number, quiet = false) => {
+    updateProduct(p.id, { buyPrice: cost, sellPrice: price });
+    if (!quiet)
+      toast({ type: "success", title: isBn ? "Boɔ Foforɔ Akora" : "Price updated", message: `${cleanProductName(p.name)}: ${formatTaka(price)} (cost ${formatTaka(cost)})` });
+  };
+
+  const applyAll = () => {
+    if (!confirmAll) {
+      setConfirmAll(true);
+      return;
+    }
+    flagged.forEach(r => apply(r.p, r.cost, r.suggested, true));
+    toast({ type: "success", title: isBn ? "Boɔ Foforɔ Akora" : "Prices updated", message: `${flagged.length} ${isBn ? "nneɛma" : "items repriced"}` });
+    setConfirmAll(false);
+  };
+
+  const pct = (n: number) => `${tNum(Number(n.toFixed(1)))}%`;
+
+  /** Three quick facts in one row: price now · profit now · profit per item. */
+  const facts = (p: Product, cost: number) => {
+    const c = calc(p, cost);
+    const cells = [
+      { k: isBn ? "Seesei boɔ" : "Selling now", v: formatTaka(p.sellPrice) },
+      { k: isBn ? "Mfasoɔ seesei" : "Profit now", v: pct(c.marginNow) },
+      { k: isBn ? "Mfasoɔ baako" : "Per item", v: formatTaka(Math.round(c.profit * 100) / 100) },
+    ];
+    return (
+      <div className="grid grid-cols-3 divide-x divide-nv-100 rounded-xl border border-nv-200">
+        {cells.map(x => (
+          <div key={x.k} className="px-3 py-2.5 min-w-0">
+            <div className="text-[11px] text-ink/50 truncate">{x.k}</div>
+            <div className="num text-sm font-bold text-ink mt-0.5 truncate">{x.v}</div>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  /** The answer: the price to sell at, big, with one plain status line. */
+  const answer = (p: Product, cost: number) => {
+    const c = calc(p, cost);
+    return (
+      <div className="rounded-2xl bg-em-50 border border-em-100 p-4 sm:p-5">
+        <div className="text-xs font-medium text-ink/60">{isBn ? "Tɔn no" : "Sell it for"}</div>
+        <div className="num text-4xl font-bold text-ink mt-1.5 leading-none">{formatTaka(c.suggested)}</div>
+        <div className="text-xs text-ink/60 mt-2">
+          {isBn ? "Mfasoɔ a ɛkora" : "Profit kept"} <span className="num font-semibold text-ink">{pct(c.keep)}</span>
+        </div>
+        <div className={`mt-3 pt-3 border-t border-em-100 text-sm font-semibold ${c.below ? "text-ink" : "text-em-700"}`}>
+          {c.below
+            ? isBn
+              ? `Wo boɔ ${formatTaka(p.sellPrice)} ba fam dodo`
+              : `Your price ${formatTaka(p.sellPrice)} is too low`
+            : isBn
+              ? "Wo boɔ no yɛ"
+              : "Your price is fine"}
+        </div>
+      </div>
+    );
+  };
+
+  /** Main action: raise the price when it's too low, otherwise just save a changed cost. */
+  const actionButton = (p: Product, cost: number, onDone: () => void) => {
+    const c = calc(p, cost);
+    if (c.below)
+      return (
+        <button
+          onClick={() => {
+            apply(p, cost, c.suggested);
+            onDone();
+          }}
+          className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-sm font-bold cursor-pointer"
+        >
+          {isBn ? "Fa" : "Use"} {formatTaka(c.suggested)}
+        </button>
+      );
+    if (Math.abs(cost - p.buyPrice) >= 0.005)
+      return (
+        <button
+          onClick={() => {
+            apply(p, cost, p.sellPrice);
+            onDone();
+          }}
+          className="w-full h-12 rounded-xl bg-white border border-nv-200 hover:bg-nv-50 text-ink text-sm font-semibold cursor-pointer"
+        >
+          {isBn ? "Kora tɔ boɔ foforɔ" : "Save new cost"} {formatTaka(cost)}
+        </button>
+      );
+    return null;
+  };
+
+  const costInput = (value: string | number, onChange: (v: string) => void, id: string) => (
+    <div>
+      <label htmlFor={id} className={label}>
+        {isBn ? "Tɔ boɔ foforɔ" : "New buying cost"}
+      </label>
+      <div className="relative">
+        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink/45 text-lg">₵</span>
+        <input
+          id={id}
+          type="number"
+          inputMode="decimal"
+          min="0"
+          step="any"
+          value={value}
+          onChange={e => onChange(e.target.value)}
+          className="num w-full h-14 pl-8 pr-3 bg-nv-50 border border-nv-200 rounded-xl font-bold text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
+          style={{ fontSize: 24 }}
+        />
+      </div>
+    </div>
   );
 
-  const [customPrevCost, setCustomPrevCost] = useState<number | "">("");
-  const [customPrevSell, setCustomPrevSell] = useState<number | "">("");
-  const [newCostInput, setNewCostInput] = useState<number | "">("");
-  const [targetMarginInput, setTargetMarginInput] = useState<number | "">("");
-
-  const prevCost = customPrevCost !== "" ? Number(customPrevCost) : (selectedProduct?.buyPrice ?? 15);
-  const prevSell = customPrevSell !== "" ? Number(customPrevSell) : (selectedProduct?.sellPrice ?? 20);
-  const newCost = newCostInput !== "" ? Number(newCostInput) : (prevCost > 0 ? Math.round(prevCost * 1.13) : 17);
-  const targetMargin = targetMarginInput !== "" ? Number(targetMarginInput) : undefined;
-
-  const advisory = useMemo(() => {
-    return calculateSalePriceAdvisory({
-      previousCost: prevCost,
-      previousSellingPrice: prevSell,
-      newCost,
-      targetMarginPct: targetMargin,
-    });
-  }, [prevCost, prevSell, newCost, targetMargin]);
-
-  const handleApplyPrice = (targetPrice: number) => {
-    if (selectedProduct) {
-      updateProduct(selectedProduct.id, {
-        sellPrice: Math.round(targetPrice * 100) / 100,
-        buyPrice: newCost,
-      });
-      toast({
-        type: "success",
-        title: isBn ? "Boɔ Foforɔ Akora" : "Price Updated Successfully",
-        message: `${cleanProductName(selectedProduct.name)}: Sell ₵${targetPrice.toFixed(2)} (Cost: ₵${newCost.toFixed(2)})`,
-      });
-    }
-  };
-
-  const handleBack = () => {
-    if (onBack) onBack();
-    else setScreen("products");
-  };
+  const pickerList = stocked.filter(p => cleanProductName(p.name).toLowerCase().includes(pickerQuery.trim().toLowerCase()));
 
   return (
-    <div className="max-w-3xl mx-auto p-3 sm:p-5 space-y-4 pb-28 lg:pb-12 select-none">
-      {/* Header */}
-      <div className="flex items-center justify-between bg-white px-4 py-3 rounded-2xl border border-nv-200 shadow-2xs">
-        <div className="flex items-center gap-3">
+    <div className="max-w-4xl mx-auto p-3 sm:p-5 space-y-4 pb-6 lg:pb-8">
+      {/* Summary */}
+      <div className="bg-white rounded-2xl border border-nv-200">
+        <div className="grid grid-cols-2 divide-x divide-nv-100">
+          <div className="p-4 sm:p-5 min-w-0">
+            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Boɔ a ɛba fam" : "Prices too low"}</div>
+            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1">{tNum(flagged.length)}</div>
+          </div>
+          <div className="p-4 sm:p-5 min-w-0">
+            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Mfasoɔ a ɛtaa ba" : "Average profit"}</div>
+            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1">{pct(avgMargin)}</div>
+          </div>
+        </div>
+        <button
+          onClick={() => setBasisOpen(true)}
+          className="w-full px-4 sm:px-5 py-2.5 border-t border-nv-100 flex items-center justify-between gap-2 text-xs hover:bg-nv-50 rounded-b-2xl cursor-pointer"
+        >
+          <span className="truncate font-semibold text-ink">{basisText}</span>
+          <span className="flex items-center gap-0.5 font-semibold text-em-700 flex-shrink-0">
+            {isBn ? "Sesa" : "Change"} <ChevronRight size={14} />
+          </span>
+        </button>
+      </div>
+
+      {/* View switch */}
+      <div className="flex p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+        {(["one", "all"] as const).map(v => (
           <button
-            onClick={handleBack}
-            className="w-9 h-9 rounded-full bg-nv-100 hover:bg-nv-200 active:bg-nv-300 flex items-center justify-center text-ink transition-colors cursor-pointer"
-            title={isBn ? "San Kɔ Akyi" : "Go Back"}
+            key={v}
+            onClick={() => setView(v)}
+            className={`flex-1 h-9 rounded-md text-sm whitespace-nowrap cursor-pointer flex items-center justify-center gap-1.5 ${
+              view === v ? "bg-white text-ink font-semibold shadow-xs" : "text-ink/70 font-medium"
+            }`}
           >
-            <ArrowLeft size={18} />
+            {v === "one" ? (isBn ? "Baako" : "One item") : isBn ? "Nyinaa" : "All items"}
+            {v === "all" && flagged.length > 0 && (
+              <span className="num min-w-5 h-5 px-1.5 rounded-full bg-white border border-nv-200 text-[11px] font-bold text-ink flex items-center justify-center">
+                {tNum(flagged.length)}
+              </span>
+            )}
           </button>
-          <div>
-            <h1 className="font-display font-bold text-base text-ink">
-              {isBn ? "Tɔn Boɔ Afotufoɔ (Sale Price Advisory)" : "Sale Price Advisory"}
-            </h1>
-            <p className="text-[11px] text-ink/60">
-              {isBn ? "Sɛ holesela boɔ sesa a, sesa wo tɔn boɔ na wo mfasoɔ anyera" : "Calculate required selling price when purchase cost changes to preserve your profit margin"}
-            </p>
-          </div>
-        </div>
+        ))}
       </div>
 
-      {/* Main Advisory Calculation Card */}
-      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-nv-200 shadow-2xs space-y-4">
-        {/* Product Picker */}
-        <div>
-          <label className="text-xs font-bold text-ink block mb-1.5">
-            Select Product:
-          </label>
-          <select
-            value={selectedProductId}
-            onChange={e => {
-              const id = Number(e.target.value);
-              setSelectedProductId(id);
-              const p = products.find(x => x.id === id);
-              if (p) {
-                setCustomPrevCost(p.buyPrice);
-                setCustomPrevSell(p.sellPrice);
-                setNewCostInput(Math.round(p.buyPrice * 1.15));
-              }
-            }}
-            className="w-full py-2.5 px-3 bg-nv-50 border border-nv-200 rounded-xl text-xs sm:text-sm text-ink font-semibold focus:border-em-600 focus:outline-hidden"
-          >
-            {products.map(p => (
-              <option key={p.id} value={p.id}>
-                {cleanProductName(p.name)} (Current Cost: ₵{p.buyPrice} | Sell: ₵{p.sellPrice})
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Essential Input Fields Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
-            <label className="text-xs font-semibold text-ink block mb-1">
-              Previous Cost (₵):
-            </label>
-            <input
-              type="number"
-              min="0"
-              step="any"
-              value={prevCost}
-              onChange={e => setCustomPrevCost(Number(e.target.value))}
-              className="num w-full py-2 px-3 bg-nv-50 border border-nv-200 rounded-xl text-xs font-bold text-ink focus:border-em-600 focus:outline-hidden"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-ink block mb-1">
-              Previous Selling Price (₵):
-            </label>
-            <input
-              type="number"
-              min="0"
-              step="any"
-              value={prevSell}
-              onChange={e => setCustomPrevSell(Number(e.target.value))}
-              className="num w-full py-2 px-3 bg-nv-50 border border-nv-200 rounded-xl text-xs font-bold text-ink focus:border-em-600 focus:outline-hidden"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-bold text-ink block mb-1">
-              New Purchase Cost (₵) *:
-            </label>
-            <input
-              type="number"
-              min="0"
-              step="any"
-              value={newCost}
-              onChange={e => setNewCostInput(Number(e.target.value))}
-              className="num w-full py-2 px-3 bg-em-50/50 border border-em-300 rounded-xl text-xs font-bold text-ink focus:border-em-600 focus:outline-hidden"
-            />
-          </div>
-        </div>
-
-        {/* Optional Target Margin Input */}
-        <div className="p-3 bg-nv-50 rounded-xl border border-nv-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-          <div>
-            <span className="font-bold text-ink block">Specify Desired Target Margin (Optional):</span>
-            <span className="text-[11px] text-ink/60">
-              Current previous margin is {tNum(advisory.previousMarginPct)}%.
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <input
-              type="number"
-              min="1"
-              max="99"
-              value={targetMarginInput}
-              onChange={e => setTargetMarginInput(e.target.value === "" ? "" : Number(e.target.value))}
-              placeholder="e.g. 20"
-              className="w-20 px-2 py-1.5 bg-white border border-nv-200 rounded-lg text-ink font-bold text-right"
-            />
-            <span className="font-bold text-ink">%</span>
-          </div>
-        </div>
-
-        {/* Essential Numerical Presentation */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2">
-          <div className="p-3 bg-nv-50 rounded-xl border border-nv-200 text-center">
-            <span className="text-[11px] text-ink/60 font-medium block">Previous Cost</span>
-            <span className="num font-bold text-sm text-ink">{formatTaka(advisory.previousCost)}</span>
-          </div>
-
-          <div className="p-3 bg-nv-50 rounded-xl border border-nv-200 text-center">
-            <span className="text-[11px] text-ink/60 font-medium block">Previous Sell Price</span>
-            <span className="num font-bold text-sm text-ink">{formatTaka(advisory.previousSellingPrice)}</span>
-          </div>
-
-          <div className="p-3 bg-nv-50 rounded-xl border border-nv-200 text-center">
-            <span className="text-[11px] text-ink/60 font-medium block">Previous Margin</span>
-            <span className="num font-bold text-sm text-ink">{tNum(advisory.previousMarginPct)}%</span>
-            <span className="text-[9px] text-ink/40 block">Markup: {tNum(advisory.previousMarkupPct)}%</span>
-          </div>
-
-          <div className="p-3 bg-em-50 rounded-xl border border-em-200 text-center">
-            <span className="text-[11px] text-em-800 font-bold block">New Cost</span>
-            <span className="num font-bold text-sm text-em-900">{formatTaka(advisory.newCost)}</span>
-          </div>
-        </div>
-
-        {/* Recommended Selling Price Card */}
-        <div className="p-4 rounded-2xl bg-gradient-to-r from-em-50 via-white to-em-50 border border-em-200 shadow-2xs space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <span className="text-xs font-extrabold text-em-900 block">
-                Recommended Selling Price (Maintain {tNum(advisory.previousMarginPct)}% Margin)
-              </span>
-              <p className="text-[11px] text-ink/60">
-                Formula: New Cost ÷ (1 - Margin Rate) = {formatTaka(advisory.newCost)} ÷ {(1 - advisory.previousMarginPct / 100).toFixed(2)}
-              </p>
-            </div>
-            <div className="flex items-center gap-3">
-              <span className="num font-extrabold text-2xl text-em-700">
-                {formatTaka(advisory.recommendedSellingPrice)}
-              </span>
+      {view === "one" && product && (
+        <div className="bg-white rounded-2xl border border-nv-200 p-4 sm:p-5">
+          <div className="grid gap-5 lg:grid-cols-2">
+            <div className="space-y-4 min-w-0">
               <button
-                onClick={() => handleApplyPrice(advisory.recommendedSellingPrice)}
-                className="px-3.5 py-2 bg-em-600 hover:bg-em-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer transition-colors"
+                onClick={() => {
+                  setPickerQuery("");
+                  setPickerOpen(true);
+                }}
+                className="w-full flex items-center gap-3 p-2.5 bg-white border border-nv-200 rounded-xl text-left hover:bg-nv-50 cursor-pointer"
               >
-                Apply Price
+                <ProductThumb src={product.image} alt={product.name} className="w-11 h-11 rounded-lg object-contain bg-white p-1 border border-nv-200/70 flex-shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-semibold text-ink truncate">{cleanProductName(product.name)}</div>
+                  <div className="num text-xs text-ink/50 truncate">
+                    {isBn ? "Tɔ" : "Cost"} {formatTaka(product.buyPrice)} · {isBn ? "Tɔn" : "Sells"} {formatTaka(product.sellPrice)}
+                  </div>
+                </div>
+                <ChevronDown size={16} className="text-ink/40 flex-shrink-0" />
               </button>
+              {costInput(newCostInput === "" ? product.buyPrice : newCostInput, setNewCostInput, "pa-one-cost")}
+              {facts(product, newCost)}
+            </div>
+
+            <div className="space-y-3 min-w-0">
+              {answer(product, newCost)}
+              {actionButton(product, newCost, () => setNewCostInput(""))}
             </div>
           </div>
+        </div>
+      )}
 
-          {/* Target Margin Option Result if set */}
-          {advisory.targetMarginSellingPrice !== null && (
-            <div className="pt-2 border-t border-em-200/60 flex items-center justify-between">
-              <div>
-                <span className="text-xs font-bold text-ink">
-                  Target {tNum(advisory.targetMarginPct)}% Margin Selling Price:
-                </span>
-                <span className="text-[11px] text-ink/60 block">
-                  New Cost ÷ (1 - {tNum(advisory.targetMarginPct)}%)
-                </span>
-              </div>
-              <div className="flex items-center gap-3">
-                <span className="num font-bold text-lg text-ink">
-                  {formatTaka(advisory.targetMarginSellingPrice)}
-                </span>
-                <button
-                  onClick={() => handleApplyPrice(advisory.targetMarginSellingPrice!)}
-                  className="px-3 py-1.5 bg-nv-100 hover:bg-nv-200 text-ink rounded-lg text-xs font-semibold cursor-pointer"
-                >
-                  Apply Target
-                </button>
-              </div>
-            </div>
+      {view === "all" && (
+        <div className="space-y-4">
+          {flagged.length > 0 && (
+            <button
+              onClick={applyAll}
+              className={`w-full h-12 rounded-xl text-sm font-bold text-white cursor-pointer ${
+                confirmAll ? "bg-ink hover:bg-ink/90" : "bg-em-700 hover:bg-em-800 active:bg-em-900"
+              }`}
+            >
+              {confirmAll
+                ? isBn
+                  ? "Mia bio na wie"
+                  : "Tap again to confirm"
+                : isBn
+                  ? `Sesa boɔ ${flagged.length}`
+                  : `Update ${flagged.length} ${flagged.length === 1 ? "price" : "prices"}`}
+            </button>
           )}
-        </div>
 
-        {/* Note on Margin vs Markup distinction */}
-        <div className="flex items-start gap-2 p-3 bg-nv-50 rounded-xl border border-nv-200/80 text-[11px] text-ink/70">
-          <Info size={15} className="flex-shrink-0 text-nv-500 mt-0.5" />
-          <div>
-            <strong>Margin vs Markup Distinction:</strong> Profit Margin is calculated as (Price - Cost) ÷ Price.
-            Markup is calculated as (Price - Cost) ÷ Cost. Using the margin-preserving formula protects your net profitability.
+          <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
+            <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-nv-100">
+              <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Nneɛma" : "Items"}</h3>
+              <div className="inline-flex items-center p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+                {([
+                  { id: true, label: isBn ? "Ɛba fam" : "Too low" },
+                  { id: false, label: isBn ? "Nyinaa" : "All" },
+                ] as const).map(f => (
+                  <button
+                    key={String(f.id)}
+                    onClick={() => {
+                      setOnlyFlagged(f.id);
+                      setConfirmAll(false);
+                    }}
+                    className={`px-3 py-1 rounded-md text-xs whitespace-nowrap cursor-pointer ${
+                      onlyFlagged === f.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {shownRows.length === 0 ? (
+              <div className="p-10 text-center text-sm text-em-700 font-semibold">
+                {isBn ? "Boɔ nyinaa yɛ" : "All prices are fine"}
+              </div>
+            ) : (
+              <div className="divide-y divide-nv-100">
+                {shownRows.map(r => (
+                  <button
+                    key={r.p.id}
+                    onClick={() => setRowId(r.p.id)}
+                    className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer"
+                  >
+                    <ProductThumb
+                      src={r.p.image}
+                      alt={r.p.name}
+                      className="w-11 h-11 rounded-xl object-contain bg-white p-1 border border-nv-200/70 flex-shrink-0"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-semibold text-ink truncate">{cleanProductName(r.p.name)}</div>
+                      <div className="num text-xs text-ink/50 truncate mt-0.5">
+                        {isBn ? "Seesei" : "Now"} {formatTaka(r.p.sellPrice)} · {isBn ? "Mfasoɔ" : "Profit"}{" "}
+                        <span className={r.below ? "text-ink font-semibold" : ""}>{pct(r.marginNow)}</span>
+                      </div>
+                    </div>
+                    <div className="text-right flex-shrink-0">
+                      <div className={`num text-sm font-bold ${r.below ? "text-ink" : "text-ink/45"}`}>{formatTaka(r.suggested)}</div>
+                      <div className={`text-xs ${r.below ? "text-ink/50" : "text-em-700 font-semibold"}`}>
+                        {r.below ? (isBn ? "Boɔ foforɔ" : "New price") : isBn ? "Ɛyɛ" : "Fine"}
+                      </div>
+                    </div>
+                    <ChevronRight size={16} className="text-ink/25 flex-shrink-0" />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
-      </div>
+      )}
+
+      {/* Which profit to keep */}
+      <BottomSheet
+        open={basisOpen}
+        onClose={() => setBasisOpen(false)}
+        title={isBn ? "Mfasoɔ bɛn na wobɛkora?" : "Which profit to keep?"}
+        subtitle={isBn ? "Yɛde yi na ɛbu boɔ foforɔ" : "New prices protect this profit"}
+        footer={
+          <button
+            onClick={() => setBasisOpen(false)}
+            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer"
+          >
+            {isBn ? "Wie" : "Done"}
+          </button>
+        }
+      >
+        <div className="divide-y divide-nv-100 -my-2">
+          {BASES.map(b => (
+            <button
+              key={b.id}
+              onClick={() => {
+                setBasis(b.id);
+                setConfirmAll(false);
+              }}
+              className="w-full py-3 flex items-center gap-3 text-left cursor-pointer"
+            >
+              <div className="flex-1 min-w-0">
+                <div className={`text-sm ${basis === b.id ? "font-semibold text-ink" : "font-medium text-ink"}`}>{isBn ? b.labelBn : b.label}</div>
+                <div className="text-xs text-ink/50">{isBn ? b.hintBn : b.hint}</div>
+              </div>
+              <span
+                className={`w-5 h-5 rounded-full border flex items-center justify-center flex-shrink-0 ${
+                  basis === b.id ? "bg-em-700 border-em-700 text-white" : "border-nv-300"
+                }`}
+              >
+                {basis === b.id && <Check size={12} strokeWidth={3} />}
+              </span>
+            </button>
+          ))}
+        </div>
+        {basis === "custom" && (
+          <div className="mt-4">
+            <label htmlFor="pa-custom" className={label}>
+              {isBn ? "Mfasoɔ a wopɛ (%)" : "Profit to keep (%)"}
+            </label>
+            <input
+              id="pa-custom"
+              type="number"
+              inputMode="numeric"
+              min="1"
+              max="95"
+              value={customMargin}
+              onChange={e => setCustomMargin(Math.max(1, Math.min(95, Number(e.target.value) || 1)))}
+              className={`${field} num font-bold`}
+            />
+          </div>
+        )}
+      </BottomSheet>
+
+      {/* Pick an item */}
+      <BottomSheet open={pickerOpen} onClose={() => setPickerOpen(false)} title={isBn ? "Yi nnoɔma" : "Choose an item"}>
+        <div className="relative mb-2">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink/40" />
+          <input
+            value={pickerQuery}
+            onChange={e => setPickerQuery(e.target.value)}
+            placeholder={isBn ? "Hwehwɛ..." : "Search items"}
+            className={`${field} pl-9`}
+          />
+        </div>
+        <div className="divide-y divide-nv-100">
+          {pickerList.map(p => (
+            <button
+              key={p.id}
+              onClick={() => {
+                setProductId(p.id);
+                setNewCostInput("");
+                setPickerOpen(false);
+              }}
+              className="w-full py-2.5 flex items-center gap-3 text-left cursor-pointer"
+            >
+              <ProductThumb src={p.image} alt={p.name} className="w-10 h-10 rounded-lg object-contain bg-white p-1 border border-nv-200/70 flex-shrink-0" />
+              <div className="flex-1 min-w-0">
+                <div className={`text-sm truncate ${p.id === product?.id ? "font-semibold text-em-700" : "font-medium text-ink"}`}>{cleanProductName(p.name)}</div>
+                <div className="num text-xs text-ink/50">
+                  {isBn ? "Tɔ" : "Cost"} {formatTaka(p.buyPrice)} · {isBn ? "Tɔn" : "Sells"} {formatTaka(p.sellPrice)}
+                </div>
+              </div>
+              {p.id === product?.id && <Check size={16} className="text-em-700 flex-shrink-0" />}
+            </button>
+          ))}
+          {pickerList.length === 0 && <div className="py-8 text-center text-sm text-ink/55">{isBn ? "Biribiara nni hɔ" : "No items found"}</div>}
+        </div>
+      </BottomSheet>
+
+      {/* One row from the All items list */}
+      <BottomSheet
+        open={!!rowProduct}
+        onClose={() => setRowId(null)}
+        title={rowProduct ? cleanProductName(rowProduct.name) : ""}
+        subtitle={rowProduct ? `${isBn ? "Tɔ" : "Cost"} ${formatTaka(rowProduct.buyPrice)} · ${isBn ? "Tɔn" : "Sells"} ${formatTaka(rowProduct.sellPrice)}` : undefined}
+        footer={
+          rowProduct
+            ? actionButton(rowProduct, costFor(rowProduct), () => {
+                setBatchCosts(prev => {
+                  const next = { ...prev };
+                  delete next[rowProduct.id];
+                  return next;
+                });
+                setRowId(null);
+              })
+            : undefined
+        }
+      >
+        {rowProduct && (
+          <div className="space-y-4">
+            {costInput(batchCosts[rowProduct.id] ?? rowProduct.buyPrice, v => setBatchCosts(prev => ({ ...prev, [rowProduct.id]: v })), "pa-row-cost")}
+            {answer(rowProduct, costFor(rowProduct))}
+            {facts(rowProduct, costFor(rowProduct))}
+          </div>
+        )}
+      </BottomSheet>
     </div>
   );
 }

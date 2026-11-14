@@ -1,12 +1,11 @@
 import { useState } from "react";
-import {
-  BarChart2, ArrowLeft, ArrowRight, X, TrendingUp, TrendingDown,
-  Calendar, Package, ShoppingBag, ChevronRight, Sparkles, Filter
-} from "lucide-react";
-import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer
-} from "recharts";
-import { useApp } from "../context/AppContext";
+import { ChevronRight } from "lucide-react";
+import { BarChart, Bar, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import { useApp, cleanProductName, paymentLabel } from "../context/AppContext";
+import PeriodTabs from "../components/PeriodTabs";
+import BottomSheet from "../components/BottomSheet";
+import DonutBreakdown from "../components/DonutBreakdown";
+import { inRange, recordTime, startOfDay, lastDaysRange, isNonOperationalExpense, itemMatchesProduct, DateRange } from "../utils/erpCalculations";
 
 interface BusinessAnalyticsProps {
   lang: "en" | "bn";
@@ -14,269 +13,357 @@ interface BusinessAnalyticsProps {
   onBack?: () => void;
 }
 
-export default function BusinessAnalytics({ lang, setScreen, onBack }: BusinessAnalyticsProps) {
-  const { sales, products, customers, expenses, tNum, formatTaka } = useApp();
+const TWI_DAYS = ["Kwa", "Dwo", "Bena", "Wuku", "Yaw", "Fi", "Mem"];
+const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Sales & profit for a chosen period — every number comes from recorded sales
+ * and shop expenses, compared with the equal period before.
+ */
+export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
+  const { sales, products, expenses, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
+  const [days, setDays] = useState(7);
+  const [sheet, setSheet] = useState<null | "profit" | "items">(null);
 
-  const [period, setPeriod] = useState<"day" | "week" | "month">("day");
+  const todayStart = startOfDay(new Date()).getTime();
+  const range: DateRange = days === 1 ? { start: todayStart, end: todayStart + DAY } : lastDaysRange(days);
+  const prevRange: DateRange = { start: range.start - (range.end - range.start), end: range.start };
+  const periodSales = sales.filter(s => inRange(recordTime(s), range));
+  const prevSales = sales.filter(s => inRange(recordTime(s), prevRange));
 
-  // Filter calculations based on period
-  const income = sales.reduce((sum, s) => sum + s.grandTotal, 0);
-  const totalExpense = expenses.reduce((sum, e) => sum + e.amount, 0);
-  const profit = income - totalExpense;
-  const inProfit = profit >= 0;
-
-  const totalDues = customers.reduce((sum, c) => sum + c.due, 0);
-  const dueCount = customers.filter(c => c.due > 0).length;
-  const avgOrderValue = Math.round(income / Math.max(1, sales.length));
-
-  // Chart data for weekly trend
-  const salesTrendData = [
-    { day: "Mon", dayBn: "Dwo", sales: 42000, profit: 12000 },
-    { day: "Tue", dayBn: "Bena", sales: 38000, profit: 10500 },
-    { day: "Wed", dayBn: "Wuku", sales: 55000, profit: 18000 },
-    { day: "Thu", dayBn: "Yawo", sales: 31000, profit: 8900 },
-    { day: "Fri", dayBn: "Efi", sales: 62000, profit: 21000 },
-    { day: "Sat", dayBn: "Meme", sales: 48000, profit: 15400 },
-    { day: "Sun", dayBn: "Kwesida", sales: income || 51200, profit: Math.abs(profit) || 16200 },
-  ];
-
-  const categoryAnalytics = [
-    { name: isBn ? "Nnuane & ProvisionsNnoɔma" : "Grocery & Staples", percent: 45, color: "bg-em-600" },
-    { name: isBn ? "Ahosiesie Nnoɔma" : "Personal Care", percent: 28, color: "bg-amber-500" },
-    { name: isBn ? "Nufusuo & Nsa" : "Dairy & Beverages", percent: 27, color: "bg-ac-600" },
-  ];
-
-  const topProducts = products.slice(0, 3).map((p, idx) => ({
-    ...p,
-    rank: idx + 1,
-    soldQty: (idx + 1) * 24 + 18,
-    revenue: ((idx + 1) * 24 + 18) * (p.sellPrice || 0),
-  }));
-
-  const handleBack = () => {
-    if (onBack) onBack();
-    else setScreen("dashboard");
+  // Cost of what was sold: the price paid on the sale line, else the product's
+  // current buying price, else a 75% estimate for very old records.
+  const unitCost = (i: (typeof sales)[number]["items"][number]) => {
+    if (i.buyPrice !== undefined && i.buyPrice !== null) return i.buyPrice;
+    const p = products.find(x => itemMatchesProduct(i, x));
+    return p?.buyPrice ?? i.price * 0.75;
   };
+  const saleCost = (s: (typeof sales)[number]) => s.items.reduce((c, i) => c + unitCost(i) * (i.qty + (i.freeQty || 0)), 0);
+
+  const income = periodSales.reduce((sum, s) => sum + s.grandTotal, 0);
+  const prevIncome = prevSales.reduce((sum, s) => sum + s.grandTotal, 0);
+  const change = prevIncome > 0 ? ((income - prevIncome) / prevIncome) * 100 : null;
+  const stockCost = periodSales.reduce((sum, s) => sum + saleCost(s), 0);
+  // Family / personal spending is the owner's drawing, not a shop cost.
+  const shopCosts = expenses
+    .filter(e => !isNonOperationalExpense(e) && inRange(recordTime(e), range))
+    .reduce((sum, e) => sum + e.amount, 0);
+  const profit = income - stockCost - shopCosts;
+  const margin = income > 0 ? (profit / income) * 100 : 0;
+  const avgSale = periodSales.length ? Math.round(income / periodSales.length) : 0;
+  const onCredit = periodSales.reduce((sum, s) => sum + (s.due || 0), 0);
+
+
+  // Chart: one bar per day up to a month, one bar per week beyond that.
+  const weekly = days > 31;
+  const bucket = weekly ? 7 * DAY : DAY;
+  const bars = weekly ? Math.ceil(days / 7) : Math.max(7, days);
+  const lastStart = weekly ? range.end - bucket : todayStart;
+  const chartData = Array.from({ length: bars }, (_, idx) => {
+    const start = lastStart - (bars - 1 - idx) * bucket;
+    const d = new Date(start);
+    const isLast = idx === bars - 1;
+    const label = weekly
+      ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })
+      : bars === 7
+        ? isLast
+          ? isBn ? "Ɛnnɛ" : "Today"
+          : isBn ? TWI_DAYS[d.getDay()] : d.toLocaleDateString("en-US", { weekday: "short" })
+        : String(d.getDate());
+    return {
+      key: start,
+      label,
+      sales: Math.round(
+        sales.filter(s => inRange(recordTime(s), { start, end: start + bucket })).reduce((sum, s) => sum + s.grandTotal, 0)
+      ),
+      isLast,
+    };
+  });
+
+  const productStats = products
+    .map(p => {
+      let qty = 0;
+      let revenue = 0;
+      periodSales.forEach(s =>
+        s.items.forEach(i => {
+          if (!itemMatchesProduct(i, p)) return;
+          qty += i.qty;
+          revenue += i.price * i.qty;
+        })
+      );
+      return { id: p.id, name: p.name, nameBn: p.nameBn, category: p.category, qty, revenue };
+    })
+    .filter(p => p.qty > 0)
+    .sort((a, b) => b.revenue - a.revenue);
+
+  const itemRevenue = productStats.reduce((sum, p) => sum + p.revenue, 0);
+  const pct = (v: number, of = itemRevenue) => (of > 0 ? Math.round((v / of) * 100) : 0);
+  const topProducts = productStats.slice(0, 5);
+  const categories = Array.from(
+    productStats.reduce((m, p) => m.set(p.category, (m.get(p.category) || 0) + p.revenue), new Map<string, number>())
+  )
+    .sort((a, b) => b[1] - a[1]);
+  // Stable colour per category, whatever the period shows.
+  const categoryOrder = Array.from(new Set(products.map(p => p.category))).sort();
+
+  // How customers paid — credit shows only the unpaid part.
+  const payments = Array.from(
+    periodSales.reduce((m, s) => {
+      const paidPart = s.paymentMethod === "due" ? 0 : s.grandTotal - (s.due || 0);
+      if (paidPart > 0) m.set(s.paymentMethod, (m.get(s.paymentMethod) || 0) + paidPart);
+      if (s.due > 0) m.set("due", (m.get("due") || 0) + s.due);
+      return m;
+    }, new Map<string, number>())
+  ).sort((a, b) => b[1] - a[1]);
+
+  const shortMoney = (v: number) => (v >= 1000 ? `${Number((v / 1000).toFixed(1))}k` : String(v));
+  const money = (v: number) => formatTaka(Math.round(v));
+  const productName = (p: { name: string; nameBn?: string }) => (isBn ? p.nameBn || cleanProductName(p.name) : cleanProductName(p.name));
+  const empty = (
+    <div className="px-4 py-8 text-center text-sm text-ink/55">{isBn ? "Tɔn biara nni bere yi mu" : "No sales in this period"}</div>
+  );
+  const cardHead = (title: string, right?: React.ReactNode) => (
+    <div className="px-4 py-3 border-b border-nv-100 flex items-center justify-between gap-3">
+      <h3 className="font-display font-bold text-sm text-ink">{title}</h3>
+      {right}
+    </div>
+  );
+  const productRow = (p: (typeof productStats)[number], idx: number) => (
+    <div key={p.id} className="px-4 py-3 flex items-center gap-3">
+      <span className="num w-5 text-xs font-semibold text-ink/40 flex-shrink-0">{tNum(idx + 1)}</span>
+      <div className="flex-1 min-w-0">
+        <div className="text-sm font-semibold text-ink truncate">{productName(p)}</div>
+        <div className="text-xs text-ink/50">
+          {isBn ? "Atɔn" : "Sold"} <span className="num">{tNum(Math.round(p.qty * 10) / 10)}</span>
+        </div>
+      </div>
+      <div className="text-right flex-shrink-0">
+        <div className="num text-sm font-bold text-ink">{money(p.revenue)}</div>
+        <div className="num text-xs text-ink/45">{tNum(pct(p.revenue))}%</div>
+      </div>
+    </div>
+  );
+  const plLine = (label: string, value: number, opts: { minus?: boolean; total?: boolean; hint?: string } = {}) => (
+    <div className={`flex items-center justify-between gap-3 py-3 ${opts.total ? "" : "border-b border-nv-100"}`}>
+      <div className="min-w-0">
+        <div className={`text-sm ${opts.total ? "font-bold text-ink" : "text-ink/75"}`}>{label}</div>
+        {opts.hint && <div className="text-xs text-ink/45 mt-0.5">{opts.hint}</div>}
+      </div>
+      <div
+        className={`num flex-shrink-0 ${
+          opts.total ? `text-lg font-bold ${value < 0 ? "text-ink" : "text-em-700"}` : "text-sm font-semibold text-ink"
+        }`}
+      >
+        {opts.minus ? "− " : value < 0 ? "−" : ""}
+        {money(Math.abs(value))}
+      </div>
+    </div>
+  );
 
   return (
-    <div className="max-w-4xl mx-auto p-4 sm:p-6 space-y-4 pb-28 lg:pb-10 select-none">
-      {/* Page Header: only left and right icon buttons */}
-      <div className="flex items-center justify-between bg-white p-2.5 sm:p-3 rounded-2xl border border-nv-200 shadow-xs">
-        <button
-          onClick={handleBack}
-          className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-nv-100 hover:bg-nv-200 active:bg-nv-300 flex items-center justify-center text-ink transition-colors flex-shrink-0 cursor-pointer"
-          title={isBn ? "San Kɔ Akyi" : "Go Back"}
-          aria-label={isBn ? "San Kɔ Akyi" : "Go Back"}
-        >
-          <ArrowLeft size={20} />
-        </button>
+    <div className="max-w-4xl mx-auto p-3 sm:p-5 space-y-4 pb-6 lg:pb-8">
+      {/* Period */}
+      <PeriodTabs
+        lang={lang}
+        value={days}
+        onChange={setDays}
+        customPresets={[14, 60, 90, 180]}
+        fullWidth
+        options={[
+          { days: 1, label: "Today", labelBn: "Ɛnnɛ" },
+          { days: 7, label: "Week", labelBn: "Dapɛn" },
+          { days: 30, label: "Month", labelBn: "Bosome" },
+        ]}
+      />
 
-        <button
-          onClick={handleBack}
-          className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-nv-100 hover:bg-nv-200 active:bg-nv-300 flex items-center justify-center text-ink transition-colors flex-shrink-0 cursor-pointer"
-          title={isBn ? "To Mu" : "Close"}
-          aria-label={isBn ? "To Mu" : "Close"}
-        >
-          <X size={19} />
-        </button>
-      </div>
-
-      {/* Analytics Banner Card */}
-      <div className="bg-gradient-to-r from-em-50/80 via-white to-amber-50/50 p-4 sm:p-5 rounded-2xl border border-em-200/90 shadow-xs space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-em-100 border border-em-200 text-em-800 flex items-center justify-center flex-shrink-0">
-              <BarChart2 size={22} />
-            </div>
-            <div>
-              <h2 className="font-display text-sm sm:text-base font-bold text-ink">
-                {isBn ? "Dukan Akontaabuo Ntianso" : "Business Analytics & Insights"}
-              </h2>
+      {/* Summary */}
+      <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden">
+        <div className="grid grid-cols-3 divide-x divide-nv-100">
+          <div className="p-3.5 sm:p-5 min-w-0">
+            <div className="text-[13px] font-medium text-ink/60 truncate">{isBn ? "Tɔn" : "Sales"}</div>
+            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{money(income)}</div>
+            <div className="text-xs text-ink/55 mt-1.5 truncate">
+              {isBn ? "Nsakraeɛ" : "Change"}{" "}
+              {change === null ? (
+                <span className="text-ink/40">—</span>
+              ) : (
+                <span className={`num font-semibold ${change >= 0 ? "text-em-700" : "text-ink"}`}>
+                  {change >= 0 ? "+" : "−"}
+                  {tNum(Math.abs(change).toFixed(0))}%
+                </span>
+              )}
             </div>
           </div>
-          <button
-            onClick={() => setScreen("advisory")}
-            className="hidden sm:flex text-xs font-bold text-em-700 hover:text-em-800 items-center gap-1 px-3 py-1.5 rounded-lg hover:bg-em-50 transition-colors"
-          >
-            <span>{isBn ? "Ntɔdeɛ Afotusɛm" : "Buy Advisory"}</span>
-            <ArrowRight size={13} />
+          <button onClick={() => setSheet("profit")} className="p-3.5 sm:p-5 min-w-0 text-left flex flex-col justify-start hover:bg-nv-50 cursor-pointer">
+            <div className="text-[13px] font-medium text-ink/60 flex items-center gap-0.5">
+              <span className="truncate">{isBn ? "Mfasoɔ" : "Profit"}</span>
+              <ChevronRight size={14} className="text-ink/40 flex-shrink-0" />
+            </div>
+            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">
+              {profit < 0 ? "−" : ""}
+              {money(Math.abs(profit))}
+            </div>
+            <div className="text-xs text-ink/55 mt-1.5 truncate">
+              {isBn ? "Mfasoɔ %" : "Margin"} <span className="num font-semibold text-ink">{tNum(margin.toFixed(0))}%</span>
+            </div>
           </button>
-        </div>
-
-        {/* Period Filter Buttons */}
-        <div className="flex items-center gap-2 pt-2.5 border-t border-em-100/80 flex-wrap">
-          <span className="text-xs font-semibold text-ink/70 mr-1">
-            {isBn ? "Bere:" : "Period:"}
-          </span>
-          {[
-            { id: "day" as const, label: "Today", labelBn: "Ɛnnɛ" },
-            { id: "week" as const, label: "7 Days", labelBn: "Nna 7" },
-            { id: "month" as const, label: "30 Days", labelBn: "Nna 30" },
-          ].map(p => (
-            <button
-              key={p.id}
-              onClick={() => setPeriod(p.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                period === p.id
-                  ? "bg-em-700 text-white shadow-xs ring-1 ring-em-700"
-                  : "bg-white text-ink border border-nv-200 hover:bg-nv-50"
-              }`}
-            >
-              {isBn ? p.labelBn : p.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* 4 KPI Cards Grid matching screenshot */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="p-3.5 sm:p-4 bg-white rounded-2xl border border-nv-200 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-xs text-ink/70 mb-1">
-            <span className="font-semibold">{isBn ? "Nyinaa Tɔn" : "Total Revenue"}</span>
-            <span className="text-[10px] sm:text-xs font-bold text-em-700 bg-em-50 px-1.5 py-0.5 rounded-md">
-              +18.4%
-            </span>
-          </div>
-          <div className="num text-lg sm:text-xl font-extrabold text-ink my-1">
-            {formatTaka(income)}
-          </div>
-        </div>
-
-        <div className="p-3.5 sm:p-4 bg-white rounded-2xl border border-nv-200 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-xs text-ink/70 mb-1">
-            <span className="font-semibold">{isBn ? "Mfasoɔ Pɔtee" : "Net Profit"}</span>
-            <span className="text-[10px] sm:text-xs font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded-md">
-              {tNum(32.5)}%
-            </span>
-          </div>
-          <div className="num text-lg sm:text-xl font-extrabold text-ink my-1">
-            {formatTaka(Math.abs(profit))}
-          </div>
-        </div>
-
-        <div className="p-3.5 sm:p-4 bg-white rounded-2xl border border-nv-200 shadow-xs flex flex-col justify-between">
-          <div className="text-xs font-semibold text-ink/70 mb-1">
-            {isBn ? "Ntɔdeɛ Biara Boɔ" : "Avg Order Value"}
-          </div>
-          <div className="num text-lg sm:text-xl font-extrabold text-ink my-1">
-            {formatTaka(avgOrderValue)}
-          </div>
-        </div>
-
-        <div className="p-3.5 sm:p-4 bg-white rounded-2xl border border-nv-200 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-xs text-ink/70 mb-1">
-            <span className="font-semibold">{isBn ? "Aka Nkyekyɛmu" : "Dues Ratio"}</span>
-            <span className="text-[10px] sm:text-xs font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded-md">
-              {isBn ? "84% Wɔagye" : "84% Collected"}
-            </span>
-          </div>
-          <div className="num text-lg sm:text-xl font-extrabold text-ink my-1">
-            {formatTaka(totalDues)}
+          <div className="p-3.5 sm:p-5 min-w-0">
+            <div className="text-[13px] font-medium text-ink/60 truncate">{isBn ? "Ntɔdeɛ" : "Orders"}</div>
+            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{tNum(periodSales.length)}</div>
+            <div className="text-xs text-ink/55 mt-1.5 truncate">
+              {isBn ? "Biara" : "Avg"} <span className="num font-semibold text-ink">{money(avgSale)}</span>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Weekly Revenue Trend Bar Chart Card */}
-      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-nv-200 shadow-xs space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="font-display text-sm font-bold text-ink">
-            {isBn ? "Dapɛn Tɔn Nnoɔma (₵)" : "Weekly Revenue Trend (₵)"}
-          </span>
-          <span className="text-xs text-ink/60 font-medium">
-            {isBn ? "Nna 7 a atwam" : "Last 7 days"}
+      {/* Sales chart */}
+      <div className="bg-white rounded-2xl border border-nv-200 p-4 sm:p-5">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="font-display font-bold text-sm text-ink">
+            {weekly ? (isBn ? "Dapɛn biara tɔn" : "Weekly sales") : isBn ? "Da biara tɔn" : "Daily sales"}
+          </h3>
+          <span className="text-xs text-ink/50">
+            {weekly
+              ? isBn ? `Dapɛn ${bars} a atwam` : `Last ${bars} weeks`
+              : isBn ? `Nna ${bars} a atwam` : `Last ${bars} days`}
           </span>
         </div>
-
-        <div className="h-48 sm:h-56 w-full pt-2">
+        <div className="h-44 sm:h-52 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={salesTrendData}>
+            <BarChart data={chartData} margin={{ top: 4, right: 0, left: -18, bottom: 0 }}>
               <XAxis
-                dataKey={isBn ? "dayBn" : "day"}
-                tick={{ fontSize: 11, fill: "#64748B" }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <YAxis
+                dataKey="label"
                 tick={{ fontSize: 10, fill: "#64748B" }}
-                tickFormatter={v => tNum(v)}
                 axisLine={false}
                 tickLine={false}
+                interval={bars <= 7 ? 0 : weekly ? Math.ceil(bars / 7) - 1 : Math.ceil(bars / 8) - 1}
               />
+              <YAxis tick={{ fontSize: 10, fill: "#94A3B8" }} tickFormatter={shortMoney} axisLine={false} tickLine={false} />
               <Tooltip
+                cursor={{ fill: "#F1F5F9" }}
                 formatter={(v: any) => [formatTaka(Number(v)), isBn ? "Tɔn" : "Sales"]}
-                contentStyle={{ backgroundColor: "#1e293b", borderColor: "#334155", borderRadius: "12px", color: "#fff" }}
+                contentStyle={{ borderRadius: 10, border: "1px solid #E2E8F0", fontSize: 12 }}
               />
-              <Bar dataKey="sales" fill="#16A34A" radius={[5, 5, 0, 0]} />
+              <Bar dataKey="sales" radius={[4, 4, 0, 0]} maxBarSize={28}>
+                {chartData.map(d => (
+                  <Cell key={d.key} fill={d.isLast ? "#15803D" : "#86EFAC"} />
+                ))}
+              </Bar>
             </BarChart>
           </ResponsiveContainer>
         </div>
       </div>
 
-      {/* Category Share & Top Products Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Category Share Progress */}
-        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-nv-200 shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="font-display text-sm font-bold text-ink">
-              {isBn ? "Kuw Biara Tɔn Mfasoɔ" : "Category Sales Contribution"}
-            </span>
-            <span className="text-xs text-em-700 font-bold">{tNum(100)}%</span>
-          </div>
-
-          <div className="space-y-3 pt-1">
-            {categoryAnalytics.map(cat => (
-              <div key={cat.name} className="space-y-1">
-                <div className="flex justify-between text-xs">
-                  <span className="font-medium text-ink">{cat.name}</span>
-                  <span className="num font-bold text-ink">{tNum(cat.percent)}%</span>
-                </div>
-                <div className="h-2 w-full bg-nv-100 rounded-full overflow-hidden">
-                  <div className={`h-full ${cat.color} rounded-full`} style={{ width: `${cat.percent}%` }} />
-                </div>
-              </div>
-            ))}
-          </div>
+      <div className="grid gap-4 lg:grid-cols-2 items-start">
+        {/* Best sellers */}
+        <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
+          {cardHead(isBn ? "Nneɛma a ɛtɔn pa ara" : "Best sellers", <span className="text-xs text-ink/50">{isBn ? "Sika a aba" : "By sales"}</span>)}
+          {topProducts.length === 0 ? (
+            empty
+          ) : (
+            <>
+              <div className="divide-y divide-nv-100">{topProducts.map(productRow)}</div>
+              {productStats.length > topProducts.length && (
+                <button
+                  onClick={() => setSheet("items")}
+                  className="w-full px-4 py-2.5 border-t border-nv-100 text-xs font-semibold text-em-700 hover:bg-nv-50 cursor-pointer"
+                >
+                  {isBn ? `Hwɛ ne nyinaa (${tNum(productStats.length)})` : `See all ${tNum(productStats.length)} items`}
+                </button>
+              )}
+            </>
+          )}
         </div>
 
-        {/* Top Selling Products */}
-        <div className="bg-white p-4 sm:p-5 rounded-2xl border border-nv-200 shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="font-display text-sm font-bold text-ink">
-              {isBn ? "Nnoɔma a Ɛkɔ Pa Ara" : "Top Performing Products"}
-            </span>
-            <span className="text-xs text-ink/60">{isBn ? "Sɛdeɛ ne kɛseɛ teɛ" : "By volume"}</span>
-          </div>
+        {/* Categories */}
+        <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
+          {cardHead(isBn ? "Akuo" : "Categories", <span className="text-xs text-ink/50">{isBn ? "Tɔn mu kyɛfa" : "Share of sales"}</span>)}
+          {categories.length === 0 ? (
+            empty
+          ) : (
+            <div className="px-4 py-4">
+              <DonutBreakdown
+                items={categories.map(([name, rev]) => ({ name, value: rev }))}
+                order={categoryOrder}
+                centerLabel={isBn ? "Tɔn" : "Sales"}
+                centerValue={money(categories.reduce((s, [, rev]) => s + rev, 0))}
+                format={v => money(v)}
+                otherLabel={isBn ? "Afoforɔ" : "Other"}
+              />
+            </div>
+          )}
+        </div>
 
-          <div className="divide-y divide-nv-100">
-            {topProducts.map(tp => (
-              <div key={tp.id} className="py-2.5 flex items-center justify-between">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-6 h-6 rounded-full bg-nv-100 text-ink text-xs font-bold flex items-center justify-center flex-shrink-0">
-                    #{tNum(tp.rank)}
+        {/* How customers paid */}
+        <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
+          {cardHead(isBn ? "Sɛdeɛ wɔtuaa ka" : "How customers paid")}
+          {payments.length === 0 ? (
+            empty
+          ) : (
+            <div className="divide-y divide-nv-100">
+              {payments.map(([method, amount]) => (
+                <div key={method} className="px-4 py-3 flex items-center justify-between gap-3">
+                  <span className="text-sm font-medium text-ink truncate">
+                    {method === "due" ? (isBn ? "Ɛka (wɔntuaa ɛ)" : "On credit (not paid yet)") : paymentLabel(method)}
                   </span>
-                  <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-medium text-ink truncate">
-                      {isBn ? tp.nameBn || tp.name : tp.name}
-                    </div>
-                    <div className="text-[11px] text-ink/60">
-                      {tNum(tp.soldQty)} {isBn ? "dodoɔ a wɔatɔn" : "units sold"}
-                    </div>
-                  </div>
-                </div>
-                <div className="text-right flex-shrink-0">
-                  <div className="num font-bold text-xs sm:text-sm text-ink">
-                    {formatTaka(tp.revenue)}
-                  </div>
-                  <span className="text-[10px] text-em-700 font-semibold">
-                    {isBn ? "Sika dodoɔ a aba mu" : "High revenue"}
+                  <span className="num text-sm flex-shrink-0">
+                    <span className={`font-semibold ${method === "due" ? "text-ink" : "text-ink"}`}>{money(amount)}</span>
+                    <span className="text-xs text-ink/45"> · {tNum(pct(amount, income))}%</span>
                   </span>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Profit breakdown */}
+      <BottomSheet
+        open={sheet === "profit"}
+        onClose={() => setSheet(null)}
+        title={isBn ? "Sɛdeɛ mfasoɔ no ba" : "How profit adds up"}
+        subtitle={isBn ? "Fi tɔn ne ka a woakyerɛw mu" : "From the sales and costs you recorded"}
+      >
+        <div className="px-1">
+          {plLine(isBn ? "Tɔn" : "Sales", income, {
+            hint: isBn ? `Tɔn ${tNum(periodSales.length)}` : `Sales ${tNum(periodSales.length)}`,
+          })}
+          {plLine(isBn ? "Nneɛma no boɔ" : "Cost of items sold", stockCost, {
+            minus: true,
+            hint: isBn ? "Deɛ wotɔɔ no" : "What you paid for them",
+          })}
+          {plLine(isBn ? "Dwumadie ka" : "Shop costs", shopCosts, {
+            minus: true,
+            hint: isBn ? "Fie ka nka ho" : "Rent, light, transport… (not personal)",
+          })}
+          {plLine(isBn ? "Mfasoɔ" : "Profit", profit, { total: true })}
+        </div>
+        {onCredit > 0 && (
+          <p className="mt-3 rounded-xl bg-nv-50 border border-nv-200 px-3 py-2.5 text-xs text-ink/60">
+            {isBn ? (
+              <>
+                <span className="num font-semibold text-ink">{money(onCredit)}</span> wɔ tɔn yi mu yɛ ɛka a wɔntuaa ɛ.
+              </>
+            ) : (
+              <>
+                <span className="num font-semibold text-ink">{money(onCredit)}</span> of these sales is on credit and not paid yet.
+              </>
+            )}
+          </p>
+        )}
+      </BottomSheet>
+
+      {/* All items sold */}
+      <BottomSheet
+        open={sheet === "items"}
+        onClose={() => setSheet(null)}
+        title={isBn ? "Nneɛma a atɔn" : "Items sold"}
+        subtitle={isBn ? `Nneɛma ${tNum(productStats.length)}` : `Items ${tNum(productStats.length)} · ${money(itemRevenue)}`}
+      >
+        <div className="-mx-4 sm:-mx-5 divide-y divide-nv-100">{productStats.map(productRow)}</div>
+      </BottomSheet>
     </div>
   );
 }

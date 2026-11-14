@@ -3,13 +3,12 @@ import type { LucideIcon } from "lucide-react";
 import {
   Bell, Headphones, User, ArrowRight, ArrowLeft, X,
   ShoppingCart, ShoppingBag, CreditCard, Boxes, Wallet, Receipt, Package, Users,
-  Truck, BarChart2, Home, QrCode, Menu, TrendingUp, TrendingDown,
-  Landmark, MessageSquare, Store, Globe2, ShieldAlert, UserCheck, Settings,
-  Star, ShieldCheck, MessageCircle, AlertTriangle, Sparkles, ChevronRight,
-  FileText, Building2, Box
+  Home, QrCode, Menu,
+  MessageCircle, AlertTriangle, Sparkles, ChevronRight,
+  Building2, Box, Calculator, Clock, FileText, Calendar
 } from "lucide-react";
+import { calculateRestockAdvisory, isNonOperationalExpense } from "../utils/erpCalculations";
 import { useApp, toBnDigits } from "../context/AppContext";
-import BusinessRatingModal from "../components/BusinessRatingModal";
 import MobileMoreSheet from "../components/MobileMoreSheet";
 
 interface MobileProps {
@@ -28,25 +27,55 @@ interface ServiceItem {
 /** Most recent calendar date present in a list, so "day" means the latest
  *  business day on record rather than a wall-clock date the seed data
  *  never matches. */
-const latestDate = <T extends { date: string }>(rows: T[]): number =>
-  rows.reduce((max, r) => Math.max(max, new Date(r.date).getTime() || 0), 0);
-
-const sameDay = (date: string, stamp: number) =>
-  new Date(date).getTime() === stamp;
-
 const DAY_MS = 24 * 60 * 60 * 1000;
-const withinWeek = (date: string, stamp: number) => {
-  const t = new Date(date).getTime();
-  return t <= stamp && t > stamp - 7 * DAY_MS;
+
+const sameDay = (date: string, stamp: number) => {
+  const d1 = new Date(date);
+  const d2 = new Date(stamp);
+  if (isNaN(d1.getTime()) || isNaN(d2.getTime())) return false;
+  return (
+    d1.getFullYear() === d2.getFullYear() &&
+    d1.getMonth() === d2.getMonth() &&
+    d1.getDate() === d2.getDate()
+  );
 };
+
+const isWithinLastDays = (date: string, stamp: number, days: number) => {
+  const t = new Date(date).getTime();
+  if (isNaN(t)) return true;
+  const target = new Date(stamp);
+  const endOfDay = new Date(
+    target.getFullYear(),
+    target.getMonth(),
+    target.getDate(),
+    23,
+    59,
+    59,
+    999
+  ).getTime();
+  const startOfDay = new Date(
+    target.getFullYear(),
+    target.getMonth(),
+    target.getDate() - (days - 1),
+    0,
+    0,
+    0,
+    0
+  ).getTime();
+  return t >= startOfDay && t <= endOfDay;
+};
+
+const withinWeek = (date: string, stamp: number) => isWithinLastDays(date, stamp, 7);
 
 export default function MobileDashboard({ lang, setScreen }: MobileProps) {
   const { sales, customers, expenses, products, settings, notifications, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
-  const [period, setPeriod] = useState<"day" | "week" | "month">("day");
+  const [period, setPeriod] = useState<"day" | "week" | "month" | "custom">("day");
+  const [customDays, setCustomDays] = useState<number>(15);
+  const [inputDays, setInputDays] = useState<string>("15");
+  const [showCustomDropdown, setShowCustomDropdown] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [showRatingModal, setShowRatingModal] = useState(false);
 
   // Promo carousel
   const [promoIndex, setPromoIndex] = useState(0);
@@ -54,63 +83,86 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
 
   const unreadNotifs = notifications.filter(n => !n.read).length;
 
-  const expenseDay = latestDate(expenses);
-  const periodExpenses =
-    period === "day" ? expenses.filter(e => sameDay(e.date, expenseDay)) :
-    period === "week" ? expenses.filter(e => withinWeek(e.date, expenseDay)) :
-    expenses;
+  // Every period is anchored on today (not on the last recorded entry), so
+  // "Day" really means today and "Month" means this calendar month.
+  const now = Date.now();
+  const inPeriod = (date: string) => {
+    if (period === "day") return sameDay(date, now);
+    if (period === "week") return withinWeek(date, now);
+    if (period === "custom") return isWithinLastDays(date, now, customDays);
+    const d = new Date(date);
+    const t = new Date(now);
+    return d.getFullYear() === t.getFullYear() && d.getMonth() === t.getMonth();
+  };
 
-  const income = sales.reduce((sum, s) => sum + s.grandTotal, 0);
+  const periodSales = sales.filter(s => inPeriod(s.date));
+  // Family / personal spending is the owner's drawing, not a shop cost.
+  const periodExpenses = expenses.filter(e => inPeriod(e.date) && !isNonOperationalExpense(e));
+
+  const income = periodSales.reduce((sum, s) => sum + s.grandTotal, 0);
   const expense = periodExpenses.reduce((sum, e) => sum + e.amount, 0);
-  const profit = income - expense;
-  const inProfit = profit >= 0;
+  // Profit = sales − what the goods cost (free extras included) − shop expenses.
+  const stockCost = periodSales.reduce(
+    (sum, s) => sum + s.items.reduce((c, i) => c + (i.buyPrice ?? i.price * 0.75) * (i.qty + (i.freeQty || 0)), 0),
+    0
+  );
+  const profit = income - stockCost - expense;
+
+  const handleApplyInput = () => {
+    const val = parseInt(inputDays, 10);
+    if (!isNaN(val) && val > 0) {
+      const clamped = Math.min(365, val);
+      setCustomDays(clamped);
+      setInputDays(String(clamped));
+      setPeriod("custom");
+      setShowCustomDropdown(false);
+    }
+  };
+
+  const handleSelectPreset = (days: number) => {
+    setCustomDays(days);
+    setInputDays(String(days));
+    setPeriod("custom");
+    setShowCustomDropdown(false);
+  };
 
   const totalDues = customers.reduce((sum, c) => sum + c.due, 0);
   const dueCount = customers.filter(c => c.due > 0).length;
 
   // Smart Stock Buy Advisory (Color Coded: Deɛ Ɛsɛ Sɛ Wotɔ (Advisory))
-  const buyAdvisoryItems = products.map(p => {
-    const soldQty = sales.reduce((acc, s) => {
-      const item = s.items.find(i => i.name === p.name);
-      return acc + (item ? item.qty : 0);
-    }, 0) || (p.stock > 0 ? 10 : 25);
-
-    const weeklyRate = Math.max(1, Math.round(soldQty / 4));
-    const daysOfStockLeft = weeklyRate > 0 ? Math.round((p.stock / weeklyRate) * 7) : 999;
-
-    let tier: "urgent" | "soon" | "safe" | "slow" = "safe";
-    if (p.stock === 0 || p.stock <= p.min) {
-      tier = "urgent";
-    } else if (p.stock <= p.min * 1.6 || daysOfStockLeft <= 7) {
-      tier = "soon";
-    } else if (daysOfStockLeft <= 45) {
-      tier = "safe";
-    } else {
-      tier = "slow";
-    }
-
-    const suggestedBuyQty = tier === "urgent" ? Math.max(20, p.min * 2 - p.stock) : tier === "soon" ? Math.max(12, Math.round(p.min * 1.5 - p.stock)) : 0;
-
-    return { product: p, tier, weeklyRate, daysOfStockLeft, suggestedBuyQty };
+  // Restock advisory from real selling rates (shared with the Buy Advisory screen)
+  const buyAdvisoryItems = calculateRestockAdvisory({ products, sales }).flatMap(a => {
+    const product = products.find(p => p.id === a.productId);
+    if (!product) return [];
+    return [{
+      product,
+      tier: a.tier,
+      weeklyRate: a.perWeek,
+      daysOfStockLeft: a.daysLeft ?? 999,
+      suggestedBuyQty: a.suggestedQty
+    }];
   });
 
   const urgentAdvisory = buyAdvisoryItems.filter(i => i.tier === "urgent");
   const soonAdvisory = buyAdvisoryItems.filter(i => i.tier === "soon");
 
-  // Core services: The 6 highest-frequency, most critical daily operations for merchants
+  // Core priority services for homepage
   const services: ServiceItem[] = [
     { id: "purchases", icon: ShoppingBag, label: "Purchases", labelBn: "Nnoɔma a Wɔatɔ" },
     {
       id: "advisory",
       icon: Box,
-      label: "Buy Advisory",
+      label: "Restock Advisory",
       labelBn: "Afotu / Advisory",
       badge: urgentAdvisory.length > 0 ? urgentAdvisory.length : undefined,
     },
-    { id: "cash", icon: Wallet, label: "Cash Book", labelBn: "Sika Kyerɛwtohɔ" },
+    { id: "cash", icon: Wallet, label: "Cash & Accounts", labelBn: "Sika & Akawnt" },
     { id: "expenses", icon: Receipt, label: "Expenses", labelBn: "Ka Kyerɛwtohɔ" },
     { id: "customers", icon: Users, label: "Customers", labelBn: "Atɔfoɔ Din" },
     { id: "suppliers", icon: Building2, label: "Suppliers", labelBn: "Agorɔfoɔ" },
+    { id: "priceshock", icon: Calculator, label: "Price Advisory", labelBn: "Tɔn Boɔ Afotu" },
+    { id: "stockvelocity", icon: Clock, label: "Stock Movement Rates", labelBn: "Nnoɔma Kɔ Ntɛm" },
+    { id: "reports", icon: FileText, label: "Reports", labelBn: "Amanneɛbɔ" },
   ];
 
   const bottomNav: ServiceItem[] = [
@@ -129,16 +181,16 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
     >
       <span
         aria-hidden
-        className="absolute right-3 top-1/2 -translate-y-1/2 text-[92px] leading-none font-extrabold text-ac-400 select-none"
+        className="absolute right-3 top-1/2 -translate-y-1/2 text-[92px] leading-none font-extrabold text-em-700 select-none"
       >
         ?
       </span>
       <div className="relative max-w-[66%]">
         <div className="font-display text-[17px] font-semibold text-white leading-snug">
           {isBn ? (
-            <>Hwan na ɔde wo <span className="text-ac-300">Aka</span>,<br />Wokae anaa?</>
+            <>Hwan na ɔde wo <span className="text-em-300">Aka</span>,<br />Wokae anaa?</>
           ) : (
-            <>Can't recall who <span className="text-ac-300">owes</span> what?</>
+            <>Can't recall who <span className="text-em-300">owes</span> what?</>
           )}
         </div>
         <p className="text-[11px] text-em-200 mt-1.5 leading-snug">
@@ -146,7 +198,7 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
             ? `Atɔfoɔ ${tNum(dueCount)} na ɛde ${formatTaka(totalDues)} aka a ɛda hɔ.`
             : `${tNum(dueCount)} customers owe you ${formatTaka(totalDues)} in total.`}
         </p>
-        <span className="inline-flex items-center gap-1 mt-3 px-3 py-1.5 rounded-lg bg-ac-400 text-ink text-xs font-semibold">
+        <span className="inline-flex items-center gap-1 mt-3 px-3 py-1.5 rounded-lg bg-em-300 text-ink text-xs font-semibold">
           {isBn ? "Hwɛ Aka Kyerɛwtohɔ" : "Open due ledger"}
           <ArrowRight size={13} />
         </span>
@@ -176,13 +228,6 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
 
   return (
     <div className="h-screen overflow-hidden bg-white flex flex-col relative select-none">
-      {/* Business Rating Modal */}
-      <BusinessRatingModal
-        isOpen={showRatingModal}
-        onClose={() => setShowRatingModal(false)}
-        lang={lang}
-      />
-
       {/* ---------- Header ---------- */}
       <header className="flex-shrink-0 bg-white border-b border-nv-200 px-4 py-3">
         <div className="flex items-center gap-3">
@@ -200,13 +245,13 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
             <span className="font-display text-[16px] font-bold text-ink truncate leading-tight">
               {settings.ownerName}
             </span>
-            {/* Golden Circular Verified Badge */}
+            {/* Verified badge */}
             <span
               className="inline-flex items-center justify-center flex-shrink-0"
               title={isBn ? "Akawnt a Wɔahwɛ Mu Paara" : "Verified Account"}
             >
               <svg viewBox="0 0 24 24" className="w-[18px] h-[18px] drop-shadow-2xs">
-                <circle cx="12" cy="12" r="11" fill="#D97706" />
+                <circle cx="12" cy="12" r="11" fill="#16A34A" />
                 <path
                   d="M7.5 12l3.2 3.5 6-6.5"
                   stroke="#FFFFFF"
@@ -250,7 +295,7 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
             >
               <Bell size={18} />
               {unreadNotifs > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 bg-red-600 text-white text-[10px] font-semibold rounded-full flex items-center justify-center shadow-xs">
+                <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 bg-em-600 text-white text-[10px] font-semibold rounded-full flex items-center justify-center shadow-xs">
                   {tNum(unreadNotifs)}
                 </span>
               )}
@@ -259,72 +304,127 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
         </div>
       </header>
 
-      <main className="flex-1 overflow-y-auto px-4 pt-3.5 pb-24 space-y-4 bg-white">
-        {/* ---------- Business Rating & Trust Banner (Mobile) ---------- */}
-        <div className="bg-gradient-to-r from-amber-50/50 via-white to-em-50/40 rounded-xl border border-amber-200/80 p-3 flex items-center justify-between shadow-2xs">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-amber-100/70 border border-amber-300 flex items-center justify-center text-amber-600 flex-shrink-0">
-              <Star size={18} className="fill-amber-400 text-amber-400" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="font-bold text-xs text-ink">{isBn ? "Adwuma Gyinabea:" : "Rating:"}</span>
-                <span className="num font-black text-amber-600 text-xs">{tNum(4.9)}/5</span>
-                <div className="flex items-center text-amber-400">
-                  {[...Array(5)].map((_, i) => (
-                    <Star key={i} size={11} className="fill-amber-400 text-amber-400" />
-                  ))}
-                </div>
-              </div>
-              <p className="text-[10px] text-ink/60 truncate">
-                {isBn ? "Nkratoɔ 384 • 98.7% Atɔfoɔ anigyeɛ" : "384 reviews • 98.7% satisfaction rate"}
-              </p>
-            </div>
-          </div>
-
-          <button
-            onClick={() => setShowRatingModal(true)}
-            className="px-2.5 py-1 bg-white active:bg-nv-100 border border-nv-200 text-ink rounded-lg text-xs font-semibold flex-shrink-0 shadow-2xs"
-          >
-            {isBn ? "Nkratoɔ" : "Reviews"} →
-          </button>
-        </div>
-
+      <main className="flex-1 overflow-hidden px-4 pt-3 pb-2 space-y-3 sm:space-y-3.5 bg-white flex flex-col justify-between">
         {/* ---------- Today's update ---------- */}
         <section className="bg-white rounded-xl border border-nv-200">
-          <div className="flex items-center justify-between px-4 pt-3.5 pb-3">
-            <h2 className="font-display text-[15px] font-semibold text-ink">
-              {isBn ? "Sesa No Foforɔ" : "Update"}
-            </h2>
+          <div className="flex items-center justify-end px-3.5 py-2 relative">
             <div className="inline-flex items-center p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
               {[
                 { id: "day" as const, label: "Day", labelBn: "Nna" },
                 { id: "week" as const, label: "Week", labelBn: "Dapɛn" },
                 { id: "month" as const, label: "Month", labelBn: "Bosome" },
+                { id: "custom" as const, label: "Custom", labelBn: "Custom" },
               ].map(p => (
                 <button
                   key={p.id}
-                  onClick={() => setPeriod(p.id)}
-                  className={`px-3 py-1 rounded-md text-xs transition-colors ${
+                  type="button"
+                  onClick={() => {
+                    if (p.id === "custom") {
+                      setShowCustomDropdown(prev => !prev);
+                      setPeriod("custom");
+                    } else {
+                      setShowCustomDropdown(false);
+                      setPeriod(p.id);
+                    }
+                  }}
+                  className={`px-2.5 sm:px-3 py-1 rounded-md text-xs transition-colors cursor-pointer ${
                     period === p.id
                       ? "bg-white text-ink font-semibold shadow-xs"
                       : "text-ink font-medium"
                   }`}
                 >
-                  {isBn ? p.labelBn : p.label}
+                  {p.id === "custom" && period === "custom"
+                    ? `${customDays}d`
+                    : isBn
+                    ? p.labelBn
+                    : p.label}
                 </button>
               ))}
             </div>
+
+            {/* Custom Dropdown Menu */}
+            {showCustomDropdown && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setShowCustomDropdown(false)}
+                />
+                <div className="absolute right-3.5 top-full mt-1.5 z-50 w-56 bg-white rounded-xl shadow-xl border border-nv-200 p-3 animate-in fade-in zoom-in-95 duration-150">
+                  {/* Top: Input Box */}
+                  <div className="mb-2.5">
+                    <label className="block text-[11px] font-semibold text-ink/70 mb-1">
+                      {isBn ? "Nirdishto Din (Days)" : "Custom Days"}
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <div className="relative flex-1">
+                        <input
+                          type="number"
+                          min="1"
+                          max="365"
+                          value={inputDays}
+                          onChange={e => setInputDays(e.target.value)}
+                          onKeyDown={e => {
+                            if (e.key === "Enter") handleApplyInput();
+                          }}
+                          placeholder="e.g. 10"
+                          className="w-full h-8 px-2.5 pr-9 text-xs font-medium text-ink bg-nv-50 border border-nv-200 rounded-lg focus:outline-none focus:border-em-600 focus:bg-white focus:ring-1 focus:ring-em-600 transition-all"
+                        />
+                        <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-ink/40 pointer-events-none">
+                          days
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleApplyInput}
+                        className="h-8 px-2.5 bg-em-600 hover:bg-em-700 active:bg-em-800 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
+                      >
+                        {isBn ? "Apply" : "Apply"}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="h-px bg-nv-100 my-2" />
+
+                  {/* Bottom: Default Presets */}
+                  <div>
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-ink/50 px-1 mb-1">
+                      {isBn ? "Default Din" : "Presets"}
+                    </div>
+                    <div className="space-y-0.5">
+                      {[7, 15, 30, 60, 90].map(d => {
+                        const isSelected = period === "custom" && customDays === d;
+                        return (
+                          <button
+                            key={d}
+                            type="button"
+                            onClick={() => handleSelectPreset(d)}
+                            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                              isSelected
+                                ? "bg-em-50 text-em-700 font-semibold"
+                                : "text-ink hover:bg-nv-50"
+                            }`}
+                          >
+                            <span>Last {d} Days</span>
+                            {isSelected && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-em-600" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
-          <div className="grid grid-cols-3 border-y border-nv-100 divide-x divide-nv-100">
+          <div className="grid grid-cols-3 border-t border-nv-100 divide-x divide-nv-100">
             <button
               onClick={() => setScreen("cash")}
               className="px-3 py-3 text-left hover:bg-nv-50 active:bg-nv-100 transition-colors group cursor-pointer"
             >
-              <div className="text-[11px] text-ink mb-1 leading-tight flex items-center justify-between">
-                <span>{isBn ? "Sika a Ɛba Mu" : "Income"}</span>
-                <span className="text-[10px] text-ink/40 group-hover:text-ink transition-colors">→</span>
+              <div className="text-[11px] text-ink mb-1 leading-tight">
+                {isBn ? "Sika a Ɛba Mu" : "Income"}
               </div>
               <div className="num text-base font-semibold text-ink">{formatTaka(income)}</div>
             </button>
@@ -332,9 +432,8 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
               onClick={() => setScreen("expenses")}
               className="px-3 py-3 text-left hover:bg-nv-50 active:bg-nv-100 transition-colors group cursor-pointer"
             >
-              <div className="text-[11px] text-ink mb-1 leading-tight flex items-center justify-between">
-                <span>{isBn ? "Dukan Ka" : "Expense"}</span>
-                <span className="text-[10px] text-ink/40 group-hover:text-ink transition-colors">→</span>
+              <div className="text-[11px] text-ink mb-1 leading-tight">
+                {isBn ? "Dukan Ka" : "Expense"}
               </div>
               <div className="num text-base font-semibold text-ink">{formatTaka(expense)}</div>
             </button>
@@ -342,17 +441,11 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
               onClick={() => setScreen("reports")}
               className="px-3 py-3 text-left hover:bg-nv-50 active:bg-nv-100 transition-colors group cursor-pointer"
             >
-              <div className="text-[11px] text-ink mb-1 leading-tight flex items-center justify-between">
-                <span>{isBn ? "Mfasoɔ / Nkogu" : "Profit / Loss"}</span>
-                <span className="text-[10px] text-ink/40 group-hover:text-ink transition-colors">→</span>
+              <div className="text-[11px] text-ink mb-1 leading-tight">
+                {isBn ? "Mfasoɔ / Nkogu" : "Profit / Loss"}
               </div>
-              <div
-                className={`num text-base font-semibold flex items-center gap-1 ${
-                  inProfit ? "text-ink" : "text-ink"
-                }`}
-              >
-                {inProfit ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
-                {formatTaka(Math.abs(profit))}
+              <div className={`num text-base font-semibold ${profit < 0 ? "text-ink" : "text-ink"}`}>
+                {profit < 0 ? "−" : ""}{formatTaka(Math.abs(profit))}
               </div>
             </button>
           </div>
@@ -404,12 +497,12 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
         </div>
 
         {/* ---------- Services ---------- */}
-        <section className="grid grid-cols-3 gap-2 py-1">
+        <section className="grid grid-cols-3 gap-2 py-0.5">
           {services.map(s => (
             <button
               key={s.id}
               onClick={() => setScreen(s.id)}
-              className="flex flex-col items-center justify-center gap-1.5 py-3 px-1 rounded-2xl active:bg-nv-100/60 active:scale-95 transition-all relative group"
+              className="flex flex-col items-center justify-center gap-1 py-2 sm:py-2.5 px-1 rounded-2xl active:bg-nv-100/60 active:scale-95 transition-all relative group cursor-pointer"
             >
               {s.badge && (
                 <span className="absolute top-1 right-3 w-4 h-4 rounded-full bg-em-600 text-white text-[9px] font-bold flex items-center justify-center shadow-xs">

@@ -27,14 +27,14 @@ export default function Login({ lang, setLang, onLogin }: LoginProps) {
   };
 
   return (
-    <div className="min-h-screen flex" style={{ background: "#0F172A" }}>
+    <div className="min-h-screen flex" style={{ background: "#052E16" }}>
       {/* Left branding panel */}
       <div className="hidden lg:flex flex-col justify-between w-1/2 p-12">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-em-400 flex items-center justify-center">
             <Building2 size={20} className="text-ink" />
           </div>
-          <span className="font-display font-bold text-white text-xl">SAYHPro</span>
+          <span className="font-display font-bold text-white text-xl">HAID</span>
         </div>
 
         <div>
@@ -60,7 +60,7 @@ export default function Login({ lang, setLang, onLogin }: LoginProps) {
           </div>
         </div>
 
-        <p className="text-em-400 text-xs">© 2026 SAYHPro · Made for Ghana 🇬🇭</p>
+        <p className="text-em-400 text-xs">© 2026 HAID · Made for Ghana 🇬🇭</p>
       </div>
 
       {/* Right form panel */}
@@ -71,7 +71,7 @@ export default function Login({ lang, setLang, onLogin }: LoginProps) {
             <div className="w-8 h-8 rounded-lg bg-em-700 flex items-center justify-center">
               <Building2 size={15} className="text-white" />
             </div>
-            <span className="font-display font-bold text-ink">SAYHPro</span>
+            <span className="font-display font-bold text-ink">HAID</span>
           </div>
 
           {/* Lang switcher */}

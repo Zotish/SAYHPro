@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rahim-store-pwa-v9';
+const CACHE_NAME = 'haid-pwa-v11';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -37,8 +37,11 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Skip non-GET requests or non-http protocols
-  if (request.method !== 'GET' || !url.protocol.startsWith('http')) {
+  // Skip non-GET requests, non-http protocols, other origins and dev-server module requests
+  if (request.method !== 'GET' || !url.protocol.startsWith('http') || url.origin !== self.location.origin) {
+    return;
+  }
+  if (/^\/(@vite|@react-refresh|src\/|node_modules\/)/.test(url.pathname)) {
     return;
   }
 
@@ -55,9 +58,12 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(async () => {
           const cache = await caches.open(CACHE_NAME);
-          const cached = await cache.match(request);
-          if (cached) return cached;
-          return cache.match('/index.html') || cache.match('/');
+          return (
+            (await cache.match(request)) ||
+            (await cache.match('/index.html')) ||
+            (await cache.match('/')) ||
+            new Response('You are offline.', { status: 503, headers: { 'Content-Type': 'text/plain' } })
+          );
         })
     );
     return;
@@ -86,8 +92,8 @@ self.addEventListener('fetch', (event) => {
         });
         return networkResponse;
       }).catch(async () => {
-        // Fallback for offline images or assets
-        return caches.match(request);
+        // Offline: cached copy if we have one, otherwise a proper error response
+        return (await caches.match(request)) || Response.error();
       });
     })
   );

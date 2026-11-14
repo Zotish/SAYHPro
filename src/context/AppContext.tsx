@@ -1,4 +1,13 @@
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState, useEffect, useRef } from "react";
+import {
+  monthKey,
+  monthRange,
+  recordTime,
+  inRange,
+  evaluateThreshold,
+  isNonOperationalExpense,
+  saleHaggleReduction,
+} from "../utils/erpCalculations";
 import { toast } from "../components/Toast";
 
 export const toBnDigits = (val: number | string | undefined | null): string => {
@@ -6,9 +15,37 @@ export const toBnDigits = (val: number | string | undefined | null): string => {
   return val.toString();
 };
 
+/** Two soft notes via Web Audio — no sound files needed. */
+let chimeCtx: AudioContext | null = null;
+const playSaleChime = () => {
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    chimeCtx = chimeCtx || new Ctx();
+    const ctx = chimeCtx;
+    [880, 1318.5].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t = ctx.currentTime + i * 0.12;
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.18, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  } catch {
+    /* sound is optional */
+  }
+};
+
 export const formatNum = (val: number | string | undefined | null, _lang?: string): string => {
   if (val === undefined || val === null) return "";
-  const num = typeof val === "number" ? val : parseFloat(val.toString());
+  // Only real numbers get thousands separators — text like "7:19 PM" or "2 min ago" is left alone
+  if (typeof val === "string" && !/^\s*-?\d+(\.\d+)?\s*$/.test(val)) return val;
+  const num = typeof val === "number" ? val : parseFloat(val);
   return !isNaN(num) ? num.toLocaleString("en-US") : val.toString();
 };
 
@@ -41,6 +78,11 @@ export interface Product {
   brand?: string;
   image?: string;
   barcode?: string;
+  /** "service" = no stock is tracked (tailoring, repairs, haircuts…). Defaults to goods. */
+  type?: "goods" | "service";
+  /** Units in one wholesale pack, e.g. 48 tins per carton. */
+  packSize?: number;
+  packLabel?: string;
 }
 
 export interface CartItem {
@@ -67,6 +109,17 @@ export interface SaleItem {
   discount: number;
   freeQty?: number;
   freeItemValue?: number;
+  productId?: number;
+  /** Restaurant dish — stock is taken from its recipe ingredients. */
+  menuItemId?: number;
+  note?: string;
+}
+
+export interface SaleTax {
+  vat: number;
+  nhil: number;
+  getfund: number;
+  total: number;
 }
 
 export interface Sale {
@@ -79,7 +132,11 @@ export interface Sale {
   discount: number;
   cashDiscount?: number;
   nonCashDiscount?: number;
+  /** Haggled price reductions across the items (list price − agreed price). */
+  priceReduction?: number;
   vat: number;
+  tax?: SaleTax;
+  serviceCharge?: number;
   grandTotal: number;
   paid: number;
   due: number;
@@ -88,7 +145,173 @@ export interface Sale {
   change?: number;
   date: string;
   time: string;
+  /** Exact ISO timestamp — used for period filters; `date` is for display. */
+  createdAt?: string;
+  orderType?: "retail" | "dine-in" | "takeaway" | "delivery";
+  tableName?: string;
   status: "completed" | "due" | "partial";
+}
+
+/** Display names for the stored payment ids (the ids are kept for old records). */
+export const PAYMENT_LABELS: Record<Sale["paymentMethod"], string> = {
+  cash: "Cash",
+  bkash: "MTN MoMo",
+  nagad: "Telecel Cash",
+  rocket: "AT Money",
+  card: "Card / GhQR",
+  due: "Credit",
+};
+
+export const paymentLabel = (id?: string): string =>
+  (id && PAYMENT_LABELS[id as Sale["paymentMethod"]]) || (id ? id.toUpperCase() : "—");
+
+/** Ghana VAT Act 2025 (Act 1151): 15% VAT + 2.5% NHIL + 2.5% GETFund on the same base = 20%. */
+export const GHANA_TAX_RATES = { vat: 15, nhil: 2.5, getfund: 2.5 } as const;
+
+/** Splits a VAT-inclusive total into its tax parts. */
+export function taxFromInclusiveTotal(total: number): SaleTax {
+  const rate = GHANA_TAX_RATES.vat + GHANA_TAX_RATES.nhil + GHANA_TAX_RATES.getfund;
+  const base = total / (1 + rate / 100);
+  const r = (n: number) => Math.round(n * 100) / 100;
+  const vat = r((base * GHANA_TAX_RATES.vat) / 100);
+  const nhil = r((base * GHANA_TAX_RATES.nhil) / 100);
+  const getfund = r((base * GHANA_TAX_RATES.getfund) / 100);
+  return { vat, nhil, getfund, total: r(vat + nhil + getfund) };
+}
+
+/** One list for onboarding and settings. Covers retail, food, artisans and farmers. */
+export const BUSINESS_TYPES = [
+  { id: "grocery", emoji: "🛒", label: "Provisions & Grocery", labelBn: "Provisions & Nnuane" },
+  { id: "supermarket", emoji: "🏬", label: "Supermarket & Mart", labelBn: "Dukan Kɛseɛ" },
+  { id: "restaurant", emoji: "🍲", label: "Restaurant / Chop Bar", labelBn: "Adidibea / Chop Bar" },
+  { id: "clothing", emoji: "👕", label: "Clothing & Boutique", labelBn: "Atadeɛ & Ntomago" },
+  { id: "electronics", emoji: "📱", label: "Electronics & Phones", labelBn: "Anyinam Nnoɔma" },
+  { id: "pharmacy", emoji: "💊", label: "Pharmacy & Chemist", labelBn: "Aduro Dukan" },
+  { id: "hardware", emoji: "🔧", label: "Hardware & Building", labelBn: "Nnoɔma Den & Hardware" },
+  { id: "cosmetics", emoji: "💄", label: "Cosmetics & Beauty", labelBn: "Ahoɔfɛ Nnoɔma" },
+  { id: "artisan", emoji: "🧵", label: "Artisan / Workshop (tailor, carpenter, mechanic)", labelBn: "Adwumayɛfoɔ / Workshop" },
+  { id: "farm", emoji: "🌽", label: "Farm & Agro Produce", labelBn: "Afuo & Nnɔbae" },
+  { id: "wholesale", emoji: "🏪", label: "Wholesale Depot", labelBn: "Bɔkisi So (Wholesale)" },
+  { id: "other", emoji: "🏢", label: "General Merchant", labelBn: "Foforɔ (General)" },
+] as const;
+
+/** Which BUSINESS_TYPES id the saved business type belongs to (it is stored as a label). */
+export function businessKindOf(businessType: string): (typeof BUSINESS_TYPES)[number]["id"] | "" {
+  const t = (businessType || "").toLowerCase();
+  const hit = BUSINESS_TYPES.find(b => b.id === t || b.label.toLowerCase() === t || b.labelBn.toLowerCase() === t);
+  if (hit) return hit.id;
+  if (/tailor|artisan|workshop|carpent|mechanic|seamstress|welder/.test(t)) return "artisan";
+  if (/farm|agro|crop|poultry/.test(t)) return "farm";
+  if (/restaurant|chop bar|food/.test(t)) return "restaurant";
+  return "";
+}
+
+// ---------- Limit popup ----------
+export interface LimitAlert {
+  key: "cashDiscount" | "nonCashDiscount" | "nonOpExpense";
+  reached: boolean;
+  total: number;
+  limit: number;
+  pct: number;
+}
+
+// ---------- Artisan jobs ----------
+export type JobStatus = "waiting" | "working" | "ready" | "collected";
+export interface Job {
+  id: string;
+  customer: string;
+  phone?: string;
+  /** What to make or fix — "Kaba & slit", "Gearbox repair". */
+  title: string;
+  /** Measurements, colour, parts… */
+  notes?: string;
+  price: number;
+  /** Deposit and later part-payments. */
+  paid: number;
+  /** Cloth, parts and other material bought for this job. */
+  materialCost: number;
+  /** YYYY-MM-DD */
+  dueDate: string;
+  status: JobStatus;
+  createdAt: string;
+  saleId?: string;
+}
+
+// ---------- Farm ----------
+export interface FarmCost { id: string; label: string; amount: number; date: string }
+export interface FarmHarvest { id: string; qty: number; date: string }
+export interface FarmSale { id: string; qty: number; amount: number; date: string; buyer?: string }
+export interface FarmCrop {
+  id: string;
+  crop: string;
+  /** "Back field · 2 acres" */
+  field?: string;
+  /** "Major season 2026" */
+  season: string;
+  /** Unit the harvest is counted in — bags, crates, kg… */
+  unit: string;
+  costs: FarmCost[];
+  harvests: FarmHarvest[];
+  sold: FarmSale[];
+  closed?: boolean;
+  createdAt: string;
+}
+
+// ---------- Restaurant ----------
+export interface RecipeLine {
+  productId: number;
+  qty: number; // in the ingredient's own stock unit (fractions allowed)
+}
+
+export interface MenuItem {
+  id: number;
+  name: string;
+  category: string;
+  price: number;
+  emoji?: string;
+  available: boolean;
+  recipe: RecipeLine[];
+}
+
+export interface RestaurantTable {
+  id: number;
+  name: string;
+  seats: number;
+}
+
+export type KitchenStatus = "new" | "preparing" | "ready" | "served";
+
+export interface OrderLine {
+  lineId: string;
+  menuItemId: number;
+  name: string;
+  price: number;
+  qty: number;
+  note?: string;
+  sent: boolean; // already sent to the kitchen
+}
+
+export interface RestaurantOrder {
+  id: string;
+  ticketNo: number;
+  orderType: "dine-in" | "takeaway" | "delivery";
+  tableId?: number;
+  tableName?: string;
+  customer: string;
+  customerPhone?: string;
+  guests?: number;
+  lines: OrderLine[];
+  createdAt: string;
+}
+
+export interface KitchenTicket {
+  id: string;
+  orderId: string;
+  ticketNo: number;
+  label: string; // "Table 3" / "Takeaway #12"
+  items: Array<{ name: string; qty: number; note?: string }>;
+  status: KitchenStatus;
+  createdAt: string;
 }
 
 export interface Customer {
@@ -149,6 +372,7 @@ export interface Expense {
   paidFrom: string;
   note: string;
   type?: "operational" | "non-operational";
+  createdAt?: string;
 }
 
 export interface CashAccount {
@@ -218,6 +442,22 @@ export interface ShopSettings {
   cashDiscountMonthlyThreshold?: number;
   nonCashDiscountMonthlyThreshold?: number;
   nonOpExpenseMonthlyThreshold?: number;
+  /** Registered for VAT with GRA: receipts then show the VAT/NHIL/GETFund split. */
+  vatRegistered?: boolean;
+  tin?: string;
+  receiptFooter?: string;
+  /** Restaurant service charge in %, applied when a bill is settled. */
+  serviceChargePct?: number;
+  /** Notify when a sale takes an item to its minimum stock or below (default on). */
+  lowStockAlerts?: boolean;
+}
+
+export interface PriceChange {
+  productId: number;
+  name: string;
+  oldCost: number;
+  newCost: number;
+  sellPrice: number;
 }
 
 // VGO Value Economy Models (Record. Recognize. Move. Share.)
@@ -429,11 +669,51 @@ interface AppContextType {
   // Suppliers
   suppliers: Supplier[];
   addSupplier: (sup: Omit<Supplier, "id" | "totalPurchases" | "paid" | "avatar">) => void;
-  recordSupplierPayment: (supplierId: number, amount: number, accountId: string) => void;
+  /** Pay a supplier. Settles `purchaseId` if given, otherwise the supplier's unpaid orders oldest-first. */
+  recordSupplierPayment: (supplierId: number, amount: number, accountId: string, purchaseId?: string) => void;
 
   // Purchases
   purchases: Purchase[];
-  addPurchase: (purchase: { supplier: string; invoiceNo?: string; date: string; items: PurchaseItem[]; paid: number; paymentMethod: string }) => void;
+  /** Records the purchase and returns the products whose cost changed (for price advice). */
+  addPurchase: (purchase: { supplier: string; invoiceNo?: string; date: string; items: PurchaseItem[]; paid: number; paymentMethod: string }) => PriceChange[];
+
+  // Restaurant
+  menuItems: MenuItem[];
+  saveMenuItem: (item: Omit<MenuItem, "id"> & { id?: number }) => void;
+  deleteMenuItem: (id: number) => void;
+  restaurantTables: RestaurantTable[];
+  setTableCount: (count: number) => void;
+  restaurantOrders: RestaurantOrder[];
+  kitchenTickets: KitchenTicket[];
+  openRestaurantOrder: (o: { orderType: RestaurantOrder["orderType"]; tableId?: number; customer?: string; customerPhone?: string; guests?: number }) => RestaurantOrder;
+  updateOrderLines: (orderId: string, lines: OrderLine[]) => void;
+  sendOrderToKitchen: (orderId: string) => void;
+  setTicketStatus: (ticketId: string, status: KitchenStatus) => void;
+  cancelRestaurantOrder: (orderId: string) => void;
+  settleRestaurantOrder: (orderId: string, payment: { paymentMethod: Sale["paymentMethod"]; discount: number; serviceChargePct: number; cashGiven?: number }) => Sale | null;
+
+  // Limit popup (shown once when a monthly limit is near or reached)
+  limitAlert: LimitAlert | null;
+  dismissLimitAlert: () => void;
+  /** Re-checks this month's family & personal spending, e.g. after the limit is changed. */
+  checkPersonalLimit: (limitOverride?: number) => void;
+
+  // Artisan jobs
+  jobs: Job[];
+  addJob: (job: Omit<Job, "id" | "createdAt" | "status"> & { status?: JobStatus }) => Job;
+  updateJob: (id: string, patch: Partial<Job>) => void;
+  addJobPayment: (id: string, amount: number) => void;
+  collectJob: (id: string, payNow: number, paymentMethod: Sale["paymentMethod"]) => Sale | null;
+  deleteJob: (id: string) => void;
+
+  // Farm
+  farmCrops: FarmCrop[];
+  addFarmCrop: (crop: Pick<FarmCrop, "crop" | "field" | "season" | "unit">) => FarmCrop;
+  updateFarmCrop: (id: string, patch: Partial<FarmCrop>) => void;
+  addFarmCost: (cropId: string, cost: { label: string; amount: number; paidFrom: string }) => void;
+  addFarmHarvest: (cropId: string, qty: number) => void;
+  sellFarmHarvest: (cropId: string, sale: { qty: number; amount: number; buyer?: string; buyerPhone?: string; paymentMethod: Sale["paymentMethod"] }) => Sale | null;
+  deleteFarmCrop: (id: string) => void;
 
   // Expenses
   expenses: Expense[];
@@ -530,6 +810,13 @@ interface AppContextType {
 export function cleanProductName(name: string): string {
   if (!name) return "";
   let s = name.trim();
+  s = s.replace(/^Pran Frooto Mango Drink.*$/i, "Pran Frooto Mango");
+  s = s.replace(/^Radhuni Turmeric Powder.*$/i, "Radhuni Turmeric");
+  s = s.replace(/^Fresh Fortified Soybean Oil.*$/i, "Fresh Soybean Oil 1L");
+  s = s.replace(/^ACI Pure Vacuum Evaporated Salt.*$/i, "ACI Pure Salt 1kg");
+  s = s.replace(/^Maggi 2-Minute Masala Noodles.*$/i, "Maggi Noodles 4-Pack");
+  s = s.replace(/^Dettol Original Soap.*$/i, "Dettol Soap 75g");
+  s = s.replace(/^Dano Daily Pushti Milk Powder.*$/i, "Dano Milk 500g");
   s = s.replace(/^Frytol Cooking Oil 5L$/i, "Frytol Cooking Oil 5L");
   s = s.replace(/^Indomie Instant Noodles Carton$/i, "Indomie Instant Noodles");
   s = s.replace(/^Ideal Evaporated Milk 160g$/i, "Ideal Milk 160g");
@@ -547,23 +834,49 @@ export function cleanProductName(name: string): string {
 
 export function cleanProductNameBn(nameBn: string): string {
   if (!nameBn) return "";
-  return nameBn.trim();
+  let s = nameBn.trim();
+  s = s.replace(/^Pran Frooto Mango Drink.*$/i, "Pran Frooto Mango");
+  s = s.replace(/^Radhuni Turmeric Powder.*$/i, "Radhuni Turmeric");
+  return s;
 }
 
+// ---------- Seed-data helpers: demo records are dated relative to today ----------
+const SEED_DAY = 24 * 60 * 60 * 1000;
+const seedToday = (() => {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+})();
+const fmtSeedDate = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const fmtSeedTime = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const daysAgo = (n: number, hour = 10) => new Date(seedToday.getTime() - n * SEED_DAY + hour * 60 * 60 * 1000);
+/** Day `day` of the month `monthOffset` months back, never later than today. */
+const dayOfMonth = (monthOffset: number, day: number, hour = 10) => {
+  const d = new Date(seedToday.getFullYear(), seedToday.getMonth() - monthOffset, day, hour);
+  return d.getTime() > Date.now() ? new Date(seedToday.getTime() + 8 * 60 * 60 * 1000) : d;
+};
+const seededRandom = (seed: number) => {
+  let x = seed >>> 0;
+  return () => {
+    x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+    return x / 4294967296;
+  };
+};
+
 const initialProducts: Product[] = [
-  { id: 13, name: "Potato Bulk Regular", nameBn: "Ntwea / Potato (1kg)", sku: "VEG-013", category: "Grocery", buyPrice: 15, sellPrice: 25, stock: 50, min: 10, unit: "1kg", status: "in-stock", brand: "Local Farm", image: "/products/potato.png", barcode: "89411000113" },
-  { id: 1, name: "Frytol Cooking Oil 5L", nameBn: "Frytol Angwa 5L", sku: "OIL-001", category: "Grocery", buyPrice: 110, sellPrice: 135, stock: 24, min: 10, unit: "5L", status: "in-stock", brand: "Wilmar", image: "/products/sunflower-oil.jpg", barcode: "89411000101" },
+  { id: 13, name: "Potato Bulk Regular", nameBn: "Ntwea / Potato (1kg)", sku: "VEG-013", category: "Grocery", buyPrice: 15, sellPrice: 25, stock: 50, min: 10, unit: "1kg", status: "in-stock", brand: "Local Farm", image: "/products/potato.png", barcode: "89411000113", packSize: 50, packLabel: "Sack" },
+  { id: 1, name: "Frytol Cooking Oil 5L", nameBn: "Frytol Angwa 5L", sku: "OIL-001", category: "Grocery", buyPrice: 110, sellPrice: 135, stock: 24, min: 10, unit: "5L", status: "in-stock", brand: "Wilmar", image: "/products/sunflower-oil.jpg", barcode: "89411000101", packSize: 4, packLabel: "Carton" },
   { id: 2, name: "Indomie Instant Noodles Carton", nameBn: "Indomie Carton (40pcs)", sku: "SNA-002", category: "Snacks", buyPrice: 70, sellPrice: 85, stock: 48, min: 20, unit: "Carton", status: "in-stock", brand: "Indomie Ghana", image: "/products/chanachur.jpg", barcode: "89411000102" },
-  { id: 3, name: "Ideal Evaporated Milk 160g", nameBn: "Ideal Nufusuo 160g", sku: "DAI-003", category: "Dairy", buyPrice: 9.5, sellPrice: 12, stock: 8, min: 20, unit: "160g Tin", status: "low-stock", brand: "Nestlé Ghana", image: "/products/milk.jpg", barcode: "89411000103" },
-  { id: 4, name: "Soft Facial Tissue Box", nameBn: "Tissue Box", sku: "HH-004", category: "Household", buyPrice: 15, sellPrice: 22, stock: 32, min: 10, unit: "Box", status: "in-stock", brand: "Flora Ghana", image: "/products/tissue-box.jpg", barcode: "89411000104" },
-  { id: 5, name: "Milo Malt Beverage 400g", nameBn: "Milo Kookoo 400g", sku: "BEV-005", category: "Beverages", buyPrice: 32, sellPrice: 42, stock: 96, min: 30, unit: "400g Refill", status: "in-stock", brand: "Nestlé Ghana", image: "/products/frooto.jpg", barcode: "89411000105" },
-  { id: 6, name: "Key Soap Laundry Bar", nameBn: "Key Soap Kɛseɛ", sku: "PC-006", category: "Personal Care", buyPrice: 11, sellPrice: 14, stock: 0, min: 10, unit: "Bar", status: "out-of-stock", brand: "Unilever Ghana", image: "/products/soap.jpg", barcode: "89411000106" },
-  { id: 7, name: "Annapurna Iodized Salt 1kg", nameBn: "Nkyene 1kg", sku: "GRO-007", category: "Grocery", buyPrice: 6, sellPrice: 9, stock: 3, min: 15, unit: "1kg", status: "low-stock", brand: "Unilever Ghana", image: "/products/salt.jpg", barcode: "89411000107" },
+  { id: 3, name: "Ideal Evaporated Milk 160g", nameBn: "Ideal Nufusuo 160g", sku: "DAI-003", category: "Dairy", buyPrice: 9.5, sellPrice: 12, stock: 8, min: 20, unit: "160g Tin", status: "low-stock", brand: "Nestlé Ghana", image: "/products/milk.jpg", barcode: "89411000103", packSize: 48, packLabel: "Carton" },
+  { id: 4, name: "Soft Facial Tissue Box", nameBn: "Tissue Box", sku: "HH-004", category: "Household", buyPrice: 15, sellPrice: 22, stock: 32, min: 10, unit: "Box", status: "in-stock", brand: "Flora Ghana", image: "/products/tissue-box.jpg", barcode: "89411000104", packSize: 12, packLabel: "Carton" },
+  { id: 5, name: "Milo Malt Beverage 400g", nameBn: "Milo Kookoo 400g", sku: "BEV-005", category: "Beverages", buyPrice: 32, sellPrice: 42, stock: 96, min: 30, unit: "400g Refill", status: "in-stock", brand: "Nestlé Ghana", image: "/products/frooto.jpg", barcode: "89411000105", packSize: 24, packLabel: "Carton" },
+  { id: 6, name: "Key Soap Laundry Bar", nameBn: "Key Soap Kɛseɛ", sku: "PC-006", category: "Personal Care", buyPrice: 11, sellPrice: 14, stock: 0, min: 10, unit: "Bar", status: "out-of-stock", brand: "Unilever Ghana", image: "/products/soap.jpg", barcode: "89411000106", packSize: 36, packLabel: "Box" },
+  { id: 7, name: "Annapurna Iodized Salt 1kg", nameBn: "Nkyene 1kg", sku: "GRO-007", category: "Grocery", buyPrice: 6, sellPrice: 9, stock: 3, min: 15, unit: "1kg", status: "low-stock", brand: "Unilever Ghana", image: "/products/salt.jpg", barcode: "89411000107", packSize: 20, packLabel: "Bale" },
   { id: 8, name: "Gino Jasmine Rice 5kg", nameBn: "Gino Ɛmo 5kg", sku: "GRO-008", category: "Grocery", buyPrice: 85, sellPrice: 105, stock: 22, min: 8, unit: "5kg Bag", status: "in-stock", brand: "Gino Ghana", image: "/products/chilli-powder.jpg", barcode: "89411000108" },
-  { id: 9, name: "Shito Hot Pepper Sauce 350g", nameBn: "Shito Mako 350g", sku: "GRO-009", category: "Grocery", buyPrice: 20, sellPrice: 28, stock: 40, min: 10, unit: "350g Jar", status: "in-stock", brand: "Homowo", image: "/products/chilli-powder.jpg", barcode: "89411000109" },
-  { id: 10, name: "Golden Tree Kingsbite Chocolate", nameBn: "Kingsbite Choclete", sku: "SNA-010", category: "Snacks", buyPrice: 14, sellPrice: 20, stock: 72, min: 20, unit: "100g Bar", status: "in-stock", brand: "CPC Ghana", image: "/products/biscuit.jpg", barcode: "89411000110" },
-  { id: 11, name: "Voltic Natural Mineral Water 1.5L", nameBn: "Voltic Nsuo 1.5L", sku: "BEV-011", category: "Beverages", buyPrice: 5, sellPrice: 8, stock: 30, min: 10, unit: "1.5L Bottle", status: "in-stock", brand: "Voltic Ghana", image: "/products/juice.jpg", barcode: "89411000111" },
-  { id: 12, name: "Geisha Mackerel in Tomato Sauce", nameBn: "Geisha Nam 425g", sku: "GRO-012", category: "Grocery", buyPrice: 18, sellPrice: 24, stock: 44, min: 12, unit: "425g Tin", status: "in-stock", brand: "Geisha", image: "/products/dove-soap.jpg", barcode: "89411000112" },
+  { id: 9, name: "Shito Hot Pepper Sauce 350g", nameBn: "Shito Mako 350g", sku: "GRO-009", category: "Grocery", buyPrice: 20, sellPrice: 28, stock: 40, min: 10, unit: "350g Jar", status: "in-stock", brand: "Homowo", image: "/products/chilli-powder.jpg", barcode: "89411000109", packSize: 12, packLabel: "Carton" },
+  { id: 10, name: "Golden Tree Kingsbite Chocolate", nameBn: "Kingsbite Choclete", sku: "SNA-010", category: "Snacks", buyPrice: 14, sellPrice: 20, stock: 72, min: 20, unit: "100g Bar", status: "in-stock", brand: "CPC Ghana", image: "/products/biscuit.jpg", barcode: "89411000110", packSize: 24, packLabel: "Box" },
+  { id: 11, name: "Voltic Natural Mineral Water 1.5L", nameBn: "Voltic Nsuo 1.5L", sku: "BEV-011", category: "Beverages", buyPrice: 5, sellPrice: 8, stock: 30, min: 10, unit: "1.5L Bottle", status: "in-stock", brand: "Voltic Ghana", image: "/products/juice.jpg", barcode: "89411000111", packSize: 12, packLabel: "Pack" },
+  { id: 12, name: "Geisha Mackerel in Tomato Sauce", nameBn: "Geisha Nam 425g", sku: "GRO-012", category: "Grocery", buyPrice: 18, sellPrice: 24, stock: 44, min: 12, unit: "425g Tin", status: "in-stock", brand: "Geisha", image: "/products/dove-soap.jpg", barcode: "89411000112", packSize: 24, packLabel: "Carton" },
 ];
 
 const initialCustomers: Customer[] = [
@@ -585,24 +898,47 @@ const initialSuppliers: Supplier[] = [
   { id: 5, name: "Cocoa Processing Co. (CPC)", nameBn: "CPC Golden Tree", contact: "030 320 2911", totalPurchases: 4200, paid: 3000, due: 1200, nextPayment: "Dec 18", avatar: "C", category: "Confectionery & Cocoa" },
 ];
 
+const seedPurchase = (
+  id: string, supplier: string, d: Date, items: PurchaseItem[], paid: number, invoiceNo: string
+): Purchase => {
+  const total = items.reduce((sum, i) => sum + i.qty * i.cost, 0);
+  const due = Math.max(0, total - paid);
+  return { id, supplier, date: fmtSeedDate(d), items, itemCount: items.length, total, paid, due, status: due === 0 ? "paid" : paid > 0 ? "partial" : "credit", invoiceNo };
+};
+
+// Frytol was bought at ₵100 seven weeks ago and at ₵110 last week — the cost rise
+// the price-advisory screens pick up.
 const initialPurchases: Purchase[] = [
-  { id: "PUR-0042", supplier: "Wilmar Africa Ltd (Frytol)", date: "Dec 13, 2024", items: [{ product: "Frytol Cooking Oil 5L", qty: 40, cost: 110 }, { product: "Gino Jasmine Rice 5kg", qty: 30, cost: 85 }], itemCount: 8, total: 6950, paid: 6950, due: 0, status: "paid", invoiceNo: "WIL-9921" },
-  { id: "PUR-0041", supplier: "Nestlé Ghana Ltd", date: "Dec 12, 2024", items: [{ product: "Milo Malt 400g", qty: 50, cost: 32 }, { product: "Ideal Milk 160g", qty: 100, cost: 9.5 }], itemCount: 4, total: 2550, paid: 1800, due: 750, status: "partial", invoiceNo: "NES-412" },
-  { id: "PUR-0040", supplier: "Unilever Ghana PLC", date: "Dec 11, 2024", items: [{ product: "Key Soap Laundry Bar", qty: 80, cost: 11 }], itemCount: 6, total: 880, paid: 0, due: 880, status: "credit", invoiceNo: "UNI-108" },
-  { id: "PUR-0039", supplier: "De-United Foods (Indomie)", date: "Dec 10, 2024", items: [{ product: "Indomie Carton 40pcs", qty: 30, cost: 70 }], itemCount: 12, total: 2100, paid: 2100, due: 0, status: "paid", invoiceNo: "IND-551" },
-  { id: "PUR-0038", supplier: "Cocoa Processing Co. (CPC)", date: "Dec 9, 2024", items: [{ product: "Kingsbite Chocolate", qty: 60, cost: 14 }], itemCount: 3, total: 840, paid: 400, due: 440, status: "partial", invoiceNo: "CPC-882" },
+  seedPurchase("PUR-1007", "Cocoa Processing Co. (CPC)", daysAgo(3), [{ product: "Golden Tree Kingsbite Chocolate", qty: 60, cost: 14 }], 400, "CPC-882"),
+  seedPurchase("PUR-1006", "De-United Foods (Indomie)", daysAgo(5), [{ product: "Indomie Instant Noodles", qty: 30, cost: 70 }], 2100, "IND-551"),
+  seedPurchase("PUR-1005", "Unilever Ghana PLC", daysAgo(8), [{ product: "Key Soap Laundry Bar", qty: 80, cost: 11 }], 0, "UNI-108"),
+  seedPurchase("PUR-1004", "Wilmar Africa Ltd (Frytol)", daysAgo(10), [{ product: "Frytol Cooking Oil 5L", qty: 40, cost: 110 }], 4400, "WIL-9921"),
+  seedPurchase("PUR-1003", "Nestlé Ghana Ltd", daysAgo(20), [{ product: "Milo Drink 400g", qty: 50, cost: 32 }, { product: "Ideal Milk 160g", qty: 96, cost: 9.5 }], 1800, "NES-412"),
+  seedPurchase("PUR-1002", "Wilmar Africa Ltd (Frytol)", daysAgo(50), [{ product: "Frytol Cooking Oil 5L", qty: 40, cost: 100 }, { product: "Gino Rice 5kg", qty: 30, cost: 85 }], 6550, "WIL-9710"),
 ];
 
+const seedExpense = (
+  id: string, category: string, categoryBn: string, amount: number, d: Date, paidFrom: string, note: string,
+  type: "operational" | "non-operational"
+): Expense => ({ id, category, categoryBn, amount, date: fmtSeedDate(d), createdAt: d.toISOString(), paidFrom, note, type });
+
 const initialExpenses: Expense[] = [
-  { id: "EXP-1", category: "Salary", categoryBn: "Akatua / Salary", amount: 4800, date: "Dec 1, 2024", paidFrom: "Cash", note: "December staff salary", type: "operational" },
-  { id: "EXP-2", category: "Shop Rent", categoryBn: "Ofie Ka / Rent", amount: 2500, date: "Dec 1, 2024", paidFrom: "MTN MoMo", note: "Monthly shop rent - Osu Oxford St", type: "operational" },
-  { id: "EXP-3", category: "Electricity", categoryBn: "Anyinam Ahooden / ECG", amount: 550, date: "Dec 5, 2024", paidFrom: "MTN MoMo", note: "ECG prepaid meter recharge", type: "operational" },
-  { id: "EXP-4", category: "Transport", categoryBn: "Akwantuo / Transport", amount: 220, date: "Dec 8, 2024", paidFrom: "Cash", note: "Dispatch rider fuel & logistics", type: "operational" },
-  { id: "EXP-5", category: "Food", categoryBn: "Aduane / Staff Lunch", amount: 160, date: "Dec 10, 2024", paidFrom: "Cash", note: "Staff lunch & refreshments", type: "operational" },
-  { id: "EXP-6", category: "Marketing", categoryBn: "Dawubɔ / Marketing", amount: 350, date: "Dec 11, 2024", paidFrom: "MTN MoMo", note: "Instagram & WhatsApp local promo", type: "operational" },
-  { id: "EXP-7", category: "Maintenance", categoryBn: "Nsiesie / Maintenance", amount: 120, date: "Dec 12, 2024", paidFrom: "Cash", note: "Store lighting & shelf fixing", type: "operational" },
-  { id: "EXP-8", category: "School Fees", categoryBn: "Sukuu Ka / School Fees", amount: 1800, date: "Dec 3, 2024", paidFrom: "MTN MoMo", note: "Term 1 children school fees", type: "non-operational" },
-  { id: "EXP-9", category: "Family Support", categoryBn: "Abusua Mmoa / Family Support", amount: 600, date: "Dec 7, 2024", paidFrom: "Cash", note: "Family medical & home support", type: "non-operational" },
+  // This month
+  seedExpense("EXP-1", "Salary", "Akatua / Salary", 4800, dayOfMonth(0, 1), "Cash Drawer", "Staff salary", "operational"),
+  seedExpense("EXP-2", "Shop Rent", "Ofie Ka / Rent", 2500, dayOfMonth(0, 1, 11), "MTN MoMo", "Monthly shop rent - Osu Oxford St", "operational"),
+  seedExpense("EXP-3", "Electricity", "Anyinam Ahooden / ECG", 550, dayOfMonth(0, 3), "MTN MoMo", "ECG prepaid meter recharge", "operational"),
+  seedExpense("EXP-4", "Transport", "Akwantuo / Transport", 220, dayOfMonth(0, 4), "Cash Drawer", "Dispatch rider fuel & logistics", "operational"),
+  seedExpense("EXP-5", "Marketing", "Dawubɔ / Marketing", 350, dayOfMonth(0, 5), "MTN MoMo", "Instagram & WhatsApp local promo", "operational"),
+  seedExpense("EXP-6", "School Fees", "Sukuu Ka / School Fees", 1200, dayOfMonth(0, 3, 15), "MTN MoMo", "Children school fees", "non-operational"),
+  seedExpense("EXP-7", "Family Support", "Abusua Mmoa / Family Support", 400, dayOfMonth(0, 6, 17), "Cash Drawer", "Family medical & home support", "non-operational"),
+  // Last month
+  seedExpense("EXP-8", "Salary", "Akatua / Salary", 4800, dayOfMonth(1, 1), "Cash Drawer", "Staff salary", "operational"),
+  seedExpense("EXP-9", "Shop Rent", "Ofie Ka / Rent", 2500, dayOfMonth(1, 1, 11), "MTN MoMo", "Monthly shop rent - Osu Oxford St", "operational"),
+  seedExpense("EXP-10", "Electricity", "Anyinam Ahooden / ECG", 520, dayOfMonth(1, 4), "MTN MoMo", "ECG prepaid meter recharge", "operational"),
+  seedExpense("EXP-11", "Transport", "Akwantuo / Transport", 260, dayOfMonth(1, 9), "Cash Drawer", "Dispatch rider fuel", "operational"),
+  seedExpense("EXP-12", "Maintenance", "Nsiesie / Maintenance", 120, dayOfMonth(1, 14), "Cash Drawer", "Store lighting & shelf fixing", "operational"),
+  seedExpense("EXP-13", "Personal Withdrawal", "Sika a Woyii", 900, dayOfMonth(1, 12, 18), "Cash Drawer", "Owner took cash from the till", "non-operational"),
+  seedExpense("EXP-14", "Donations & Gifts", "Akyɛdeɛ & Mmoa", 250, dayOfMonth(1, 20, 16), "Cash Drawer", "Funeral donation", "non-operational"),
 ];
 
 const initialAccounts: CashAccount[] = [
@@ -630,79 +966,106 @@ const initialEmployees: Employee[] = [
 ];
 
 const initialNotifications: NotificationItem[] = [
-  { id: 1, type: "alert", title: "Low Stock Alert", titleBn: "Nneɛma a Aka Wɔ Fom", body: "Annapurna Salt 1kg has only 3 units left. Restock now.", bodyBn: "Annapurna Nkyene 1kg aka 3 pɛ. Tɔ bi bio.", time: "2 min ago", read: false, color: "bg-ac-50 text-ink", badge: "bg-ac-100 text-ink" },
-  { id: 2, type: "sale", title: "Sale Completed", titleBn: "Wɔatɔ Nnoɔma Awie", body: "INV-1043 completed for Kwame Mensah — ₵ 285.00", bodyBn: "INV-1043 awie ma Kwame Mensah — ₵ 285.00", time: "15 min ago", read: false, color: "bg-em-50 text-ink", badge: "bg-em-100 text-ink" },
-  { id: 3, type: "due", title: "Credit Overdue Reminder", titleBn: "Aka / Bosea Kɔkɔbɔ", body: "Abena Osei has ₵ 1,200.00 overdue since Nov 28.", bodyBn: "Abena Osei de ₵ 1,200.00 firi Nov 28.", time: "1 hour ago", read: false, color: "bg-red-50 text-ink", badge: "bg-red-100 text-ink" },
-  { id: 4, type: "stock", title: "Low Stock Warning", titleBn: "Akorae Kɔkɔbɔ", body: "Ideal Milk 160g — 8 tins left (min: 20)", bodyBn: "Ideal Nufusuo — aka 8 (min: 20)", time: "2 hours ago", read: true, color: "bg-ac-50 text-ink", badge: "bg-ac-100 text-ink" },
+  { id: 1, type: "alert", title: "Low Stock Alert", titleBn: "Nneɛma a Aka Wɔ Fom", body: "Annapurna Salt 1kg has only 3 units left. Restock now.", bodyBn: "Annapurna Nkyene 1kg aka 3 pɛ. Tɔ bi bio.", time: "2 min ago", read: false, color: "bg-em-50 text-ink", badge: "bg-em-100 text-ink" },
+  { id: 2, type: "sale", title: "Sale Completed", titleBn: "Wɔatɔ Nnoɔma Awie", body: "Latest sale completed for Kwame Mensah — ₵ 285.00", bodyBn: "Tɔn foforɔ awie ma Kwame Mensah — ₵ 285.00", time: "15 min ago", read: false, color: "bg-em-50 text-ink", badge: "bg-em-100 text-ink" },
+  { id: 3, type: "due", title: "Credit Overdue Reminder", titleBn: "Aka / Bosea Kɔkɔbɔ", body: "Abena Osei has ₵ 1,200.00 overdue since Nov 28.", bodyBn: "Abena Osei de ₵ 1,200.00 firi Nov 28.", time: "1 hour ago", read: false, color: "bg-em-50 text-ink", badge: "bg-em-100 text-ink" },
+  { id: 4, type: "stock", title: "Low Stock Warning", titleBn: "Akorae Kɔkɔbɔ", body: "Ideal Milk 160g — 8 tins left (min: 20)", bodyBn: "Ideal Nufusuo — aka 8 (min: 20)", time: "2 hours ago", read: true, color: "bg-em-50 text-ink", badge: "bg-em-100 text-ink" },
   { id: 5, type: "supplier", title: "Supplier Payment Due", titleBn: "Agorɔfoɔ Akatua", body: "Wilmar Africa payment of ₵ 2,140.00 is due on Dec 20.", bodyBn: "Wilmar Africa akatua ₵ 2,140.00 bɛba Dec 20.", time: "3 hours ago", read: true, color: "bg-nv-50 text-ink", badge: "bg-nv-100 text-ink" },
 ];
 
-const initialSales: Sale[] = [
-  {
-    id: "sale-1042",
-    invoiceNo: "INV-1042",
-    customer: "Kwame Mensah",
-    customerPhone: "024 412 3456",
-    items: [
-      { name: "Frytol Cooking Oil 5L", nameBn: "Frytol Angwa 5L", qty: 2, price: 135, discount: 0 },
-      { name: "Gino Jasmine Rice 5kg", nameBn: "Gino Ɛmo 5kg", qty: 1, price: 105, discount: 0 },
-      { name: "Milo Malt Beverage 400g", nameBn: "Milo Kookoo 400g", qty: 2, price: 42, discount: 4 },
-      { name: "Ideal Evaporated Milk", nameBn: "Ideal Nufusuo", qty: 4, price: 12, discount: 0 },
-      { name: "Voltic Water 1.5L", nameBn: "Voltic Nsuo 1.5L", qty: 3, price: 8, discount: 0 },
-    ],
-    subtotal: 531,
-    discount: 4,
-    vat: 0,
-    grandTotal: 527,
-    paid: 527,
-    due: 0,
-    paymentMethod: "cash",
-    cashGiven: 550,
-    change: 23,
-    date: "December 13, 2024",
-    time: "6:32 PM",
-    status: "completed",
-  },
-  {
-    id: "sale-1041",
-    invoiceNo: "INV-1041",
-    customer: "Abena Osei",
-    customerPhone: "055 892 1234",
-    items: [
-      { name: "Frytol Cooking Oil 5L", nameBn: "Frytol Angwa 5L", qty: 1, price: 135, discount: 0 },
-      { name: "Indomie Carton (40pcs)", nameBn: "Indomie Carton", qty: 1, price: 85, discount: 0 },
-    ],
-    subtotal: 220,
-    discount: 0,
-    vat: 0,
-    grandTotal: 220,
-    paid: 220,
-    due: 0,
-    paymentMethod: "bkash",
-    date: "December 13, 2024",
-    time: "5:48 PM",
-    status: "completed",
-  },
-  {
-    id: "sale-1040",
-    invoiceNo: "INV-1040",
-    customer: "Walk-in Customer",
-    items: [
-      { name: "Geisha Mackerel 425g", nameBn: "Geisha Nam", qty: 3, price: 24, discount: 0 },
-      { name: "Kingsbite Chocolate", nameBn: "Kingsbite Choclete", qty: 2, price: 20, discount: 0 },
-    ],
-    subtotal: 112,
-    discount: 0,
-    vat: 0,
-    grandTotal: 112,
-    paid: 112,
-    due: 0,
-    paymentMethod: "cash",
-    date: "December 13, 2024",
-    time: "5:12 PM",
-    status: "completed",
-  },
+/**
+ * Sixty days of realistic demo sales ending today: about ten sales a day, some
+ * haggled prices, small discounts at the till, free extras on potatoes, and a
+ * Frytol cost rise (₵100 → ₵110) halfway through.
+ */
+function buildSeedSales(): Sale[] {
+  const rand = seededRandom(20261111);
+  const methods: Sale["paymentMethod"][] = ["cash", "cash", "cash", "cash", "bkash", "bkash", "bkash", "nagad", "card", "due"];
+  const list: Sale[] = [];
+  let invoice = 1001;
+  for (let d = 59; d >= 0; d--) {
+    const count = 9 + Math.floor(rand() * 5); // 9–13 sales a day, spread over 8am–8pm
+    for (let k = 0; k < count; k++) {
+      const minutes = Math.floor(((8 * 60) + (k * 12 * 60) / count) + rand() * ((12 * 60) / count - 5));
+      const when = new Date(seedToday.getTime() - d * SEED_DAY + minutes * 60 * 1000);
+      if (when.getTime() > Date.now()) continue;
+      const items: SaleItem[] = [];
+      const lines = 1 + Math.floor(rand() * 3);
+      for (let l = 0; l < lines; l++) {
+        const p = initialProducts[Math.floor(rand() * initialProducts.length)];
+        if (items.some(i => i.productId === p.id)) continue;
+        const qty = 1 + Math.floor(rand() * 3);
+        const haggled = rand() < 0.12;
+        const price = haggled ? Math.max(p.buyPrice + 0.5, p.sellPrice - (1 + Math.floor(rand() * 2))) : p.sellPrice;
+        const cost = p.id === 1 && d > 10 ? 100 : p.buyPrice;
+        const freeQty = (p.id === 13 && rand() < 0.5) || rand() < 0.04 ? 1 : 0;
+        items.push({
+          productId: p.id,
+          name: cleanProductName(p.name),
+          nameBn: cleanProductNameBn(p.nameBn),
+          qty,
+          price,
+          originalPrice: p.sellPrice,
+          buyPrice: cost,
+          discount: Math.max(0, (p.sellPrice - price) * qty),
+          freeQty: freeQty || undefined,
+          freeItemValue: freeQty ? p.sellPrice : undefined,
+        });
+      }
+      if (items.length === 0) continue;
+      const subtotal = items.reduce((sum, i) => sum + i.price * i.qty, 0);
+      const checkout = rand() < 0.22 ? Math.min(Math.floor(subtotal * 0.08), 1 + Math.floor(rand() * 5)) : 0;
+      const grandTotal = subtotal - checkout;
+      const method = methods[Math.floor(rand() * methods.length)];
+      const named = method === "due" || rand() < 0.4;
+      const c = initialCustomers[Math.floor(rand() * initialCustomers.length)];
+      const nonCash = items.reduce((sum, i) => sum + (i.freeQty || 0) * (i.freeItemValue || 0), 0);
+      list.push({
+        id: `sale-${invoice}`,
+        invoiceNo: `INV-${invoice}`,
+        customer: named ? c.name : "Walk-in Customer",
+        customerPhone: named ? c.phone : undefined,
+        items,
+        subtotal,
+        discount: checkout,
+        cashDiscount: checkout,
+        nonCashDiscount: nonCash,
+        priceReduction: items.reduce((sum, i) => sum + i.discount, 0),
+        vat: 0,
+        grandTotal,
+        paid: method === "due" ? 0 : grandTotal,
+        due: method === "due" ? grandTotal : 0,
+        paymentMethod: method,
+        cashGiven: method === "cash" ? Math.ceil(grandTotal / 10) * 10 : undefined,
+        change: method === "cash" ? Math.ceil(grandTotal / 10) * 10 - grandTotal : undefined,
+        date: fmtSeedDate(when),
+        time: fmtSeedTime(when),
+        createdAt: when.toISOString(),
+        orderType: "retail",
+        status: method === "due" ? "due" : "completed",
+      });
+      invoice++;
+    }
+  }
+  return list.reverse(); // newest first, like completeSale prepends
+}
+
+const initialSales: Sale[] = buildSeedSales();
+
+// ---------- Restaurant seed ----------
+const initialMenuItems: MenuItem[] = [
+  { id: 1, name: "Jollof Rice & Chicken", category: "Mains", price: 60, emoji: "🍛", available: true, recipe: [{ productId: 8, qty: 0.04 }, { productId: 1, qty: 0.01 }] },
+  { id: 2, name: "Waakye Special", category: "Mains", price: 45, emoji: "🍲", available: true, recipe: [{ productId: 8, qty: 0.03 }, { productId: 9, qty: 0.05 }, { productId: 12, qty: 0.25 }] },
+  { id: 3, name: "Fried Rice", category: "Mains", price: 55, emoji: "🍳", available: true, recipe: [{ productId: 8, qty: 0.04 }, { productId: 1, qty: 0.015 }] },
+  { id: 4, name: "Banku & Tilapia", category: "Mains", price: 85, emoji: "🐟", available: true, recipe: [] },
+  { id: 5, name: "Kelewele", category: "Sides", price: 20, emoji: "🍌", available: true, recipe: [{ productId: 1, qty: 0.02 }] },
+  { id: 6, name: "Sobolo", category: "Drinks", price: 10, emoji: "🥤", available: true, recipe: [] },
+  { id: 7, name: "Voltic Water 1.5L", category: "Drinks", price: 10, emoji: "💧", available: true, recipe: [{ productId: 11, qty: 1 }] },
+  { id: 8, name: "Hot Milo", category: "Drinks", price: 15, emoji: "☕", available: true, recipe: [{ productId: 5, qty: 0.1 }, { productId: 3, qty: 0.25 }] },
 ];
+
+const buildTables = (count: number): RestaurantTable[] =>
+  Array.from({ length: Math.max(1, Math.min(40, count)) }, (_, i) => ({ id: i + 1, name: `Table ${i + 1}`, seats: i % 4 === 3 ? 6 : 4 }));
 
 const initialSettings: ShopSettings = {
   shopName: "Kofi Provisions & Retail Mart",
@@ -793,9 +1156,9 @@ const initialDigitalPayments: DigitalPaymentConfig = {
 };
 
 const initialPaymentLinks: PaymentLinkItem[] = [
-  { id: "PLK-8801", customerName: "Kwame Mensah", amount: 285, linkUrl: "https://pay.sayhpro.com/l/kofi-8801", purpose: "Grocery Home Delivery", createdDate: "Aug 24, 2026", status: "paid" },
-  { id: "PLK-8802", customerName: "Abena Osei", amount: 420, linkUrl: "https://pay.sayhpro.com/l/kofi-8802", purpose: "Monthly Provisions Order", createdDate: "Today, 10:15 AM", status: "pending" },
-  { id: "PLK-8803", customerName: "Ama Serwaa", amount: 195, linkUrl: "https://pay.sayhpro.com/l/kofi-8803", purpose: "Credit Settlement via MoMo", createdDate: "Today, 01:40 PM", status: "pending" },
+  { id: "PLK-8801", customerName: "Kwame Mensah", amount: 285, linkUrl: "https://pay.haid.app/l/kofi-8801", purpose: "Grocery Home Delivery", createdDate: "Aug 24, 2026", status: "paid" },
+  { id: "PLK-8802", customerName: "Abena Osei", amount: 420, linkUrl: "https://pay.haid.app/l/kofi-8802", purpose: "Monthly Provisions Order", createdDate: "Today, 10:15 AM", status: "pending" },
+  { id: "PLK-8803", customerName: "Ama Serwaa", amount: 195, linkUrl: "https://pay.haid.app/l/kofi-8803", purpose: "Credit Settlement via MoMo", createdDate: "Today, 01:40 PM", status: "pending" },
 ];
 
 // Initial Data: 4. Reselling Products
@@ -843,6 +1206,15 @@ const initialBusinessAlerts: BusinessAlert[] = [
   { id: "ALT-03", ruleType: "daily_profit_sms", title: "Daily Sales Summary Dispatched", titleBn: "Da Biara Tɔn Nnoɔma Amanneɛbɔ", message: "Today's Net Profit summary SMS successfully delivered to Owner phone.", messageBn: "Ɛnnɛ mfasoɔ ho amanneɛbɔ akɔ wura no fon so.", severity: "info", time: "Yesterday", resolved: true },
 ];
 
+function loadStored<T>(key: string, fallback: T): T {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved ? (JSON.parse(saved) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -851,7 +1223,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Migration for Ghana localization
   if (typeof window !== "undefined") {
     try {
-      const LOC_VERSION = "ghana_v5";
+      const LOC_VERSION = "ghana_v6"; // v6: demo data dated relative to today + restaurant
       if (localStorage.getItem("dukan_loc_version") !== LOC_VERSION) {
         localStorage.setItem("dukan_loc_version", LOC_VERSION);
         localStorage.removeItem("dukan_products");
@@ -874,6 +1246,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         localStorage.removeItem("dukan_resell_products");
         localStorage.removeItem("dukan_monitoring_rules");
         localStorage.removeItem("dukan_business_alerts");
+        localStorage.removeItem("dukan_menu_items");
+        localStorage.removeItem("dukan_tables");
+        localStorage.removeItem("dukan_restaurant_orders");
+        localStorage.removeItem("dukan_kitchen_tickets");
+        localStorage.removeItem("dukan_alert_log");
       }
     } catch {}
   }
@@ -995,9 +1372,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   });
 
-  const [currentInvoice, setCurrentInvoice] = useState<Sale | null>(() => {
-    return initialSales[0] || null;
-  });
+  const [currentInvoice, setCurrentInvoice] = useState<Sale | null>(() => sales[0] || initialSales[0] || null);
+
+  // Restaurant
+  const [menuItems, setMenuItems] = useState<MenuItem[]>(() => loadStored("dukan_menu_items", initialMenuItems));
+  const [restaurantTables, setRestaurantTables] = useState<RestaurantTable[]>(() => loadStored("dukan_tables", buildTables(8)));
+  const [restaurantOrders, setRestaurantOrders] = useState<RestaurantOrder[]>(() => loadStored("dukan_restaurant_orders", []));
+  const [kitchenTickets, setKitchenTickets] = useState<KitchenTicket[]>(() => loadStored("dukan_kitchen_tickets", []));
+
+  // Which month each threshold alert already fired in ({ "cashDiscount:reached": "2026-11" }),
+  // so an alert is raised once per month instead of on every sale.
+  const [alertLog, setAlertLog] = useState<Record<string, string>>(() => loadStored("dukan_alert_log", {}));
+  const [limitAlert, setLimitAlert] = useState<LimitAlert | null>(null);
+  const [jobs, setJobs] = useState<Job[]>(() => loadStored("dukan_jobs", []));
+  const [farmCrops, setFarmCrops] = useState<FarmCrop[]>(() => loadStored("dukan_farm_crops", []));
+  const alertLogRef = useRef(alertLog);
+  alertLogRef.current = alertLog;
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [quickModal, setQuickModal] = useState<string | null>(null);
@@ -1166,6 +1556,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.setItem("dukan_storefront", JSON.stringify(storefront));
       localStorage.setItem("dukan_monitoring_rules", JSON.stringify(monitoringRules));
       localStorage.setItem("dukan_business_alerts", JSON.stringify(businessAlerts));
+      localStorage.setItem("dukan_menu_items", JSON.stringify(menuItems));
+      localStorage.setItem("dukan_tables", JSON.stringify(restaurantTables));
+      localStorage.setItem("dukan_restaurant_orders", JSON.stringify(restaurantOrders));
+      localStorage.setItem("dukan_kitchen_tickets", JSON.stringify(kitchenTickets));
+      localStorage.setItem("dukan_alert_log", JSON.stringify(alertLog));
+      localStorage.setItem("dukan_jobs", JSON.stringify(jobs));
+      localStorage.setItem("dukan_farm_crops", JSON.stringify(farmCrops));
     } catch (e) {
       console.error("Storage error:", e);
     }
@@ -1173,25 +1570,75 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     products, sales, customers, suppliers, purchases, expenses, accounts, transactions, employees,
     notifications, settings, vgoContributions, vgoWallets, vgoPool, smsCampaigns, smsBalance, metaAdSync,
     courierParcels, bankApplications, smeLoanOffers, digitalPayments, paymentLinks, resellProducts,
-    storefront, monitoringRules, businessAlerts
+    storefront, monitoringRules, businessAlerts,
+    menuItems, restaurantTables, restaurantOrders, kitchenTickets, alertLog, jobs, farmCrops
   ]);
 
-  const updateProductStatus = (stock: number, min: number): "in-stock" | "low-stock" | "out-of-stock" => {
+  const updateProductStatus = (stock: number, min: number, type?: Product["type"]): Product["status"] => {
+    if (type === "service") return "in-stock";
     if (stock <= 0) return "out-of-stock";
     if (stock <= min) return "low-stock";
     return "in-stock";
   };
 
+  /** Raises a notification at most once per calendar month for a given alert key. */
+  const fireMonthlyAlert = (key: string, item: Omit<NotificationItem, "id" | "time" | "read">): boolean => {
+    const month = monthKey();
+    if (alertLogRef.current[key] === month) return false;
+    alertLogRef.current = { ...alertLogRef.current, [key]: month };
+    setAlertLog(prev => ({ ...prev, [key]: month }));
+    addNotification(item);
+    return true;
+  };
+
+  /** Checks a month-to-date total against its limit; warns at 80% and again when reached. */
+  const checkMonthlyLimit = (
+    key: LimitAlert["key"],
+    total: number,
+    limit: number,
+    copy: { title: string; titleBn: string; what: string; whatBn: string },
+    /** Show the popup on every check at 80%+ (the notification is still sent once a month). */
+    alwaysPopup = false
+  ) => {
+    const status = evaluateThreshold(total, limit);
+    const money = (n: number) => `₵${Math.round(n).toLocaleString("en-US")}`;
+    const popup = (reached: boolean) =>
+      setLimitAlert({ key, reached, total: status.total, limit: status.limit, pct: status.pct });
+    if (status.reached) {
+      const fired = fireMonthlyAlert(`${key}:reached`, {
+        type: "alert",
+        title: copy.title,
+        titleBn: copy.titleBn,
+        body: `${copy.what} this month reached ${money(total)} (limit ${money(limit)}).`,
+        bodyBn: `${copy.whatBn} bosome yi aduru ${money(total)} (botae ${money(limit)}).`,
+        color: "bg-em-50 text-ink",
+        badge: "bg-em-100 text-ink",
+      });
+      if (fired || alwaysPopup) popup(true);
+    } else if (status.approaching) {
+      const fired = fireMonthlyAlert(`${key}:approaching`, {
+        type: "alert",
+        title: `${copy.title.replace(/ Reached$/, "")} at ${Math.round(status.pct)}%`,
+        titleBn: copy.titleBn,
+        body: `${copy.what} this month is ${money(total)} of your ${money(limit)} limit.`,
+        bodyBn: `${copy.whatBn} bosome yi yɛ ${money(total)} wɔ ${money(limit)} mu.`,
+        color: "bg-em-50 text-ink",
+        badge: "bg-em-100 text-ink",
+      });
+      if (fired || alwaysPopup) popup(false);
+    }
+  };
+
   // Products Actions
   const addProduct = (p: Omit<Product, "id" | "status">) => {
     const id = Date.now();
-    const status = updateProductStatus(p.stock, p.min);
+    const status = updateProductStatus(p.stock, p.min, p.type);
     const newProduct: Product = { ...p, id, status };
     setProducts(prev => [newProduct, ...prev]);
     toast({
       type: "success",
       title: lang === "bn" ? "Wɔde Nnoɔma Foforɔ Aka Ho!" : "Product Added!",
-      message: `${p.name} (Stock: ${p.stock})`,
+      message: p.type === "service" ? p.name : `${p.name} (Stock: ${p.stock})`,
     });
   };
 
@@ -1200,7 +1647,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map(item => {
         if (item.id === id) {
           const updated = { ...item, ...p };
-          updated.status = updateProductStatus(updated.stock, updated.min);
+          updated.status = updateProductStatus(updated.stock, updated.min, updated.type);
           return updated;
         }
         return item;
@@ -1230,7 +1677,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return {
             ...item,
             stock: newStock,
-            status: updateProductStatus(newStock, item.min),
+            status: updateProductStatus(newStock, item.min, item.type),
           };
         }
         return item;
@@ -1243,59 +1690,112 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  /** Next invoice number after the highest one ever issued (deletes never reuse a number). */
+  const nextInvoiceNumber = () => {
+    const max = sales.reduce((m, s) => {
+      const n = parseInt(s.invoiceNo.replace(/\D/g, ""), 10);
+      return isNaN(n) ? m : Math.max(m, n);
+    }, 1000);
+    return `INV-${max + 1}`;
+  };
+
+  /**
+   * Stock that leaves the shelf for a sale: paid + free units of goods, and the
+   * recipe ingredients of restaurant dishes. Services take nothing.
+   */
+  const stockDeductionsFor = (items: SaleItem[]): Map<number, number> => {
+    const out = new Map<number, number>();
+    const add = (id: number, qty: number) => out.set(id, (out.get(id) || 0) + qty);
+    items.forEach(i => {
+      if (i.menuItemId !== undefined) {
+        const dish = menuItems.find(m => m.id === i.menuItemId);
+        dish?.recipe.forEach(r => add(r.productId, r.qty * i.qty));
+        return;
+      }
+      const product =
+        (i.productId !== undefined && products.find(p => p.id === i.productId)) ||
+        products.find(p => p.name === i.name || (!!i.nameBn && p.nameBn === i.nameBn));
+      if (!product || product.type === "service") return;
+      add(product.id, (i.qty || 0) + (i.freeQty || 0));
+    });
+    return out;
+  };
+
   // POS & Sale Action
   const completeSale = (saleData: Omit<Sale, "id" | "invoiceNo" | "date" | "time" | "status">): Sale => {
-    const invoiceNumber = `INV-${1044 + sales.length}`;
+    const invoiceNumber = nextInvoiceNumber();
     const now = new Date();
     const dateStr = now.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
     const timeStr = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
+    const tax = settings.vatRegistered ? taxFromInclusiveTotal(saleData.grandTotal) : undefined;
     const newSale: Sale = {
       ...saleData,
+      priceReduction: saleData.priceReduction ?? saleHaggleReduction(saleData),
+      vat: tax ? tax.total : saleData.vat || 0,
+      tax,
+      orderType: saleData.orderType || "retail",
       id: `sale-${Date.now()}`,
       invoiceNo: invoiceNumber,
       date: dateStr,
       time: timeStr,
+      createdAt: now.toISOString(),
       status: saleData.due > 0 ? (saleData.paid > 0 ? "partial" : "due") : "completed",
     };
 
-    // 1. Deduct Product Stocks
-    setProducts(prev =>
-      prev.map(p => {
-        const sold = saleData.items.find(i => i.name === p.name || i.nameBn === p.nameBn);
-        if (sold) {
-          const newStock = Math.max(0, p.stock - sold.qty);
-          return {
-            ...p,
-            stock: newStock,
-            status: updateProductStatus(newStock, p.min),
-          };
-        }
-        return p;
-      })
-    );
-
-    // 2. Add Money to Account if Paid
-    if (saleData.paid > 0) {
-      const accId = saleData.paymentMethod === "due" ? "cash" : saleData.paymentMethod;
-      setAccounts(prev =>
-        prev.map(a => {
-          if (a.id === accId || (accId === "cash" && a.id === "cash")) {
-            return { ...a, balance: a.balance + saleData.paid, in: a.in + saleData.paid };
-          }
-          return a;
+    // 1. Deduct stock (paid + free units, recipe ingredients)
+    const deductions = stockDeductionsFor(saleData.items);
+    if (deductions.size > 0) {
+      setProducts(prev =>
+        prev.map(p => {
+          const qty = deductions.get(p.id);
+          if (!qty) return p;
+          const newStock = Math.max(0, Math.round((p.stock - qty) * 1000) / 1000);
+          return { ...p, stock: newStock, status: updateProductStatus(newStock, p.min, p.type) };
         })
       );
 
-      // Add cash transaction
+      // Low-stock alert when this sale takes an item down to its minimum (or out)
+      if (settings.lowStockAlerts !== false) {
+        products.forEach(p => {
+          const qty = deductions.get(p.id);
+          if (!qty || p.type === "service") return;
+          const after = Math.max(0, p.stock - qty);
+          if (p.stock > p.min && after <= p.min) {
+            addNotification({
+              type: "stock",
+              title: after <= 0 ? `Out of stock: ${p.name}` : `Low stock: ${p.name}`,
+              titleBn: after <= 0 ? `Asa: ${p.name}` : `Ɛso aba fam: ${p.name}`,
+              body: `${Math.round(after * 10) / 10} left (minimum ${p.min}). Time to restock.`,
+              bodyBn: `${Math.round(after * 10) / 10} aka (min ${p.min}). Tɔ bi ka ho.`,
+              color: "bg-em-50 text-ink",
+              badge: "bg-em-100 text-ink",
+            });
+          }
+        });
+      }
+    }
+
+    // A short chime for a completed sale (Settings → Sale sound)
+    if (settings.soundEnabled) playSaleChime();
+
+    // 2. Add Money to Account if Paid
+    if (saleData.paid > 0) {
+      const accId = saleData.paymentMethod === "due" ? "cash" : saleData.paymentMethod === "card" ? "bank" : saleData.paymentMethod;
+      const acc = accounts.find(a => a.id === accId) || accounts.find(a => a.id === "cash");
+      setAccounts(prev =>
+        prev.map(a => (a.id === (acc?.id || "cash") ? { ...a, balance: a.balance + saleData.paid, in: a.in + saleData.paid } : a))
+      );
+
       const newTx: CashTransaction = {
         id: `TX-${Date.now()}`,
         type: "in",
         desc: `Sale ${invoiceNumber} — ${saleData.customer}`,
         descBn: `Tɔn Sika ${invoiceNumber}`,
-        account: accId.toUpperCase(),
+        account: acc?.name || "Cash Drawer",
         amount: saleData.paid,
         time: `${timeStr} Today`,
+        date: dateStr,
       };
       setTransactions(prev => [newTx, ...prev]);
     }
@@ -1330,32 +1830,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       badge: "bg-em-100 text-ink",
     });
 
-    // 5. Discount Threshold Checks
-    const totalCashDiscountsMonth = sales.reduce((sum, s) => sum + (s.cashDiscount ?? s.discount ?? 0), 0) + (newSale.cashDiscount ?? newSale.discount ?? 0);
-    const cashLimit = settings.cashDiscountMonthlyThreshold || 1000;
-    if (totalCashDiscountsMonth >= cashLimit) {
-      addNotification({
-        type: "alert",
+    // 5. Discount limits — month-to-date only, alerted once per month
+    const month = monthRange(now);
+    const monthSales = [newSale, ...sales.filter(s => inRange(recordTime(s), month))];
+    const cashMonth = monthSales.reduce(
+      (sum, s) => sum + (s.cashDiscount ?? s.discount ?? 0) + (s.priceReduction ?? saleHaggleReduction(s)),
+      0
+    );
+    const freeMonth = monthSales.reduce((sum, s) => sum + (s.nonCashDiscount || 0), 0);
+    if ((newSale.cashDiscount ?? newSale.discount ?? 0) + (newSale.priceReduction || 0) > 0) {
+      checkMonthlyLimit("cashDiscount", cashMonth, settings.cashDiscountMonthlyThreshold || 1000, {
         title: "Cash Discount Limit Reached",
         titleBn: "Sika Teɛ Kɔkɔbɔ",
-        body: `Monthly cash discounts reached ₵${totalCashDiscountsMonth.toLocaleString()} (Threshold: ₵${cashLimit.toLocaleString()}).`,
-        bodyBn: `Bosome yi sika teɛ aduru ₵${totalCashDiscountsMonth.toLocaleString()} (Botae: ₵${cashLimit.toLocaleString()}).`,
-        color: "bg-ac-50 text-ink",
-        badge: "bg-ac-100 text-ink",
+        what: "Cash discounts and price cuts",
+        whatBn: "Sika teɛ",
       });
     }
-
-    const totalNonCashDiscountsMonth = sales.reduce((sum, s) => sum + (s.nonCashDiscount || 0), 0) + (newSale.nonCashDiscount || 0);
-    const nonCashLimit = settings.nonCashDiscountMonthlyThreshold || 500;
-    if (totalNonCashDiscountsMonth >= nonCashLimit) {
-      addNotification({
-        type: "alert",
-        title: "Non-Cash Discount Limit Reached",
+    if ((newSale.nonCashDiscount || 0) > 0) {
+      checkMonthlyLimit("nonCashDiscount", freeMonth, settings.nonCashDiscountMonthlyThreshold || 500, {
+        title: "Free Items Limit Reached",
         titleBn: "Nneɛma a Wɔde Kyɛ Kɔkɔbɔ",
-        body: `Monthly value of free bonus items reached ₵${totalNonCashDiscountsMonth.toLocaleString()} (Threshold: ₵${nonCashLimit.toLocaleString()}).`,
-        bodyBn: `Bosome yi nnoɔma kwa boɔ aduru ₵${totalNonCashDiscountsMonth.toLocaleString()} (Botae: ₵${nonCashLimit.toLocaleString()}).`,
-        color: "bg-amber-50 text-ink",
-        badge: "bg-amber-100 text-ink",
+        what: "Value of free extra items",
+        whatBn: "Nnoɔma kwa boɔ",
       });
     }
 
@@ -1490,9 +1986,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const recordSupplierPayment = (supplierId: number, amount: number, accountId: string) => {
+  const recordSupplierPayment = (supplierId: number, amount: number, accountId: string, purchaseId?: string) => {
     const sup = suppliers.find(s => s.id === supplierId);
     if (!sup) return;
+
+    // Settle orders too: the chosen one, or this supplier's unpaid orders oldest-first
+    setPurchases(prev => {
+      const settle = (p: Purchase, pay: number): Purchase => {
+        const paid = Math.min(p.total, p.paid + pay);
+        const due = Math.max(0, p.total - paid);
+        return { ...p, paid, due, status: due <= 0 ? "paid" : paid > 0 ? "partial" : "credit" };
+      };
+      if (purchaseId) return prev.map(p => (p.id === purchaseId ? settle(p, amount) : p));
+      const time = (d: string) => new Date(d).getTime() || 0;
+      const order = prev
+        .filter(p => p.supplier === sup.name && p.due > 0)
+        .sort((a, b) => time(a.date) - time(b.date))
+        .map(p => p.id);
+      let left = amount;
+      const pays = new Map<string, number>();
+      for (const id of order) {
+        if (left <= 0) break;
+        const due = prev.find(p => p.id === id)!.due;
+        const pay = Math.min(due, left);
+        pays.set(id, pay);
+        left -= pay;
+      }
+      return prev.map(p => (pays.has(p.id) ? settle(p, pays.get(p.id)!) : p));
+    });
 
     setSuppliers(prev =>
       prev.map(s =>
@@ -1543,10 +2064,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     items: PurchaseItem[];
     paid: number;
     paymentMethod: string;
-  }) => {
+  }): PriceChange[] => {
     const totalCost = purchase.items.reduce((sum, item) => sum + item.qty * item.cost, 0);
     const dueAmount = Math.max(0, totalCost - purchase.paid);
-    const purchaseId = `PUR-${1000 + purchases.length + 1}`;
+    const nextId = purchases.reduce((m, x) => {
+      const n = parseInt(x.id.replace(/\D/g, ""), 10);
+      return isNaN(n) ? m : Math.max(m, n);
+    }, 1000) + 1;
+    const purchaseId = `PUR-${nextId}`;
 
     const newPurchase: Purchase = {
       id: purchaseId,
@@ -1561,19 +2086,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       invoiceNo: purchase.invoiceNo,
     };
 
-    // 1. Update Product stocks or create if new
+    // 1. Add stock and take the new cost as the product's buying price.
+    //    Cost changes are returned so the screen can offer a new selling price.
+    const changes: PriceChange[] = [];
+    const byId = new Map<number, { qty: number; cost: number }>();
     purchase.items.forEach(pItem => {
       const match = products.find(p => p.name.toLowerCase() === pItem.product.toLowerCase());
-      if (match) {
-        adjustStock(match.id, pItem.qty, `Purchase ${purchaseId}`);
+      if (!match) return;
+      const prev = byId.get(match.id);
+      byId.set(match.id, { qty: (prev?.qty || 0) + pItem.qty, cost: pItem.cost });
+    });
+    byId.forEach(({ cost }, id) => {
+      const p = products.find(x => x.id === id);
+      if (p && cost > 0 && Math.abs(cost - p.buyPrice) >= 0.01) {
+        changes.push({ productId: id, name: p.name, oldCost: p.buyPrice, newCost: cost, sellPrice: p.sellPrice });
       }
+    });
+    setProducts(prev =>
+      prev.map(p => {
+        const got = byId.get(p.id);
+        if (!got) return p;
+        const newStock = Math.round((p.stock + got.qty) * 1000) / 1000;
+        return {
+          ...p,
+          stock: newStock,
+          buyPrice: got.cost > 0 ? got.cost : p.buyPrice,
+          status: updateProductStatus(newStock, p.min, p.type),
+        };
+      })
+    );
+    changes.forEach(c => {
+      addNotification({
+        type: "stock",
+        title: `Cost changed: ${c.name}`,
+        titleBn: `Boɔ asesa: ${c.name}`,
+        body: `Buying price ₵${c.oldCost} → ₵${c.newCost}. Check the selling price (now ₵${c.sellPrice}) in Price Advisory.`,
+        bodyBn: `Tɔ boɔ ₵${c.oldCost} → ₵${c.newCost}. Hwɛ tɔn boɔ (₵${c.sellPrice}).`,
+        color: "bg-em-50 text-ink",
+        badge: "bg-em-100 text-ink",
+      });
     });
 
     // 2. Deduct from account if paid
     if (purchase.paid > 0) {
+      const acc = accounts.find(a => a.id === purchase.paymentMethod || a.name === purchase.paymentMethod);
       setAccounts(prev =>
         prev.map(a =>
-          a.id === purchase.paymentMethod
+          a.id === acc?.id
             ? { ...a, balance: Math.max(0, a.balance - purchase.paid), out: a.out + purchase.paid }
             : a
         )
@@ -1585,7 +2144,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           type: "out",
           desc: `Stock Purchase — ${purchase.supplier}`,
           descBn: `Akorae Nnoɔma a Wɔatɔ — ${purchase.supplier}`,
-          account: purchase.paymentMethod.toUpperCase(),
+          account: acc?.name || purchase.paymentMethod,
           amount: purchase.paid,
           time: "Today",
         },
@@ -1593,21 +2152,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ]);
     }
 
-    // 3. Update supplier balance if due
-    if (dueAmount > 0) {
-      setSuppliers(prev =>
-        prev.map(s =>
-          s.name.toLowerCase() === purchase.supplier.toLowerCase()
-            ? {
-                ...s,
-                totalPurchases: s.totalPurchases + totalCost,
-                due: s.due + dueAmount,
-                paid: s.paid + purchase.paid,
-              }
-            : s
-        )
-      );
-    }
+    // 3. Update supplier totals (the full purchase, not only the unpaid part)
+    setSuppliers(prev =>
+      prev.map(s =>
+        s.name.toLowerCase() === purchase.supplier.toLowerCase()
+          ? {
+              ...s,
+              totalPurchases: s.totalPurchases + totalCost,
+              due: s.due + dueAmount,
+              paid: s.paid + purchase.paid,
+            }
+          : s
+      )
+    );
 
     setPurchases(prev => [newPurchase, ...prev]);
 
@@ -1616,25 +2173,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       title: lang === "bn" ? "Nnoɔma a Wɔatɔ Awie!" : "Purchase Recorded!",
       message: `${purchaseId} · ₵${totalCost.toLocaleString()}`,
     });
+    return changes;
+  };
+
+  /** Finds the cash account an expense was paid from (by id or display name). */
+  const accountFor = (paidFrom: string): CashAccount | undefined => {
+    const key = (paidFrom || "").toLowerCase();
+    return (
+      accounts.find(a => a.id.toLowerCase() === key || a.name.toLowerCase() === key) ||
+      accounts.find(a => key.includes(a.name.toLowerCase()) || a.name.toLowerCase().includes(key)) ||
+      accounts.find(a => a.id === "cash")
+    );
+  };
+
+  const checkPersonalLimit = (limitOverride?: number, list: Expense[] = expenses) => {
+    const month = monthRange();
+    const monthTotal = list.filter(e => isNonOperationalExpense(e) && inRange(recordTime(e), month)).reduce((s, e) => s + e.amount, 0);
+    checkMonthlyLimit(
+      "nonOpExpense",
+      monthTotal,
+      limitOverride || settings.nonOpExpenseMonthlyThreshold || 2000,
+      {
+        title: "Personal Spending Limit Reached",
+        titleBn: "Dukan Akyi Ka Kɔkɔbɔ",
+        what: "Family & personal spending from the business",
+        whatBn: "Abusua & ankorankoro ka",
+      },
+      true
+    );
   };
 
   // Expenses Actions
   const addExpense = (expense: Omit<Expense, "id">) => {
     const id = `EXP-${Date.now()}`;
-    const newExp: Expense = { ...expense, id };
-
-    // Deduct from account
-    const accId = expense.paidFrom.toLowerCase().includes("bkash")
-      ? "bkash"
-      : expense.paidFrom.toLowerCase().includes("nagad")
-      ? "nagad"
-      : expense.paidFrom.toLowerCase().includes("bank")
-      ? "bank"
-      : "cash";
+    const parsed = new Date(expense.date);
+    const createdAt = expense.createdAt || (isNaN(parsed.getTime()) ? new Date() : parsed).toISOString();
+    const newExp: Expense = { ...expense, id, createdAt };
+    const acc = accountFor(expense.paidFrom);
 
     setAccounts(prev =>
       prev.map(a =>
-        a.id === accId
+        a.id === acc?.id
           ? { ...a, balance: Math.max(0, a.balance - expense.amount), out: a.out + expense.amount }
           : a
       )
@@ -1646,37 +2225,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         type: "out",
         desc: `Expense: ${expense.category} — ${expense.note || ""}`,
         descBn: `Ka: ${expense.categoryBn || expense.category}`,
-        account: accId.toUpperCase(),
+        account: acc?.name || expense.paidFrom,
         amount: expense.amount,
         time: "Today",
+        date: expense.date,
       },
       ...prev,
     ]);
 
     setExpenses(prev => [newExp, ...prev]);
 
-    // Check non-operational expense threshold
-    const isNonOp = newExp.type === "non-operational" || [
-      "school fees", "family support", "personal emergency", "donations & gifts", "personal withdrawal", "personal expenses", "other non-business"
-    ].includes((newExp.category || "").toLowerCase());
-
-    if (isNonOp) {
-      const currentNonOpTotal = expenses.filter(e => e.type === "non-operational" || [
-        "school fees", "family support", "personal emergency", "donations & gifts", "personal withdrawal", "personal expenses", "other non-business"
-      ].includes((e.category || "").toLowerCase())).reduce((s, e) => s + e.amount, 0) + newExp.amount;
-
-      const nonOpThreshold = settings.nonOpExpenseMonthlyThreshold || 2000;
-      if (currentNonOpTotal >= nonOpThreshold) {
-        addNotification({
-          type: "alert",
-          title: "Non-Operational Outflow Alert",
-          titleBn: "Dukan Akyi Ka Kɔkɔbɔ",
-          body: `Monthly non-operational expenses reached ₵${currentNonOpTotal.toLocaleString()} (Threshold: ₵${nonOpThreshold.toLocaleString()}).`,
-          bodyBn: `Bosome yi dukan akyi sika aduru ₵${currentNonOpTotal.toLocaleString()} (Botae: ₵${nonOpThreshold.toLocaleString()}).`,
-          color: "bg-red-50 text-ink",
-          badge: "bg-red-100 text-ink",
-        });
-      }
+    // Personal / family spending limit — this calendar month only.
+    // The popup shows every time spending is at 80%+; the notification goes out once a month.
+    if (isNonOperationalExpense(newExp) && inRange(new Date(createdAt).getTime(), monthRange())) {
+      checkPersonalLimit(undefined, [...expenses, newExp]);
     }
 
     toast({
@@ -1687,7 +2249,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteExpense = (id: string) => {
+    const exp = expenses.find(e => e.id === id);
     setExpenses(prev => prev.filter(e => e.id !== id));
+    // Put the money back into the account it was paid from
+    if (exp) {
+      const acc = accountFor(exp.paidFrom);
+      if (acc) {
+        setAccounts(prev =>
+          prev.map(a => (a.id === acc.id ? { ...a, balance: a.balance + exp.amount, out: Math.max(0, a.out - exp.amount) } : a))
+        );
+      }
+    }
     toast({ type: "info", title: lang === "bn" ? "Wɔapepa Ka No" : "Expense Deleted" });
   };
 
@@ -1795,20 +2367,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const emp = employees.find(e => e.id === empId);
     if (!emp) return;
 
+    const paidOn = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
     addExpense({
       category: "Salary",
       categoryBn: "Akatua (Salary)",
       amount: emp.salary,
-      date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-      paidFrom: accountId.toUpperCase(),
+      date: paidOn,
+      paidFrom: accounts.find(a => a.id === accountId)?.name || accountId,
       note: `Salary payment for ${emp.name} (${emp.role})`,
+      type: "operational",
     });
 
-    setEmployees(prev =>
-      prev.map(e =>
-        e.id === empId ? { ...e, lastPaid: "Today" } : e
-      )
-    );
+    // A real date, so "paid this month" can be worked out later
+    setEmployees(prev => prev.map(e => (e.id === empId ? { ...e, lastPaid: paidOn } : e)));
 
     toast({
       type: "success",
@@ -1843,6 +2414,301 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setNotifications(prev => [newN, ...prev]);
   };
 
+  // Restaurant Actions
+  const nextTicketNo = () =>
+    Math.max(0, ...restaurantOrders.map(o => o.ticketNo), ...kitchenTickets.map(t => t.ticketNo)) + 1;
+
+  const orderLabel = (o: Pick<RestaurantOrder, "orderType" | "tableName" | "ticketNo">) =>
+    o.orderType === "dine-in" && o.tableName ? o.tableName : `${o.orderType === "takeaway" ? "Takeaway" : "Delivery"} #${o.ticketNo}`;
+
+  /** Ingredient cost of one plate, from the recipe and current buying prices. */
+  const recipeCost = (menuItemId: number) => {
+    const dish = menuItems.find(m => m.id === menuItemId);
+    if (!dish || dish.recipe.length === 0) return undefined; // unknown cost → reports estimate it
+    const cost = dish.recipe.reduce((s, r) => s + r.qty * (products.find(p => p.id === r.productId)?.buyPrice || 0), 0);
+    return Math.round(cost * 100) / 100;
+  };
+
+  const saveMenuItem = (item: Omit<MenuItem, "id"> & { id?: number }) => {
+    if (item.id !== undefined && menuItems.some(m => m.id === item.id)) {
+      setMenuItems(prev => prev.map(m => (m.id === item.id ? { ...m, ...item, id: m.id } : m)));
+      toast({ type: "info", title: lang === "bn" ? "Aduane No Ayɛ Foforɔ" : "Menu item updated", message: item.name });
+    } else {
+      setMenuItems(prev => [...prev, { ...item, id: Date.now() }]);
+      toast({ type: "success", title: lang === "bn" ? "Aduane Foforɔ Aka Ho" : "Menu item added", message: item.name });
+    }
+  };
+
+  const deleteMenuItem = (id: number) => {
+    setMenuItems(prev => prev.filter(m => m.id !== id));
+    toast({ type: "info", title: lang === "bn" ? "Wɔapepa Aduane No" : "Menu item removed" });
+  };
+
+  const setTableCount = (count: number) => {
+    setRestaurantTables(buildTables(count));
+    toast({ type: "success", title: lang === "bn" ? "Pon Dodoɔ Asesa" : "Tables updated", message: `${Math.max(1, Math.min(40, count))} tables` });
+  };
+
+  const openRestaurantOrder = (o: {
+    orderType: RestaurantOrder["orderType"];
+    tableId?: number;
+    customer?: string;
+    customerPhone?: string;
+    guests?: number;
+  }): RestaurantOrder => {
+    if (o.orderType === "dine-in" && o.tableId !== undefined) {
+      const existing = restaurantOrders.find(x => x.tableId === o.tableId);
+      if (existing) return existing;
+    }
+    const table = restaurantTables.find(t => t.id === o.tableId);
+    const ticketNo = nextTicketNo();
+    const order: RestaurantOrder = {
+      id: `ORD-${Date.now()}`,
+      ticketNo,
+      orderType: o.orderType,
+      tableId: o.orderType === "dine-in" ? o.tableId : undefined,
+      tableName: o.orderType === "dine-in" ? table?.name : undefined,
+      customer: o.customer?.trim() || (o.orderType === "dine-in" ? table?.name || "Dine-in" : o.orderType === "takeaway" ? `Takeaway #${ticketNo}` : `Delivery #${ticketNo}`),
+      customerPhone: o.customerPhone,
+      guests: o.guests,
+      lines: [],
+      createdAt: new Date().toISOString(),
+    };
+    setRestaurantOrders(prev => [...prev, order]);
+    return order;
+  };
+
+  const updateOrderLines = (orderId: string, lines: OrderLine[]) => {
+    setRestaurantOrders(prev => prev.map(o => (o.id === orderId ? { ...o, lines } : o)));
+  };
+
+  const sendOrderToKitchen = (orderId: string) => {
+    const order = restaurantOrders.find(o => o.id === orderId);
+    if (!order) return;
+    const unsent = order.lines.filter(l => !l.sent && l.qty > 0);
+    if (unsent.length === 0) {
+      toast({ type: "info", title: lang === "bn" ? "Biribiara Nni Hɔ Sɛ Wɔde Bɛkɔ" : "Nothing new to send" });
+      return;
+    }
+    const ticket: KitchenTicket = {
+      id: `KOT-${Date.now()}`,
+      orderId,
+      ticketNo: order.ticketNo,
+      label: orderLabel(order),
+      items: unsent.map(l => ({ name: l.name, qty: l.qty, note: l.note })),
+      status: "new",
+      createdAt: new Date().toISOString(),
+    };
+    setKitchenTickets(prev => [...prev, ticket]);
+    setRestaurantOrders(prev => prev.map(o => (o.id === orderId ? { ...o, lines: o.lines.map(l => ({ ...l, sent: true })) } : o)));
+    toast({ type: "success", title: lang === "bn" ? "Akɔ Gyaadeɛ" : "Sent to kitchen", message: `${ticket.label} · ${unsent.reduce((s, l) => s + l.qty, 0)} items` });
+  };
+
+  const setTicketStatus = (ticketId: string, status: KitchenStatus) => {
+    setKitchenTickets(prev =>
+      status === "served" ? prev.filter(t => t.id !== ticketId) : prev.map(t => (t.id === ticketId ? { ...t, status } : t))
+    );
+  };
+
+  const cancelRestaurantOrder = (orderId: string) => {
+    setRestaurantOrders(prev => prev.filter(o => o.id !== orderId));
+    setKitchenTickets(prev => prev.filter(t => t.orderId !== orderId));
+    toast({ type: "info", title: lang === "bn" ? "Wɔagyae Order No" : "Order cancelled" });
+  };
+
+  const settleRestaurantOrder = (
+    orderId: string,
+    payment: { paymentMethod: Sale["paymentMethod"]; discount: number; serviceChargePct: number; cashGiven?: number }
+  ): Sale | null => {
+    const order = restaurantOrders.find(o => o.id === orderId);
+    if (!order || order.lines.length === 0) return null;
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    const items: SaleItem[] = order.lines
+      .filter(l => l.qty > 0)
+      .map(l => ({
+        name: l.name,
+        nameBn: l.name,
+        qty: l.qty,
+        price: l.price,
+        originalPrice: l.price,
+        buyPrice: recipeCost(l.menuItemId),
+        discount: 0,
+        menuItemId: l.menuItemId,
+        note: l.note,
+      }));
+    const subtotal = r2(items.reduce((s, i) => s + i.price * i.qty, 0));
+    const serviceCharge = r2((subtotal * Math.max(0, payment.serviceChargePct)) / 100);
+    const discount = r2(Math.min(Math.max(0, payment.discount), subtotal + serviceCharge));
+    const grandTotal = r2(subtotal + serviceCharge - discount);
+    const isDue = payment.paymentMethod === "due";
+    const sale = completeSale({
+      customer: order.customer,
+      customerPhone: order.customerPhone,
+      items,
+      subtotal,
+      discount,
+      cashDiscount: discount,
+      nonCashDiscount: 0,
+      vat: 0,
+      serviceCharge,
+      grandTotal,
+      paid: isDue ? 0 : grandTotal,
+      due: isDue ? grandTotal : 0,
+      paymentMethod: payment.paymentMethod,
+      cashGiven: payment.paymentMethod === "cash" ? payment.cashGiven ?? grandTotal : undefined,
+      change: payment.paymentMethod === "cash" && payment.cashGiven ? Math.max(0, r2(payment.cashGiven - grandTotal)) : 0,
+      orderType: order.orderType,
+      tableName: order.tableName,
+    });
+    setRestaurantOrders(prev => prev.filter(o => o.id !== orderId));
+    return sale;
+  };
+
+  // ---------- Artisan jobs ----------
+  const r2m = (n: number) => Math.round(n * 100) / 100;
+  const todayLabel = () => new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+  /** A sale on credit only lands in Customer Dues for a known customer — add them quietly if new. */
+  const ensureCustomer = (name: string, phone?: string) => {
+    const n = (name || "").trim();
+    if (!n || n.toLowerCase().startsWith("walk-in")) return;
+    const known = customers.some(c => c.name.toLowerCase() === n.toLowerCase() || (phone && c.phone === phone));
+    if (known) return;
+    setCustomers(prev => [
+      { id: Date.now(), name: n, nameBn: n, phone: phone || "", totalPurchases: 0, due: 0, visits: 0, lastVisit: "Today", rating: 5, avatar: n.slice(0, 1).toUpperCase(), status: "new" },
+      ...prev,
+    ]);
+  };
+
+  const addJob: AppContextType["addJob"] = job => {
+    const newJob: Job = {
+      ...job,
+      price: r2m(Math.max(0, job.price)),
+      paid: r2m(Math.min(Math.max(0, job.paid), Math.max(0, job.price))),
+      materialCost: r2m(Math.max(0, job.materialCost)),
+      status: job.status || "waiting",
+      id: `JOB-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+    };
+    setJobs(prev => [newJob, ...prev]);
+    return newJob;
+  };
+
+  const updateJob = (id: string, patch: Partial<Job>) =>
+    setJobs(prev => prev.map(j => (j.id === id ? { ...j, ...patch } : j)));
+
+  const addJobPayment = (id: string, amount: number) =>
+    setJobs(prev => prev.map(j => (j.id === id ? { ...j, paid: r2m(Math.min(j.price, j.paid + Math.max(0, amount))) } : j)));
+
+  /** Hands the job over: records it as one sale (deposits included) so profit and dues stay right. */
+  const collectJob: AppContextType["collectJob"] = (id, payNow, paymentMethod) => {
+    const job = jobs.find(j => j.id === id);
+    if (!job || job.status === "collected") return null;
+    const paid = r2m(Math.min(job.price, job.paid + Math.max(0, payNow)));
+    const due = r2m(job.price - paid);
+    if (due > 0) ensureCustomer(job.customer, job.phone);
+    const sale = completeSale({
+      customer: job.customer || "Walk-in",
+      customerPhone: job.phone,
+      items: [
+        {
+          name: job.title,
+          nameBn: job.title,
+          qty: 1,
+          price: job.price,
+          originalPrice: job.price,
+          buyPrice: job.materialCost,
+          discount: 0,
+          note: job.notes,
+        },
+      ],
+      subtotal: job.price,
+      discount: 0,
+      cashDiscount: 0,
+      nonCashDiscount: 0,
+      vat: 0,
+      grandTotal: job.price,
+      paid,
+      due,
+      paymentMethod: paid === 0 ? "due" : paymentMethod,
+    });
+    setJobs(prev => prev.map(j => (j.id === id ? { ...j, paid, status: "collected", saleId: sale.id } : j)));
+    return sale;
+  };
+
+  const deleteJob = (id: string) => setJobs(prev => prev.filter(j => j.id !== id));
+
+  // ---------- Farm ----------
+  const addFarmCrop: AppContextType["addFarmCrop"] = c => {
+    const crop: FarmCrop = { ...c, id: `CROP-${Date.now()}`, costs: [], harvests: [], sold: [], createdAt: new Date().toISOString() };
+    setFarmCrops(prev => [crop, ...prev]);
+    return crop;
+  };
+
+  const updateFarmCrop = (id: string, patch: Partial<FarmCrop>) =>
+    setFarmCrops(prev => prev.map(c => (c.id === id ? { ...c, ...patch } : c)));
+
+  /** Seed, fertiliser, labour… kept on the crop and booked as a business expense. */
+  const addFarmCost: AppContextType["addFarmCost"] = (cropId, cost) => {
+    const crop = farmCrops.find(c => c.id === cropId);
+    if (!crop || cost.amount <= 0) return;
+    const entry: FarmCost = { id: `FC-${Date.now()}`, label: cost.label, amount: r2m(cost.amount), date: todayLabel() };
+    setFarmCrops(prev => prev.map(c => (c.id === cropId ? { ...c, costs: [entry, ...c.costs] } : c)));
+    addExpense({
+      category: "Farm inputs",
+      categoryBn: "Afuo nneɛma",
+      amount: entry.amount,
+      date: entry.date,
+      paidFrom: cost.paidFrom,
+      note: `${crop.crop}: ${cost.label}`,
+      type: "operational",
+    });
+  };
+
+  const addFarmHarvest = (cropId: string, qty: number) => {
+    if (qty <= 0) return;
+    const entry: FarmHarvest = { id: `FH-${Date.now()}`, qty: r2m(qty), date: todayLabel() };
+    setFarmCrops(prev => prev.map(c => (c.id === cropId ? { ...c, harvests: [entry, ...c.harvests] } : c)));
+  };
+
+  /** Selling harvest is a normal sale (costs were already booked as expenses). */
+  const sellFarmHarvest: AppContextType["sellFarmHarvest"] = (cropId, s) => {
+    const crop = farmCrops.find(c => c.id === cropId);
+    if (!crop || s.qty <= 0 || s.amount <= 0) return null;
+    const amount = r2m(s.amount);
+    const isDue = s.paymentMethod === "due";
+    if (isDue) ensureCustomer(s.buyer || "", s.buyerPhone);
+    const sale = completeSale({
+      customer: s.buyer || "Walk-in",
+      customerPhone: s.buyerPhone,
+      items: [
+        {
+          name: `${crop.crop} (${crop.unit})`,
+          nameBn: `${crop.crop} (${crop.unit})`,
+          qty: s.qty,
+          price: r2m(amount / s.qty),
+          originalPrice: r2m(amount / s.qty),
+          buyPrice: 0,
+          discount: 0,
+        },
+      ],
+      subtotal: amount,
+      discount: 0,
+      cashDiscount: 0,
+      nonCashDiscount: 0,
+      vat: 0,
+      grandTotal: amount,
+      paid: isDue ? 0 : amount,
+      due: isDue ? amount : 0,
+      paymentMethod: s.paymentMethod,
+    });
+    const entry: FarmSale = { id: `FS-${Date.now()}`, qty: r2m(s.qty), amount, date: todayLabel(), buyer: s.buyer };
+    setFarmCrops(prev => prev.map(c => (c.id === cropId ? { ...c, sold: [entry, ...c.sold] } : c)));
+    return sale;
+  };
+
+  const deleteFarmCrop = (id: string) => setFarmCrops(prev => prev.filter(c => c.id !== id));
+
   // Settings Actions
   const updateSettings = (s: Partial<ShopSettings>) => {
     setSettings(prev => ({ ...prev, ...s }));
@@ -1865,6 +2731,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setNotifications(initialNotifications);
     setSettings(initialSettings);
     setCurrentInvoice(initialSales[0]);
+    setMenuItems(initialMenuItems);
+    setRestaurantTables(buildTables(8));
+    setRestaurantOrders([]);
+    setKitchenTickets([]);
+    setAlertLog({});
     toast({ type: "info", title: "Demo Data Reset to Defaults" });
   };
 
@@ -1895,6 +2766,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         recordSupplierPayment,
         purchases,
         addPurchase,
+        menuItems,
+        saveMenuItem,
+        deleteMenuItem,
+        restaurantTables,
+        setTableCount,
+        restaurantOrders,
+        kitchenTickets,
+        openRestaurantOrder,
+        updateOrderLines,
+        sendOrderToKitchen,
+        setTicketStatus,
+        cancelRestaurantOrder,
+        settleRestaurantOrder,
+        limitAlert,
+        dismissLimitAlert: () => setLimitAlert(null),
+        checkPersonalLimit,
+        jobs,
+        addJob,
+        updateJob,
+        addJobPayment,
+        collectJob,
+        deleteJob,
+        farmCrops,
+        addFarmCrop,
+        updateFarmCrop,
+        addFarmCost,
+        addFarmHarvest,
+        sellFarmHarvest,
+        deleteFarmCrop,
         expenses,
         addExpense,
         deleteExpense,
@@ -2007,11 +2907,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const newCamp: SMSCampaign = {
             ...c,
             id,
-            date: "Today, Just now",
+            date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
             status: "sent",
           };
           setSmsCampaigns(prev => [newCamp, ...prev]);
-          setSmsBalance(prev => Math.max(0, prev - c.recipientCount));
+          // A message longer than 160 characters goes out as several SMS
+          const parts = Math.max(1, Math.ceil((c.message || "").length / 160));
+          setSmsBalance(prev => Math.max(0, prev - c.recipientCount * parts));
           toast({
             type: "success",
             title: lang === "bn" ? "Wɔamane SMS Kampaen No!" : "SMS Campaign Sent!",
@@ -2039,12 +2941,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         courierParcels,
         bookCourierParcel: (parcel: Omit<CourierParcel, "id" | "trackingCode" | "date" | "status" | "codSettled">) => {
           const id = `PAR-${Math.floor(900 + Math.random() * 100)}`;
-          const trackingCode = `${parcel.courier.toUpperCase().slice(0, 3)}-BD-${Math.floor(10000 + Math.random() * 90000)}`;
+          const prefix: Record<string, string> = { steadfast: "YNG", pathao: "BLT", redx: "GLV", ecourier: "SWF" };
+          const trackingCode = `${prefix[parcel.courier] || "PCL"}-GH-${Math.floor(10000 + Math.random() * 90000)}`;
           const newParcel: CourierParcel = {
             ...parcel,
             id,
             trackingCode,
-            date: "Today, Just now",
+            date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
             status: "booked",
             codSettled: false,
           };
@@ -2108,14 +3011,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         },
         createPaymentLink: (customerName: string, amount: number, purpose: string) => {
           const id = `PLK-${Math.floor(8800 + Math.random() * 100)}`;
-          const linkUrl = `https://pay.sayhpro.com/l/kofi-${id.toLowerCase()}`;
+          const linkUrl = `https://pay.haid.app/l/kofi-${id.toLowerCase()}`;
           const newLink: PaymentLinkItem = {
             id,
             customerName,
             amount,
             linkUrl,
             purpose,
-            createdDate: "Today, Just now",
+            createdDate: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
             status: "pending",
           };
           setPaymentLinks(prev => [newLink, ...prev]);
@@ -2137,6 +3040,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // 4. Reselling actions
         resellProducts,
         toggleResellProduct: (id: string, mySellingPrice?: number) => {
+          const wasAdded = resellProducts.find(x => x.id === id)?.isAddedToStore;
           setResellProducts(prev => prev.map(p => {
             if (p.id === id) {
               const added = !p.isAddedToStore;
@@ -2153,8 +3057,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }));
           toast({
             type: "success",
-            title: lang === "bn" ? "Tɔn-Bio Nnoɔma No Ayɛ Foforɔ!" : "Resell Product Updated!",
-            message: "Store catalog updated with wholesale margin.",
+            title: wasAdded
+              ? lang === "bn" ? "Woayi afi wo dukan mu" : "Removed from your store"
+              : lang === "bn" ? "Wɔde agu wo dukan mu" : "Added to your store",
           });
         },
 

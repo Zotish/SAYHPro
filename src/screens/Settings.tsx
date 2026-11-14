@@ -1,93 +1,110 @@
-import { useState } from "react";
-import { Building2, Globe, Bell, Users, Shield, Printer, CreditCard, ChevronRight, Check, RotateCcw, Save, Download } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { useState, ReactNode } from "react";
+import { ChevronRight, Check } from "lucide-react";
+import { BUSINESS_TYPES, GHANA_TAX_RATES, useApp } from "../context/AppContext";
 import { toast } from "../components/Toast";
+import BottomSheet from "../components/BottomSheet";
 
 interface SettingsProps {
   lang: "en" | "bn";
   setLang: (l: "en" | "bn") => void;
 }
 
-const settingsSections = [
-  { id: "shop", icon: Building2, label: "Shop Information", labelBn: "Dukan Ho Nsɛm", color: "bg-em-50 text-ink" },
-  { id: "locale", icon: Globe, label: "Language & Region", labelBn: "Kasa & Mmantam", color: "bg-nv-50 text-ink" },
-  { id: "notifications", icon: Bell, label: "Notifications & Alerts", labelBn: "Nkaebɔ & Kɔkɔbɔ", color: "bg-ac-50 text-ink" },
-  { id: "print", icon: Printer, label: "Invoice & Print", labelBn: "Invois & Tintim", color: "bg-nv-100 text-ink" },
-  { id: "system", icon: Shield, label: "System & Demo Data", labelBn: "Nhyehyɛe & Nsɛm", color: "bg-red-50 text-ink" },
-];
+// One shared list (also used by onboarding) — includes restaurants, artisans and farmers
+const businessTypes: string[] = BUSINESS_TYPES.map(b => b.label);
 
-const businessTypes = [
-  "Grocery & Provisions / Nnoɔma Dukan",
-  "Boutique & Fashion / Ntoma & Ntadehyɛ",
-  "Electronics & Phones / Anyinam Nnoɔma",
-  "Pharmacy & Chemist / Nnuru Dukan",
-  "Hardware & Sanitary",
-  "Cosmetics & Beauty / Ahosiesie Nnoɔma",
-  "Mobile & Gadgets Shop",
-  "Wholesale / Nnoɔma Dodoɔ Tɔn",
-  "Supermarket & Mart / Dukan Kɛseɛ",
-];
+const field =
+  "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
+const label = "block text-xs font-semibold text-ink/70 mb-1.5";
+
+function Toggle({ on, onChange, label: aria }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button
+      role="switch"
+      aria-checked={on}
+      aria-label={aria}
+      onClick={() => onChange(!on)}
+      className={`relative w-11 h-6 rounded-full transition-colors flex-shrink-0 cursor-pointer ${on ? "bg-em-600" : "bg-nv-300"}`}
+    >
+      <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${on ? "translate-x-5" : ""}`} />
+    </button>
+  );
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h3 className="px-4 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink/45">{title}</h3>
+      <div className="bg-white rounded-2xl border border-nv-200 divide-y divide-nv-100 overflow-hidden">{children}</div>
+    </section>
+  );
+}
+
+function Row({ title, value, onClick, danger }: { title: string; value?: string; onClick: () => void; danger?: boolean }) {
+  return (
+    <button onClick={onClick} className="w-full min-h-12 px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 active:bg-nv-50 cursor-pointer">
+      <span className={`text-sm whitespace-nowrap flex-shrink-0 ${danger ? "text-ink font-semibold" : "text-ink font-medium"}`}>{title}</span>
+      <span className="flex-1 min-w-0 text-sm text-ink/50 truncate text-right">{value || ""}</span>
+      {!danger && <ChevronRight size={16} className="text-ink/25 flex-shrink-0" />}
+    </button>
+  );
+}
+
+function ToggleRow({ title, hint, on, onChange }: { title: string; hint?: string; on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="min-h-12 px-4 py-3 flex items-center gap-3">
+      <div className="flex-1 min-w-0">
+        <div className="text-sm font-medium text-ink">{title}</div>
+        {hint ? <div className="text-xs text-ink/50 mt-0.5 truncate">{hint}</div> : null}
+      </div>
+      <Toggle on={on} onChange={onChange} label={title} />
+    </div>
+  );
+}
 
 export default function Settings({ lang, setLang }: SettingsProps) {
-  const {
-    settings,
-    updateSettings,
-    resetToDefaultData,
-    products,
-    sales,
-    customers,
-    suppliers,
-    purchases,
-    expenses,
-    accounts,
-    employees,
-  } = useApp();
+  const { settings, updateSettings, resetToDefaultData, products, sales, customers, suppliers, purchases, expenses, accounts, employees } = useApp();
   const isBn = lang === "bn";
 
-  const [activeSection, setActiveSection] = useState("shop");
+  const [sheet, setSheet] = useState<"shop" | "footer" | "tin" | "reset" | null>(null);
 
-  // Local state for edits
+  // Shop details form (filled when the sheet opens)
   const [shopName, setShopName] = useState(settings.shopName);
   const [shopNameBn, setShopNameBn] = useState(settings.shopNameBn);
   const [ownerName, setOwnerName] = useState(settings.ownerName);
   const [businessType, setBusinessType] = useState(settings.businessType);
   const [phone, setPhone] = useState(settings.phone);
   const [address, setAddress] = useState(settings.address);
-  const [taxRate, setTaxRate] = useState(settings.taxRate);
-  const [currency, setCurrency] = useState(settings.currency);
-  const [autoPrint, setAutoPrint] = useState(settings.autoPrint);
-  const [soundEnabled, setSoundEnabled] = useState(settings.soundEnabled);
+  const [footer, setFooter] = useState(settings.receiptFooter || "");
+  const [tin, setTin] = useState(settings.tin || "");
 
-  const handleSaveShopInfo = (e: React.FormEvent) => {
-    e.preventDefault();
-    updateSettings({
-      shopName,
-      shopNameBn,
-      ownerName,
-      businessType,
-      phone,
-      address,
-      taxRate: Number(taxRate) || 0,
-      currency,
-      autoPrint,
-      soundEnabled,
-    });
+  const openShop = () => {
+    setShopName(settings.shopName);
+    setShopNameBn(settings.shopNameBn);
+    setOwnerName(settings.ownerName);
+    setBusinessType(settings.businessType);
+    setPhone(settings.phone);
+    setAddress(settings.address);
+    setSheet("shop");
   };
 
-  const handleExportData = () => {
+  const saveShop = () => {
+    if (!shopName.trim() || !ownerName.trim()) return;
+    updateSettings({
+      shopName: shopName.trim(),
+      shopNameBn: shopNameBn.trim() || shopName.trim(),
+      ownerName: ownerName.trim(),
+      businessType,
+      phone: phone.trim(),
+      address: address.trim(),
+    });
+    setSheet(null);
+  };
+
+  const exportBackup = () => {
     try {
-      const exportData = {
-        app: "SAYHPro Retail OS",
-        version: "2.0.0",
+      const data = {
+        app: "HAID",
         exportDate: new Date().toISOString(),
-        shop: {
-          name: settings.shopName,
-          nameBn: settings.shopNameBn,
-          owner: settings.ownerName,
-          phone: settings.phone,
-          address: settings.address,
-          currency: settings.currency,
-        },
         settings,
         products,
         sales,
@@ -98,297 +115,245 @@ export default function Settings({ lang, setLang }: SettingsProps) {
         accounts,
         employees,
       };
-
-      const jsonString = JSON.stringify(exportData, null, 2);
-      const blob = new Blob([jsonString], { type: "application/json" });
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      const safeShopName = (settings.shopName || "shop").toLowerCase().replace(/[^a-z0-9]/g, "-");
-      link.href = url;
-      link.download = `${safeShopName}-data-export-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-
-      toast({
-        type: "success",
-        title: isBn ? "Data No Akɔ Pɛpɛɛpɛ!" : "Data Exported Successfully!",
-        message: isBn
-          ? "Dukan nnoɔma, tɔn, akawnt ne atɔfoɔ data nyinaa akɔ JSON backup mu pɛpɛɛpɛ."
-          : "All shop products, sales, accounts, and customer data exported to JSON backup.",
-      });
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(settings.shopName || "shop").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast({ type: "success", title: isBn ? "Wɔde backup akɔ" : "Backup downloaded" });
     } catch {
-      toast({
-        type: "error",
-        title: isBn ? "Antumi Antwe Data No" : "Export Failed",
-        message: isBn ? "Mfomsoɔ bi sii berɛ a data no rekɔ." : "An error occurred while exporting data.",
-      });
+      toast({ type: "error", title: isBn ? "Antumi" : "Backup failed" });
     }
   };
 
   return (
-    <div className="p-4 sm:p-6 pb-24 lg:pb-8 space-y-6">
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-        {/* Settings Navigation Menu */}
-        <div className="bg-white rounded-2xl shadow-sm border border-nv-200 p-2.5 space-y-1 h-fit">
-          {settingsSections.map(s => (
-            <button
-              key={s.id}
-              onClick={() => setActiveSection(s.id)}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition-fast text-left
-                ${activeSection === s.id ? "bg-em-700 text-white font-bold shadow-xs" : "text-ink hover:bg-nv-50"}`}
-            >
-              <div className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${activeSection === s.id ? "bg-white/20 text-white" : s.color}`}>
-                <s.icon size={15} />
-              </div>
-              <span className="flex-1">{isBn ? s.labelBn : s.label}</span>
-              {activeSection === s.id && <ChevronRight size={14} />}
-            </button>
-          ))}
-        </div>
+    <div className="p-3 sm:p-6 pb-6 lg:pb-8">
+      <div className="max-w-2xl mx-auto space-y-5">
+        {/* Shop */}
+        <button onClick={openShop} className="w-full bg-white rounded-2xl border border-nv-200 p-4 flex items-center gap-3.5 text-left hover:bg-nv-50 cursor-pointer">
+          <div className="w-12 h-12 rounded-full bg-white border border-nv-200 text-ink/70 flex items-center justify-center text-base font-bold flex-shrink-0">
+            {(settings.shopName || "?").trim().charAt(0).toUpperCase()}
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="text-[15px] font-semibold text-ink truncate">{isBn ? settings.shopNameBn || settings.shopName : settings.shopName}</div>
+            <div className="text-xs text-ink/55 truncate mt-0.5">{settings.ownerName}</div>
+          </div>
+          <ChevronRight size={16} className="text-ink/25 flex-shrink-0" />
+        </button>
 
-        {/* Settings Content Area */}
-        <div className="lg:col-span-3 space-y-4">
-          {/* Shop Information */}
-          {activeSection === "shop" && (
-            <div className="bg-white rounded-3xl shadow-sm border border-nv-200 p-6 space-y-5">
-              <div className="border-b border-nv-100 pb-3">
-                <h3 className="font-display font-bold text-ink text-base">{isBn ? "Dukan Ho Nsɛm" : "Shop Information"}</h3>
-              </div>
+        <Group title={isBn ? "Dukan" : "Shop"}>
+          <Row
+            title={isBn ? "Adwuma" : "Business type"}
+            value={(() => {
+              const b = BUSINESS_TYPES.find(x => x.label === settings.businessType);
+              const short = (t: string) => t.replace(/\s*\(.*\)$/, "").replace(/\s*\/.*$/, "");
+              return b ? (isBn ? b.labelBn : short(b.label)) : short(settings.businessType || "");
+            })()}
+            onClick={openShop}
+          />
+          <Row title={isBn ? "Fon" : "Phone"} value={settings.phone} onClick={openShop} />
+          <Row title={isBn ? "Beaeɛ" : "Address"} value={settings.address} onClick={openShop} />
+        </Group>
 
-              <form onSubmit={handleSaveShopInfo} className="space-y-4 text-xs sm:text-sm">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block font-semibold text-ink mb-1.5">{isBn ? "Dukan Din (English)" : "Shop Name (English)"} *</label>
-                    <input
-                      type="text"
-                      required
-                      value={shopName}
-                      onChange={e => setShopName(e.target.value)}
-                      className="w-full border border-nv-200 rounded-xl px-3.5 py-2.5 focus:border-em-500 font-medium"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-ink mb-1.5">{isBn ? "Dukan Din (Twi / Akan)" : "Shop Name (Twi / Akan)"}</label>
-                    <input
-                      type="text"
-                      value={shopNameBn}
-                      onChange={e => setShopNameBn(e.target.value)}
-                      className="w-full border border-nv-200 rounded-xl px-3.5 py-2.5 focus:border-em-500 font-bn"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-ink mb-1.5">{isBn ? "Wura Din" : "Owner Name"} *</label>
-                    <input
-                      type="text"
-                      required
-                      value={ownerName}
-                      onChange={e => setOwnerName(e.target.value)}
-                      className="w-full border border-nv-200 rounded-xl px-3.5 py-2.5 focus:border-em-500 font-medium"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-ink mb-1.5">{isBn ? "Adwuma Ahosuo" : "Business Type"}</label>
-                    <select
-                      value={businessType}
-                      onChange={e => setBusinessType(e.target.value)}
-                      className="w-full border border-nv-200 rounded-xl px-3.5 py-2.5 bg-white focus:border-em-500"
-                    >
-                      {businessTypes.map(b => <option key={b} value={b}>{b}</option>)}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-ink mb-1.5">{isBn ? "Telefon Nɔma" : "Contact Phone"} *</label>
-                    <input
-                      type="tel"
-                      required
-                      value={phone}
-                      onChange={e => setPhone(e.target.value)}
-                      className="w-full border border-nv-200 rounded-xl px-3.5 py-2.5 focus:border-em-500 font-mono"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-ink mb-1.5">{isBn ? "Sika Nhyehyɛeɛ" : "Currency"}</label>
-                    <select
-                      value={currency}
-                      onChange={e => setCurrency(e.target.value)}
-                      className="w-full border border-nv-200 rounded-xl px-3.5 py-2.5 bg-white focus:border-em-500"
-                    >
-                      <option value="₵">₵ — Ghana Cedi</option>
-                      <option value="USD ($)">USD ($)</option>
-                    </select>
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label className="block font-semibold text-ink mb-1.5">{isBn ? "Dukan Beaeɛ" : "Shop Address"}</label>
-                    <textarea
-                      rows={2}
-                      value={address}
-                      onChange={e => setAddress(e.target.value)}
-                      className="w-full border border-nv-200 rounded-xl px-3.5 py-2 focus:border-em-500"
-                    />
-                  </div>
-                </div>
-
-                <div className="pt-3 border-t border-nv-100 flex justify-end">
-                  <button
-                    type="submit"
-                    className="flex items-center gap-2 px-6 py-2.5 bg-em-700 hover:bg-em-800 text-white rounded-xl font-bold shadow-md transition-fast"
-                  >
-                    <Save size={16} />
-                    <span>{isBn ? "Kora Nsesaeɛ So" : "Save Changes"}</span>
-                  </button>
-                </div>
-              </form>
+        <Group title={isBn ? "App" : "App"}>
+          <div className="min-h-12 px-4 py-2 flex items-center gap-3">
+            <span className="flex-1 text-sm font-medium text-ink">{isBn ? "Kasa" : "Language"}</span>
+            <div className="grid grid-cols-2 p-0.5 bg-nv-100 border border-nv-200 rounded-lg w-40 flex-shrink-0">
+              {([
+                { id: "en", label: "English" },
+                { id: "bn", label: "Twi" },
+              ] as const).map(l => (
+                <button
+                  key={l.id}
+                  onClick={() => setLang(l.id)}
+                  className={`py-1 rounded-md text-xs text-center cursor-pointer ${lang === l.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"}`}
+                >
+                  {l.label}
+                </button>
+              ))}
             </div>
+          </div>
+          <ToggleRow
+            title={isBn ? "Akorae a ɛso aba fam" : "Low-stock alerts"}
+            hint={isBn ? "Sɛ adeɛ ko min so a" : "When an item hits its minimum"}
+            on={settings.lowStockAlerts !== false}
+            onChange={v => updateSettings({ lowStockAlerts: v })}
+          />
+          <ToggleRow
+            title={isBn ? "Tɔn nnyigyei" : "Sale sound"}
+            hint={isBn ? "Nnyigyei bere a tɔn awie" : "Chime after each sale"}
+            on={!!settings.soundEnabled}
+            onChange={v => updateSettings({ soundEnabled: v })}
+          />
+        </Group>
+
+        <Group title={isBn ? "Rasiid & takisi" : "Receipts & tax"}>
+          <Row
+            title={isBn ? "Rasiid ase asɛm" : "Receipt message"}
+            value={settings.receiptFooter || "Thank you for shopping with us! Medaase!"}
+            onClick={() => {
+              setFooter(settings.receiptFooter || "Thank you for shopping with us! Medaase!");
+              setSheet("footer");
+            }}
+          />
+          <ToggleRow
+            title={isBn ? "Wɔakyerɛw VAT wɔ GRA" : "VAT registered"}
+            hint={`VAT ${GHANA_TAX_RATES.vat}%, NHIL ${GHANA_TAX_RATES.nhil}%, GETFund ${GHANA_TAX_RATES.getfund}%`}
+            on={!!settings.vatRegistered}
+            onChange={v => updateSettings({ vatRegistered: v })}
+          />
+          {settings.vatRegistered && (
+            <Row
+              title="TIN"
+              value={settings.tin || (isBn ? "Ka ho" : "Add")}
+              onClick={() => {
+                setTin(settings.tin || "");
+                setSheet("tin");
+              }}
+            />
           )}
+        </Group>
 
-          {/* Language & Region */}
-          {activeSection === "locale" && (
-            <div className="bg-white rounded-3xl shadow-sm border border-nv-200 p-6 space-y-4">
-              <div className="border-b border-nv-100 pb-3">
-                <h3 className="font-display font-bold text-ink text-base">{isBn ? "Kasa & Mfiridwuma Nhyehyɛeɛ" : "Language & Locale Settings"}</h3>
-              </div>
-
-              <div className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setLang("en")}
-                    className={`p-4 rounded-2xl border-2 text-left transition-fast flex items-center justify-between
-                      ${lang === "en" ? "border-em-500 bg-em-50/50 shadow-sm" : "border-nv-200 hover:border-nv-300"}`}
-                  >
-                    <div>
-                      <div className="font-bold text-ink">English (Ghana)</div>
-                      <div className="text-xs text-ink">Default interface language</div>
-                    </div>
-                    {lang === "en" && <Check className="text-ink" size={18} />}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setLang("bn")}
-                    className={`p-4 rounded-2xl border-2 text-left transition-fast flex items-center justify-between
-                      ${lang === "bn" ? "border-em-500 bg-em-50/50 shadow-sm" : "border-nv-200 hover:border-nv-300"}`}
-                  >
-                    <div>
-                      <div className="font-bold text-ink font-bn">Twi / Akan (Ghana)</div>
-                      <div className="text-xs text-ink font-bn">Kasa titiriw a wɔka wɔ Ghana (Twi/Akan interface)</div>
-                    </div>
-                    {lang === "bn" && <Check className="text-ink" size={18} />}
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Notifications */}
-          {activeSection === "notifications" && (
-            <div className="bg-white rounded-3xl shadow-sm border border-nv-200 p-6 space-y-4">
-              <div className="border-b border-nv-100 pb-3">
-                <h3 className="font-display font-bold text-ink text-base">{isBn ? "Nkaebɔ & Kɔkɔbɔ" : "Alert Preferences"}</h3>
-              </div>
-
-              <div className="space-y-3">
-                {[
-                  { title: "Low Stock Warning Alerts", desc: "Notify when products reach or drop below minimum stock quantity", checked: true },
-                  { title: "Customer Due Payment Reminders", desc: "Highlight accounts with dues overdue past 7 days", checked: true },
-                  { title: "POS Sale Sound Chime", desc: "Play positive sound on successful checkout", checked: soundEnabled, toggle: () => setSoundEnabled(!soundEnabled) },
-                ].map((n, i) => (
-                  <div key={i} className="flex items-center justify-between p-3.5 bg-nv-50 rounded-2xl">
-                    <div>
-                      <div className="font-semibold text-xs sm:text-sm text-ink">{n.title}</div>
-                      <div className="text-xs text-ink">{n.desc}</div>
-                    </div>
-                    <input
-                      type="checkbox"
-                      defaultChecked={n.checked}
-                      onChange={n.toggle}
-                      className="w-5 h-5 accent-em-600 rounded cursor-pointer"
-                    />
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Printing & Invoices */}
-          {activeSection === "print" && (
-            <div className="bg-white rounded-3xl shadow-sm border border-nv-200 p-6 space-y-4">
-              <div className="border-b border-nv-100 pb-3">
-                <h3 className="font-display font-bold text-ink text-base">{isBn ? "Tintim Nhyehyɛeɛ" : "Printer Configuration"}</h3>
-              </div>
-
-              <div className="space-y-3 text-xs sm:text-sm">
-                <div className="flex items-center justify-between p-3.5 bg-nv-50 rounded-2xl">
-                  <div>
-                    <div className="font-semibold text-ink">{isBn ? "Bue Tintim adaka tɔn akyi" : "Auto-open Print dialog after POS sale"}</div>
-                    <div className="text-xs text-ink">Automatically launches printer prompt on checkout completion</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={autoPrint}
-                    onChange={e => setAutoPrint(e.target.checked)}
-                    className="w-5 h-5 accent-em-600 rounded cursor-pointer"
-                  />
-                </div>
-
-                <div className="p-3.5 bg-nv-50 rounded-2xl space-y-2">
-                  <div className="font-semibold text-ink">{isBn ? "Kasaa Aseɛ Asɛm" : "Receipt Footer Message"}</div>
-                  <input
-                    type="text"
-                    defaultValue="Thank you for shopping with us! Please come again."
-                    className="w-full border border-nv-200 rounded-xl px-3 py-2 bg-white"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* System & Demo Data Reset */}
-          {activeSection === "system" && (
-            <div className="bg-white rounded-3xl shadow-sm border border-nv-200 p-6 space-y-4">
-              <div className="border-b border-nv-100 pb-3">
-                <h3 className="font-display font-bold text-ink text-base">{isBn ? "Nsɛm Nhyehyɛeɛ" : "Data Management"}</h3>
-              </div>
-
-              <div className="p-4 bg-red-50 border border-red-200 rounded-2xl space-y-3">
-                <div>
-                  <h4 className="font-bold text-ink text-sm">{isBn ? "San Hyɛ Data Nyinaa Aseɛ" : "Reset Data to Initial Demo State"}</h4>
-                  <p className="text-xs text-ink mt-0.5">
-                    {isBn ? "Eyi bɛsan ahyɛ nnoɔma, tɔn, akawnt ne atɔfoɔ data nyinaa aseɛ akɔ demo mu." : "This will reset all products, sales, accounts, and dues back to initial demo seeds."}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={resetToDefaultData}
-                    className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold transition-fast shadow-sm flex items-center gap-1.5"
-                  >
-                    <RotateCcw size={14} />
-                    <span>{isBn ? "San Hyɛ Demo Data Aseɛ" : "Reset All Demo Data"}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleExportData}
-                    className="px-4 py-2 bg-em-700 hover:bg-em-800 text-white rounded-xl text-xs font-bold transition-fast shadow-sm flex items-center gap-1.5"
-                  >
-                    <Download size={14} />
-                    <span>{isBn ? "Twe Data No Gu Hɔ" : "Export Data"}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+        <Group title={isBn ? "Nsɛm" : "Data"}>
+          <Row title={isBn ? "Twe backup" : "Download backup"} onClick={exportBackup} />
+          <Row title={isBn ? "San hyɛ demo data aseɛ" : "Reset demo data"} onClick={() => setSheet("reset")} danger />
+        </Group>
       </div>
+
+      {/* ---------------- Shop details ---------------- */}
+      <BottomSheet
+        open={sheet === "shop"}
+        onClose={() => setSheet(null)}
+        title={isBn ? "Dukan ho nsɛm" : "Shop details"}
+        footer={
+          <button
+            onClick={saveShop}
+            disabled={!shopName.trim() || !ownerName.trim()}
+            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Check size={18} /> {isBn ? "Kora" : "Save"}
+          </button>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label className={label}>{isBn ? "Dukan din" : "Shop name"}</label>
+            <input value={shopName} onChange={e => setShopName(e.target.value)} className={field} />
+          </div>
+          <div>
+            <label className={label}>
+              {isBn ? "Dukan din (Twi)" : "Shop name in Twi"} <span className="font-normal text-ink/40">({isBn ? "sɛ ɛwɔ hɔ" : "optional"})</span>
+            </label>
+            <input value={shopNameBn} onChange={e => setShopNameBn(e.target.value)} className={field} />
+          </div>
+          <div>
+            <label className={label}>{isBn ? "Wura din" : "Owner name"}</label>
+            <input value={ownerName} onChange={e => setOwnerName(e.target.value)} className={field} />
+          </div>
+          <div>
+            <label className={label}>{isBn ? "Adwuma ahosuo" : "Type of business"}</label>
+            <select value={businessType} onChange={e => setBusinessType(e.target.value)} className={`${field} cursor-pointer`}>
+              {!businessTypes.includes(businessType) && businessType && <option value={businessType}>{businessType}</option>}
+              {businessTypes.map(b => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={label}>{isBn ? "Fon nɔma" : "Phone"}</label>
+            <input type="tel" inputMode="tel" value={phone} onChange={e => setPhone(e.target.value)} className={`${field} num`} />
+          </div>
+          <div>
+            <label className={label}>{isBn ? "Beaeɛ" : "Address"}</label>
+            <input value={address} onChange={e => setAddress(e.target.value)} className={field} />
+          </div>
+        </div>
+      </BottomSheet>
+
+      {/* ---------------- Receipt message ---------------- */}
+      <BottomSheet
+        open={sheet === "footer"}
+        onClose={() => setSheet(null)}
+        title={isBn ? "Rasiid ase asɛm" : "Receipt message"}
+        subtitle={isBn ? "Ɛda rasiid biara ase" : "Printed at the bottom of every receipt"}
+        footer={
+          <button
+            onClick={() => {
+              updateSettings({ receiptFooter: footer.trim() });
+              setSheet(null);
+            }}
+            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Check size={18} /> {isBn ? "Kora" : "Save"}
+          </button>
+        }
+      >
+        <textarea
+          rows={3}
+          maxLength={120}
+          value={footer}
+          onChange={e => setFooter(e.target.value)}
+          placeholder="Thank you for shopping with us! Medaase!"
+          className="w-full px-3 py-2.5 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden resize-none"
+        />
+        <div className="text-right text-[11px] text-ink/40 mt-1">{footer.length}/120</div>
+      </BottomSheet>
+
+      {/* ---------------- TIN ---------------- */}
+      <BottomSheet
+        open={sheet === "tin"}
+        onClose={() => setSheet(null)}
+        title="TIN"
+        subtitle={isBn ? "Wo GRA takisi nɔma" : "Your GRA taxpayer number, shown on receipts"}
+        footer={
+          <button
+            onClick={() => {
+              updateSettings({ tin: tin.trim() });
+              setSheet(null);
+            }}
+            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Check size={18} /> {isBn ? "Kora" : "Save"}
+          </button>
+        }
+      >
+        <input value={tin} onChange={e => setTin(e.target.value.toUpperCase())} placeholder="C0001234567" className={`${field} num`} />
+      </BottomSheet>
+
+      {/* ---------------- Reset ---------------- */}
+      <BottomSheet
+        open={sheet === "reset"}
+        onClose={() => setSheet(null)}
+        title={isBn ? "San hyɛ demo data aseɛ?" : "Reset demo data?"}
+        footer={
+          <div className="flex gap-2">
+            <button onClick={() => setSheet(null)} className="flex-1 h-12 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
+              {isBn ? "Gyae" : "Cancel"}
+            </button>
+            <button
+              onClick={() => {
+                resetToDefaultData();
+                setSheet(null);
+              }}
+              className="flex-1 h-12 rounded-xl bg-ink hover:bg-ink/85 text-white text-sm font-bold cursor-pointer"
+            >
+              {isBn ? "San hyɛ aseɛ" : "Reset"}
+            </button>
+          </div>
+        }
+      >
+        <p className="text-sm text-ink/70 leading-relaxed">
+          {isBn
+            ? "Nnoɔma, tɔn, akawnt, atɔfoɔ ne ka nyinaa bɛsan akɔ demo mu. Wontumi nsan nnya deɛ wode kaa ho."
+            : "All products, sales, accounts, customers and expenses go back to the demo data. Anything you added will be lost — download a backup first if you need it."}
+        </p>
+      </BottomSheet>
     </div>
   );
 }

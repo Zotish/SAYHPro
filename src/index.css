@@ -137,6 +137,16 @@ table td, table th { font-variant-numeric: tabular-nums; }
 *::-webkit-scrollbar-track { background: transparent; }
 *::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 99px; }
 
+/* Hidden scrollbar for horizontally scrolling chip / tab rows on phones.
+   Unlayered so it beats the global thin-scrollbar rule above. */
+.no-scrollbar, .scrollbar-none { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar, .scrollbar-none::-webkit-scrollbar { display: none; }
+
+/* iOS Safari zooms the page into any field under 16px — keep inputs at 16px on phones. */
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: 16px; }
+}
+
 /* --------------------------------------------------------------------------
    Rule 3: the brand colour lives on icon hover.
 
@@ -178,4 +188,24 @@ button:focus-visible, a:focus-visible {
 @media print {
   .no-print { display: none !important; }
   body { background: white; }
+
+  /* When a page marks a .print-area, print only that (receipts / invoices) */
+  body:has(.print-area) * { visibility: hidden !important; }
+  body:has(.print-area) .print-area,
+  body:has(.print-area) .print-area * { visibility: visible !important; }
+  body:has(.print-area) .h-screen,
+  body:has(.print-area) .overflow-hidden,
+  body:has(.print-area) .overflow-y-auto { overflow: visible !important; height: auto !important; }
+  .print-area {
+    position: absolute !important;
+    left: 0;
+    top: 0;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+  }
+  .print-area.print-thermal { width: 80mm !important; max-width: 80mm !important; padding: 4mm !important; }
+  .print-area.print-a4 { width: 100% !important; max-width: none !important; }
+  @page { margin: 8mm; }
 }
