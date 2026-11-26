@@ -1,15 +1,20 @@
 {
   "name": "HAID",
   "short_name": "HAID",
-  "description": "Smart Retail, Online Store & PWA Management Platform",
-  "start_url": "/?screen=storefront",
+  "description": "Sales, stock, dues and money for your shop",
+  "id": "/",
+  "start_url": "/",
   "scope": "/",
-  "id": "/?screen=storefront",
   "display": "standalone",
-  "orientation": "any",
+  "orientation": "portrait",
   "background_color": "#FFFFFF",
-  "theme_color": "#84d8d8",
-  "categories": ["shopping", "business", "lifestyle"],
+  "theme_color": "#FFFFFF",
+  "lang": "en",
+  "categories": [
+    "business",
+    "finance",
+    "productivity"
+  ],
   "icons": [
     {
       "src": "/icons/icon-192.png",
@@ -44,39 +49,52 @@
   ],
   "shortcuts": [
     {
-      "name": "Online Storefront",
-      "short_name": "Store",
-      "description": "Online customer e-commerce store",
-      "url": "/?screen=storefront",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+      "name": "New sale",
+      "short_name": "Sell",
+      "url": "/?screen=pos",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     },
     {
-      "name": "POS / New Sale",
-      "short_name": "New Sale",
-      "description": "Quickly start a new retail POS transaction",
-      "url": "/?screen=pos",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+      "name": "Stock",
+      "short_name": "Stock",
+      "url": "/?screen=inventory",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     },
     {
       "name": "Customer Dues",
       "short_name": "Dues",
-      "description": "View outstanding customer dues and collect payments",
       "url": "/?screen=dues",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     },
     {
-      "name": "Products & Stock",
-      "short_name": "Products",
-      "description": "View inventory and stock levels",
-      "url": "/?screen=products",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
-    },
-    {
-      "name": "Reports & P&L",
-      "short_name": "Reports",
-      "description": "View profit and loss financial statements",
-      "url": "/?screen=reports",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+      "name": "Expenses",
+      "short_name": "Expenses",
+      "url": "/?screen=expenses",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

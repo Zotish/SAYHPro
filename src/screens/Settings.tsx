@@ -3,10 +3,12 @@ import { ChevronRight, Check } from "lucide-react";
 import { BUSINESS_TYPES, GHANA_TAX_RATES, useApp } from "../context/AppContext";
 import { toast } from "../components/Toast";
 import BottomSheet from "../components/BottomSheet";
+import { OPEN_INSTALL_EVENT, useInstallMode } from "../utils/pwaInstall";
 
 interface SettingsProps {
   lang: "en" | "bn";
   setLang: (l: "en" | "bn") => void;
+  onLogout?: () => void;
 }
 
 // One shared list (also used by onboarding) — includes restaurants, artisans and farmers
@@ -61,9 +63,10 @@ function ToggleRow({ title, hint, on, onChange }: { title: string; hint?: string
   );
 }
 
-export default function Settings({ lang, setLang }: SettingsProps) {
+export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
   const { settings, updateSettings, resetToDefaultData, products, sales, customers, suppliers, purchases, expenses, accounts, employees } = useApp();
   const isBn = lang === "bn";
+  const installMode = useInstallMode();
 
   const [sheet, setSheet] = useState<"shop" | "footer" | "tin" | "reset" | null>(null);
 
@@ -189,6 +192,7 @@ export default function Settings({ lang, setLang }: SettingsProps) {
             on={!!settings.soundEnabled}
             onChange={v => updateSettings({ soundEnabled: v })}
           />
+          {installMode && <Row title={isBn ? "Fa app no hyɛ so" : "Install app"} onClick={() => window.dispatchEvent(new Event(OPEN_INSTALL_EVENT))} />}
         </Group>
 
         <Group title={isBn ? "Rasiid & takisi" : "Receipts & tax"}>
@@ -221,6 +225,7 @@ export default function Settings({ lang, setLang }: SettingsProps) {
         <Group title={isBn ? "Nsɛm" : "Data"}>
           <Row title={isBn ? "Twe backup" : "Download backup"} onClick={exportBackup} />
           <Row title={isBn ? "San hyɛ demo data aseɛ" : "Reset demo data"} onClick={() => setSheet("reset")} danger />
+          {onLogout && <Row title={isBn ? "Pue" : "Sign out"} onClick={onLogout} danger />}
         </Group>
       </div>
 

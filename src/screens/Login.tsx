@@ -1,264 +1,438 @@
-import { useState } from "react";
-import { Phone, Mail, ArrowRight, RefreshCw, Eye, EyeOff, Building2, ChevronLeft, Check } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Eye, EyeOff, Fingerprint } from "lucide-react";
+import {
+  type PasskeyResult,
+  MIN_PASSWORD,
+  checkPassword,
+  formatGhPhone,
+  hasPasskey,
+  hasPassword,
+  isValidGhMobile,
+  loginWithPasskey,
+  normalizeGhPhone,
+  registerPasskey,
+  savePassword,
+  sendCode,
+  verifyCode,
+} from "../utils/auth";
 
 interface LoginProps {
   lang: "en" | "bn";
-  setLang: (l: "en" | "bn") => void;
-  onLogin: () => void;
+  /** Is this number already registered? */
+  isKnown: (phone: string) => boolean;
+  /** Number last used on this device: opens straight on its login. */
+  initialPhone?: string | null;
+  /** Called once the user has proved who they are. */
+  onVerified: (phone: string) => void;
 }
 
-type Mode = "login" | "register" | "otp" | "forgot";
+type Step = "phone" | "code" | "password" | "create" | "passkey";
+type CodeFor = "signup" | "reset" | "setup";
 
-export default function Login({ lang, setLang, onLogin }: LoginProps) {
-  const [mode, setMode] = useState<Mode>("login");
-  const [loginMethod, setLoginMethod] = useState<"phone" | "email">("phone");
-  const [showPass, setShowPass] = useState(false);
-  const [otp, setOtp] = useState(["", "", "", "", "", ""]);
+const RESEND_SECONDS = 30;
+const btnPrimary =
+  "w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed";
+// The glow sits on the whole box, not the inner input (the global input focus style is turned off here)
+const fieldBox =
+  "flex items-center h-12 rounded-xl border bg-nv-50 focus-within:bg-white focus-within:ring-3 focus-within:ring-em-600/10 transition-colors";
+
+/**
+ * Sign up: phone → SMS code → password → fingerprint (optional) → shop setup.
+ * Log in:  phone → password, or fingerprint. Forgot password goes through an SMS code.
+ */
+export default function Login({ lang, isKnown, initialPhone, onVerified }: LoginProps) {
   const isBn = lang === "bn";
+  const returning = !!initialPhone && isKnown(initialPhone) && hasPassword(initialPhone);
 
-  const handleOtpChange = (val: string, idx: number) => {
-    const next = [...otp];
-    next[idx] = val.slice(-1);
-    setOtp(next);
-    if (val && idx < 5) {
-      const el = document.getElementById(`otp-${idx + 1}`);
-      el?.focus();
-    }
+  const [mode, setMode] = useState<"login" | "signup">(returning ? "login" : "signup");
+  const [step, setStep] = useState<Step>(returning ? "password" : "phone");
+  const [codeFor, setCodeFor] = useState<CodeFor>("signup");
+  const [phone, setPhone] = useState(returning ? initialPhone! : "");
+  const [touched, setTouched] = useState(false);
+  const [notice, setNotice] = useState<"" | "notFound" | "exists">("");
+  const [code, setCode] = useState("");
+  const [codeError, setCodeError] = useState(false);
+  const [wait, setWait] = useState(0);
+  const [password, setPassword] = useState("");
+  const [showPw, setShowPw] = useState(false);
+  const [pwError, setPwError] = useState(false);
+  const [passkeyError, setPasskeyError] = useState<"" | Exclude<PasskeyResult, "ok">>("");
+  const [busy, setBusy] = useState(false);
+  const codeRef = useRef<HTMLInputElement>(null);
+  const autoTried = useRef("");
+
+  const p = normalizeGhPhone(phone);
+  const valid = isValidGhMobile(phone);
+  const showPhoneError = touched && p.length > 0 && !valid;
+  const canFingerprint = step === "password" && hasPasskey(p);
+
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = window.setTimeout(() => setWait(w => w - 1), 1000);
+    return () => window.clearTimeout(t);
+  }, [wait]);
+
+  useEffect(() => {
+    if (step === "code") codeRef.current?.focus();
+  }, [step]);
+
+  // Returning user with fingerprint on: ask for it straight away (once per number)
+  useEffect(() => {
+    if (step !== "password" || !hasPasskey(p) || autoTried.current === p) return;
+    autoTried.current = p;
+    fingerprintLogin();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, p]);
+
+  const go = (next: Step) => {
+    setPassword("");
+    setShowPw(false);
+    setPwError(false);
+    setStep(next);
   };
 
+  const startCode = async (purpose: CodeFor) => {
+    setBusy(true);
+    await sendCode(p);
+    setBusy(false);
+    setCodeFor(purpose);
+    setCode("");
+    setCodeError(false);
+    setWait(RESEND_SECONDS);
+    go("code");
+  };
+
+  const submitPhone = async () => {
+    setTouched(true);
+    if (!valid || busy) return;
+    const known = isKnown(p);
+    if (mode === "login") {
+      if (!known) return setNotice("notFound");
+      return hasPassword(p) ? go("password") : startCode("setup");
+    }
+    if (known && hasPassword(p)) return setNotice("exists");
+    startCode(known ? "setup" : "signup");
+  };
+
+  const submitCode = async (value = code) => {
+    if (value.length !== 6 || busy) return;
+    setBusy(true);
+    const ok = await verifyCode(p, value);
+    setBusy(false);
+    if (ok) go("create");
+    else setCodeError(true);
+  };
+
+  const onCodeChange = (v: string) => {
+    const digits = v.replace(/\D/g, "").slice(0, 6);
+    setCode(digits);
+    setCodeError(false);
+    if (digits.length === 6) submitCode(digits);
+  };
+
+  const resend = async () => {
+    if (wait > 0) return;
+    await sendCode(p);
+    setCode("");
+    setWait(RESEND_SECONDS);
+    codeRef.current?.focus();
+  };
+
+  const submitPassword = async () => {
+    if (!password || busy) return;
+    setBusy(true);
+    const ok = await checkPassword(p, password);
+    setBusy(false);
+    if (ok) onVerified(p);
+    else setPwError(true);
+  };
+
+  const fingerprintLogin = async () => {
+    setBusy(true);
+    const ok = await loginWithPasskey(p);
+    setBusy(false);
+    if (ok) onVerified(p);
+  };
+
+  const createPassword = async () => {
+    if (password.length < MIN_PASSWORD || busy) return;
+    setBusy(true);
+    await savePassword(p, password);
+    setBusy(false);
+    // Always offer it; if this device or link can't do it, "Turn on" says why
+    if (!hasPasskey(p)) {
+      setPasskeyError("");
+      go("passkey");
+    } else onVerified(p);
+  };
+
+  const turnOnFingerprint = async () => {
+    setBusy(true);
+    const result = await registerPasskey(p, "");
+    setBusy(false);
+    if (result === "ok") onVerified(p);
+    else setPasskeyError(result);
+  };
+
+  const back = () => {
+    if (step === "code" || step === "create") go(codeFor === "reset" ? "password" : "phone");
+    else go("phone");
+  };
+
+  const switchMode = () => {
+    setMode(mode === "signup" ? "login" : "signup");
+    setNotice("");
+  };
+
+  const title = {
+    phone: mode === "login" ? (isBn ? "Wura mu" : "Login") : isBn ? "Kyerɛw wo din" : "Sign up",
+    code: isBn ? "Hyɛ koodu no" : "Enter code",
+    password: isBn ? "Wura mu" : "Login",
+    create: codeFor === "reset" ? (isBn ? "Password foforɔ" : "New password") : isBn ? "Yɛ password" : "Create password",
+    passkey: isBn ? "Fa nsateaa wura mu?" : "Use fingerprint to log in?",
+  }[step];
+
+  const passwordField = (autoComplete: string, onEnter: () => void) => (
+    <div className={`${fieldBox} ${pwError ? "border-ink" : "border-nv-200 focus-within:border-em-600"}`}>
+      <input
+        id="auth-password"
+        type={showPw ? "text" : "password"}
+        value={password}
+        onChange={e => {
+          setPassword(e.target.value);
+          setPwError(false);
+        }}
+        onKeyDown={e => e.key === "Enter" && (e.preventDefault(), onEnter())}
+        autoComplete={autoComplete}
+        autoFocus
+        placeholder={isBn ? "Password" : "Password"}
+        className="flex-1 min-w-0 h-full px-3.5 bg-transparent focus:shadow-none! text-base text-ink focus:outline-hidden"
+      />
+      <button
+        type="button"
+        onClick={() => setShowPw(v => !v)}
+        aria-label={showPw ? "Hide password" : "Show password"}
+        className="h-full px-3.5 text-ink/45 hover:text-ink cursor-pointer"
+      >
+        {showPw ? <EyeOff size={18} /> : <Eye size={18} />}
+      </button>
+    </div>
+  );
+
   return (
-    <div className="min-h-screen flex" style={{ background: "#052E16" }}>
-      {/* Left branding panel */}
-      <div className="hidden lg:flex flex-col justify-between w-1/2 p-12">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-em-400 flex items-center justify-center">
-            <Building2 size={20} className="text-ink" />
-          </div>
-          <span className="font-display font-bold text-white text-xl">HAID</span>
-        </div>
+    <div className="relative min-h-screen bg-white sm:bg-nv-50">
+      {step !== "phone" && step !== "passkey" && (
+        <button
+          type="button"
+          onClick={back}
+          aria-label={isBn ? "San kɔ akyi" : "Back"}
+          className="absolute top-3 left-2 sm:left-4 w-10 h-10 rounded-full flex items-center justify-center text-ink hover:bg-nv-100 cursor-pointer"
+        >
+          <ArrowLeft size={18} />
+        </button>
+      )}
 
-        <div>
-          <h1 className="font-display text-4xl font-bold text-white leading-tight mb-4">
-            {isBn ? "Wo dukan akontabuo\nwɔ wo nsa mu." : "Your shop,\nright in your hands."}
-          </h1>
-          <p className="text-em-200 text-lg mb-8">
-            {isBn ? "Tɔn, tɔ, aka ne MTN MoMo — biribiara wɔ faako baako." : "Sales, purchases, dues, and Mobile Money — all in one place."}
-          </p>
+      <div className="min-h-screen flex items-start justify-center px-6 pt-[16vh] sm:pt-[18vh] pb-12">
+        <form
+          noValidate
+          onSubmit={e => e.preventDefault()}
+          className="w-full max-w-sm sm:bg-white sm:rounded-3xl sm:border sm:border-nv-200 sm:shadow-sm sm:p-8"
+        >
+          <div className="font-display text-2xl font-extrabold tracking-tight text-em-700 text-center mb-10">HAID</div>
 
-          <div className="space-y-4">
-            {[
-              { emoji: "📦", text: isBn ? "Akorae Sohwɛ a Ɛyɛ Nnam" : "Smart inventory management" },
-              { emoji: "💰", text: isBn ? "Aka & Bosea Nhyehyɛeɛ" : "Digital customer credit & dues" },
-              { emoji: "📊", text: isBn ? "Mfasoɔ ne Nkogu Amanneɛbɔ" : "Simple profit & loss reports" },
-              { emoji: "🏪", text: isBn ? "Firi provisions kɔsi wholesale — Ghana dukan nyinaa" : "For provisions to wholesale — made for Ghana retail" },
-            ].map((f, i) => (
-              <div key={i} className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center text-sm">{f.emoji}</div>
-                <span className="text-em-100 text-sm">{f.text}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <p className="text-em-400 text-xs">© 2026 HAID · Made for Ghana 🇬🇭</p>
-      </div>
-
-      {/* Right form panel */}
-      <div className="flex-1 lg:w-1/2 flex items-center justify-center p-6">
-        <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl p-8">
-          {/* Logo mobile */}
-          <div className="flex lg:hidden items-center gap-2 mb-6">
-            <div className="w-8 h-8 rounded-lg bg-em-700 flex items-center justify-center">
-              <Building2 size={15} className="text-white" />
-            </div>
-            <span className="font-display font-bold text-ink">HAID</span>
-          </div>
-
-          {/* Lang switcher */}
-          <div className="flex justify-end mb-4">
-            <button onClick={() => setLang(isBn ? "en" : "bn")}
-              className="text-xs px-3 py-1.5 border border-nv-200 rounded-lg text-ink hover:border-em-400 transition-fast font-medium">
-              {isBn ? "EN" : "Twi (Akan)"}
-            </button>
-          </div>
-
-          {/* OTP screen */}
-          {mode === "otp" && (
-            <div>
-              <button onClick={() => setMode("login")} className="flex items-center gap-1.5 text-ink text-sm mb-5 hover:text-ink transition-fast">
-                <ChevronLeft size={14} /> {isBn ? "San Kɔ Akyi" : "Back"}
-              </button>
-              <div className="text-center mb-6">
-                <div className="w-14 h-14 rounded-2xl flex items-center justify-center mx-auto mb-3">
-                  <Phone size={24} className="text-ink" />
-                </div>
-                <h2 className="font-display text-xl font-bold text-ink mb-1">{isBn ? "Hwɛ OTP Nɔmba No" : "Verify OTP"}</h2>
-                <p className="text-ink text-sm">{isBn ? "Yɛasoma OTP akɔ 024 412 3456 so" : "OTP sent to +233 24 412 3456"}</p>
-              </div>
-              <div className="flex gap-2 justify-center mb-6">
-                {otp.map((d, i) => (
-                  <input
-                    key={i}
-                    id={`otp-${i}`}
-                    type="text"
-                    maxLength={1}
-                    value={d}
-                    onChange={e => handleOtpChange(e.target.value, i)}
-                    className="num w-11 h-12 text-center text-xl font-bold border-2 border-nv-200 rounded-xl focus:border-em-500 focus:bg-em-50 transition-fast"
-                  />
-                ))}
-              </div>
-              <button onClick={onLogin}
-                className="w-full py-3 bg-em-700 text-white rounded-xl font-semibold hover:bg-em-800 transition-fast">
-                {isBn ? "Hwɛ Mu & Wura Mu" : "Verify & Sign In"}
-              </button>
-              <p className="text-center text-xs text-ink mt-3">
-                {isBn ? "Wonnyae OTP? " : "Didn't receive? "}
-                <button className="text-ink font-semibold hover:underline">{isBn ? "Soma बायो Bio" : "Resend"}</button>
-              </p>
+          {step === "passkey" && (
+            <div className="flex justify-center mb-5">
+              <span className="w-16 h-16 rounded-full bg-em-50 border border-em-200 flex items-center justify-center text-em-700">
+                <Fingerprint size={30} />
+              </span>
             </div>
           )}
 
-          {/* Login screen */}
-          {mode === "login" && (
-            <div>
-              <h2 className="font-display text-2xl font-bold text-ink mb-1">{isBn ? "Akwaaba, Wura Mu" : "Welcome back"}</h2>
-              <p className="text-ink text-sm mb-6">{isBn ? "Fa wo fon nɔmba wura wo dukan akawnt mu" : "Sign in to your shop account"}</p>
+          <h1 className="font-display font-bold text-xl text-ink text-center">{title}</h1>
 
-              {/* Method toggle */}
-              <div className="flex gap-1 bg-nv-100 rounded-xl p-1 mb-5">
-                {[
-                  { id: "phone" as const, label: isBn ? "Fon Nɔmba" : "Phone", icon: Phone },
-                  { id: "email" as const, label: isBn ? "Imele" : "Email", icon: Mail },
-                ].map(m => (
-                  <button key={m.id} onClick={() => setLoginMethod(m.id)}
-                    className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-medium transition-fast
-                      ${loginMethod === m.id ? "bg-white shadow-sm text-ink font-bold" : "text-ink hover:text-ink"}`}>
-                    <m.icon size={14} />
-                    {m.label}
+          {/* 1. Phone */}
+          {step === "phone" && (
+            <>
+              <label htmlFor="auth-phone" className="block text-xs font-semibold text-ink/70 mt-6 mb-1.5">
+                {isBn ? "Fon nɔma" : "Phone number"}
+              </label>
+              <div className={`${fieldBox} ${showPhoneError ? "border-ink" : "border-nv-200 focus-within:border-em-600"}`}>
+                <span className="flex items-center gap-1.5 pl-3.5 pr-3 h-full border-r border-nv-200 text-sm font-medium text-ink flex-shrink-0">
+                  <span aria-hidden>🇬🇭</span> +233
+                </span>
+                <input
+                  id="auth-phone"
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  autoFocus
+                  value={formatGhPhone(phone)}
+                  onChange={e => {
+                    setPhone(e.target.value);
+                    setNotice("");
+                  }}
+                  onBlur={() => setTouched(true)}
+                  onKeyDown={e => e.key === "Enter" && (e.preventDefault(), submitPhone())}
+                  placeholder="24 412 3456"
+                  className="num flex-1 min-w-0 h-full px-3 bg-transparent focus:shadow-none! text-base text-ink tracking-wide focus:outline-hidden"
+                />
+              </div>
+              {showPhoneError && <p className="text-xs font-medium text-ink mt-1.5">{isBn ? "Ghana fon nɔma a ɛyɛ" : "Enter a valid Ghana mobile number"}</p>}
+              {notice && (
+                <p className="text-xs font-medium text-ink mt-1.5">
+                  {notice === "notFound"
+                    ? isBn ? "Akawnt biara nni nɔma yi so. " : "No account with this number. "
+                    : isBn ? "Nɔma yi wɔ akawnt dedaw. " : "This number already has an account. "}
+                  <button type="button" onClick={switchMode} className="font-semibold text-em-700 hover:text-em-800 cursor-pointer">
+                    {notice === "notFound" ? (isBn ? "Kyerɛw wo din" : "Sign up") : isBn ? "Wura mu" : "Log in"}
                   </button>
-                ))}
-              </div>
+                </p>
+              )}
 
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-xs font-medium text-ink mb-1.5">
-                    {loginMethod === "phone" ? (isBn ? "Fon Nɔmba" : "Phone Number") : (isBn ? "Imele" : "Email")}
-                  </label>
-                  <div className="relative">
-                    {loginMethod === "phone" && (
-                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink font-medium">+233</span>
-                    )}
-                    <input
-                      type={loginMethod === "phone" ? "tel" : "email"}
-                      placeholder={loginMethod === "phone" ? "24 412 3456" : "kofi@provisions.gh"}
-                      className={`w-full border border-nv-200 rounded-xl py-3 text-sm focus:border-em-500 transition-fast
-                        ${loginMethod === "phone" ? "pl-16 pr-3 font-mono" : "px-3"}`}
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-ink mb-1.5">{isBn ? "Ahyɛnsodeɛ (Password)" : "Password"}</label>
-                  <div className="relative">
-                    <input type={showPass ? "text" : "password"} placeholder="••••••••"
-                      className="w-full border border-nv-200 rounded-xl px-3 py-3 pr-10 text-sm focus:border-em-500 transition-fast" />
-                    <button onClick={() => setShowPass(!showPass)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-ink hover:text-ink transition-fast">
-                      {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <button onClick={() => setMode("forgot")} className="text-xs text-ink hover:underline mt-2 block text-right">
-                {isBn ? "Wo werɛ afi wo password?" : "Forgot password?"}
+              <button type="button" onClick={submitPhone} disabled={!valid || busy} className={`${btnPrimary} mt-5`}>
+                {isBn ? "Toa so" : "Continue"}
               </button>
 
-              <button onClick={() => setMode("otp")}
-                className="w-full mt-5 py-3 bg-em-700 text-white rounded-xl font-semibold hover:bg-em-800 transition-fast flex items-center justify-center gap-2">
-                {isBn ? "Wura Mu" : "Sign In"} <ArrowRight size={16} />
-              </button>
-
-              <p className="text-center text-sm text-ink mt-5">
-                {isBn ? "Wonni akawnt? " : "No account? "}
-                <button onClick={() => setMode("register")} className="text-ink font-semibold hover:underline">
-                  {isBn ? "Kyerɛw Wo Din" : "Register"}
+              <p className="text-sm text-ink/60 text-center mt-6">
+                {mode === "signup" ? (isBn ? "Wowɔ akawnt dedaw? " : "Already have an account? ") : isBn ? "Woyɛ foforɔ? " : "New to HAID? "}
+                <button type="button" onClick={switchMode} className="font-semibold text-em-700 hover:text-em-800 cursor-pointer">
+                  {mode === "signup" ? (isBn ? "Wura mu" : "Log in") : isBn ? "Kyerɛw wo din" : "Sign up"}
                 </button>
               </p>
-            </div>
+            </>
           )}
 
-          {/* Register screen */}
-          {mode === "register" && (
-            <div>
-              <button onClick={() => setMode("login")} className="flex items-center gap-1.5 text-ink text-sm mb-5 hover:text-ink transition-fast">
-                <ChevronLeft size={14} /> {isBn ? "San Kɔ Akyi" : "Back"}
-              </button>
-              <h2 className="font-display text-2xl font-bold text-ink mb-1">{isBn ? "Kyerɛw Wo Din" : "Create Account"}</h2>
-              <p className="text-ink text-sm mb-5">{isBn ? "Firi ase kwa ma wo dukan a wuntua hwee" : "Start free for your retail business in Ghana"}</p>
-
-              <div className="space-y-3">
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-ink mb-1.5">{isBn ? "Dukan Din" : "Shop Name"} *</label>
-                    <input type="text" placeholder={isBn ? "Kofi Provisions Mart" : "Kofi Provisions Mart"}
-                      className="w-full border border-nv-200 rounded-xl px-3 py-2.5 text-sm focus:border-em-500 transition-fast" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-ink mb-1.5">{isBn ? "Wura Din" : "Owner Name"} *</label>
-                    <input type="text" placeholder={isBn ? "Kwame Mensah" : "Kwame Mensah"}
-                      className="w-full border border-nv-200 rounded-xl px-3 py-2.5 text-sm focus:border-em-500 transition-fast" />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-ink mb-1.5">{isBn ? "Fon Nɔmba" : "Phone Number"} *</label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink font-medium">+233</span>
-                    <input type="tel" placeholder="24 412 3456"
-                      className="w-full border border-nv-200 rounded-xl pl-16 pr-3 py-2.5 text-sm focus:border-em-500 transition-fast font-mono" />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-ink mb-1.5">{isBn ? "Ahyɛnsodeɛ (Password)" : "Password"} *</label>
-                  <input type="password" placeholder="••••••••"
-                    className="w-full border border-nv-200 rounded-xl px-3 py-2.5 text-sm focus:border-em-500 transition-fast" />
+          {/* 2. SMS code — verifies itself on the 6th digit */}
+          {step === "code" && (
+            <>
+              <div className="relative mt-7" onClick={() => codeRef.current?.focus()}>
+                <input
+                  ref={codeRef}
+                  value={code}
+                  onChange={e => onCodeChange(e.target.value)}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  aria-label={isBn ? "Koodu" : "Verification code"}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-text"
+                />
+                <div className="grid grid-cols-6 gap-2 pointer-events-none" aria-hidden>
+                  {Array.from({ length: 6 }, (_, i) => (
+                    <div
+                      key={i}
+                      className={`num h-12 rounded-xl border flex items-center justify-center text-lg font-semibold text-ink ${
+                        codeError ? "border-ink" : i === Math.min(code.length, 5) ? "border-em-600 bg-white" : "border-nv-200 bg-nv-50"
+                      }`}
+                    >
+                      {code[i] || ""}
+                    </div>
+                  ))}
                 </div>
               </div>
+              {codeError && <p className="text-xs font-medium text-ink text-center mt-2">{isBn ? "Koodu no nyɛ" : "Wrong code. Try again."}</p>}
 
-              <button onClick={() => setMode("otp")}
-                className="w-full mt-5 py-3 bg-em-700 text-white rounded-xl font-semibold hover:bg-em-800 transition-fast flex items-center justify-center gap-2">
-                {isBn ? "Soma OTP" : "Send OTP"} <ArrowRight size={16} />
-              </button>
-
-              <p className="text-xs text-ink text-center mt-3">
-                {isBn ? "Sɛ worekyerɛw wo din a, wogye yɛn mmara to mu" : "By registering you agree to our Terms of Service"}
+              <p className="text-sm text-center mt-6">
+                {wait > 0 ? (
+                  <span className="text-ink/50">
+                    {isBn ? "Soma bio wɔ" : "Resend code in"} <span className="num">0:{String(wait).padStart(2, "0")}</span>
+                  </span>
+                ) : (
+                  <button type="button" onClick={resend} className="font-semibold text-em-700 hover:text-em-800 cursor-pointer">
+                    {isBn ? "Soma koodu bio" : "Resend code"}
+                  </button>
+                )}
               </p>
-            </div>
+            </>
           )}
 
-          {/* Forgot password */}
-          {mode === "forgot" && (
-            <div>
-              <button onClick={() => setMode("login")} className="flex items-center gap-1.5 text-ink text-sm mb-5 hover:text-ink transition-fast">
-                <ChevronLeft size={14} /> {isBn ? "San Kɔ Akyi" : "Back"}
-              </button>
-              <h2 className="font-display text-2xl font-bold text-ink mb-1">{isBn ? "Sesa Wo Password" : "Reset Password"}</h2>
-              <p className="text-ink text-sm mb-6">{isBn ? "Fa wo fon nɔmba ma yɛnsoma OTP" : "Enter your phone number to reset"}</p>
-              <div>
-                <label className="block text-xs font-medium text-ink mb-1.5">{isBn ? "Fon Nɔmba" : "Phone Number"}</label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink font-medium">+233</span>
-                  <input type="tel" placeholder="24 412 3456"
-                    className="w-full border border-nv-200 rounded-xl pl-16 pr-3 py-3 text-sm focus:border-em-500 transition-fast font-mono" />
-                </div>
+          {/* 3a. Login with password, fingerprint beside it */}
+          {step === "password" && (
+            <>
+              <div className="mt-6">{passwordField("current-password", submitPassword)}</div>
+              {pwError && <p className="text-xs font-medium text-ink mt-1.5">{isBn ? "Password no nyɛ" : "Wrong password"}</p>}
+
+              <div className="flex gap-2 mt-5">
+                <button type="button" onClick={submitPassword} disabled={!password || busy} className={btnPrimary}>
+                  {isBn ? "Wura mu" : "Log in"}
+                </button>
+                {canFingerprint && (
+                  <button
+                    type="button"
+                    onClick={fingerprintLogin}
+                    disabled={busy}
+                    aria-label={isBn ? "Fa nsateaa wura mu" : "Log in with fingerprint"}
+                    className="w-12 h-12 flex-shrink-0 rounded-xl bg-em-50 border border-em-200 text-em-700 hover:bg-em-100 flex items-center justify-center cursor-pointer disabled:opacity-40"
+                  >
+                    <Fingerprint size={22} />
+                  </button>
+                )}
               </div>
-              <button onClick={() => setMode("otp")}
-                className="w-full mt-5 py-3 bg-em-700 text-white rounded-xl font-semibold hover:bg-em-800 transition-fast">
-                {isBn ? "Soma OTP" : "Send OTP"}
-              </button>
-            </div>
+
+              <p className="text-sm text-center mt-6">
+                <button type="button" onClick={() => startCode("reset")} className="font-semibold text-em-700 hover:text-em-800 cursor-pointer">
+                  {isBn ? "Wo werɛ afi password?" : "Forgot password?"}
+                </button>
+              </p>
+
+              <p className="text-sm text-ink/60 text-center mt-3">
+                {isBn ? "Woyɛ foforɔ? " : "New to HAID? "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("signup");
+                    setPhone("");
+                    setTouched(false);
+                    setNotice("");
+                    go("phone");
+                  }}
+                  className="font-semibold text-em-700 hover:text-em-800 cursor-pointer"
+                >
+                  {isBn ? "Kyerɛw wo din" : "Sign up"}
+                </button>
+              </p>
+            </>
           )}
-        </div>
+
+          {/* 3b. Create / reset password */}
+          {step === "create" && (
+            <>
+              <div className="mt-6">{passwordField("new-password", createPassword)}</div>
+              <p className="text-xs text-ink/50 mt-1.5">
+                {isBn ? "Nkyerɛwde" : "At least"} <span className="num">{MIN_PASSWORD}</span> {isBn ? "anaa nea ɛboro saa" : "characters"}
+              </p>
+              <button type="button" onClick={createPassword} disabled={password.length < MIN_PASSWORD || busy} className={`${btnPrimary} mt-5`}>
+                {isBn ? "Toa so" : "Continue"}
+              </button>
+            </>
+          )}
+
+          {/* 4. Offer fingerprint login */}
+          {step === "passkey" && (
+            <>
+              <button type="button" onClick={turnOnFingerprint} disabled={busy} className={`${btnPrimary} mt-8`}>
+                {isBn ? "Bue" : "Turn on"}
+              </button>
+              <button
+                type="button"
+                onClick={() => onVerified(p)}
+                className="w-full h-11 mt-2 rounded-xl text-sm font-semibold text-ink/60 hover:text-ink cursor-pointer"
+              >
+                {isBn ? "Ɛnnɛ deɛ, daabi" : "Not now"}
+              </button>
+              {passkeyError && (
+                <p className="text-xs text-ink/60 text-center mt-2">
+                  {passkeyError === "cancelled"
+                    ? isBn ? "Wogyaee. San hwɛ bio." : "Cancelled. Tap Turn on to try again."
+                    : passkeyError === "insecure"
+                      ? isBn ? "Bue app no wɔ https link anaa localhost so." : "Fingerprint needs a secure link. Open the app on its https link or localhost."
+                      : passkeyError === "unavailable"
+                        ? isBn ? "Fon yi nni nsateaa anaa screen lock." : "No fingerprint or screen lock set up on this device."
+                        : isBn ? "Yɛantumi ammue. San hwɛ bio." : "Couldn't turn it on. Try again."}
+                </p>
+              )}
+            </>
+          )}
+        </form>
       </div>
     </div>
   );

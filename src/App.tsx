@@ -40,6 +40,8 @@ import Restaurant from "./screens/Restaurant";
 import Jobs from "./screens/Jobs";
 import Farm from "./screens/Farm";
 import LimitAlertPopup from "./components/LimitAlertPopup";
+import PWAInstallPrompt from "./components/PWAInstallPrompt";
+import { clearSession, getLastPhone, getSession, isKnownAccount, localGhPhone, rememberAccount, setSession } from "./utils/auth";
 
 type AppState = "login" | "onboarding" | "app";
 type Screen =
@@ -68,8 +70,20 @@ function useIsMobile() {
 }
 
 function MainApp() {
-  const { lang, setLang } = useApp();
-  const [appState, setAppState] = useState<AppState>("app");
+  const { lang, setLang, settings } = useApp();
+  // Signed in on this device → straight into the app; otherwise phone sign-in first
+  const [appState, setAppState] = useState<AppState>(() => (getSession() ? "app" : "login"));
+  const [signupPhone, setSignupPhone] = useState("");
+
+  const signIn = (phone: string) => {
+    setSession(phone);
+    rememberAccount(phone);
+    setAppState("app");
+  };
+  const logout = () => {
+    clearSession();
+    setAppState("login");
+  };
   const [screenRaw, setScreenRaw] = useState<Screen>(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
@@ -119,8 +133,16 @@ function MainApp() {
     return (
       <Login
         lang={lang}
-        setLang={setLang}
-        onLogin={() => setAppState("app")}
+        isKnown={phone => isKnownAccount(phone, settings.phone)}
+        initialPhone={getLastPhone()}
+        onVerified={phone => {
+          if (isKnownAccount(phone, settings.phone)) {
+            signIn(phone);
+          } else {
+            setSignupPhone(phone);
+            setAppState("onboarding");
+          }
+        }}
       />
     );
   }
@@ -130,8 +152,10 @@ function MainApp() {
       <Onboarding
         lang={lang}
         setLang={setLang}
+        phone={signupPhone ? localGhPhone(signupPhone) : undefined}
         onComplete={() => {
-          setAppState("app");
+          if (signupPhone) signIn(signupPhone);
+          else setAppState("app");
           setScreen("dashboard");
         }}
       />
@@ -141,7 +165,7 @@ function MainApp() {
   // Full-page mobile / invoice screens (if viewed standalone)
   if (screenRaw === "invoice") {
     return (
-      <Layout currentScreen={screenRaw} setScreen={setScreen} onLogout={() => setAppState("login")} onBack={goBack}>
+      <Layout currentScreen={screenRaw} setScreen={setScreen} onLogout={logout} onBack={goBack}>
         <Invoice lang={lang} setScreen={setScreen} onBack={goBack} />
       </Layout>
     );
@@ -194,7 +218,7 @@ function MainApp() {
       case "profitloss":
         return <Reports lang={lang} showPL setScreen={setScreen} onBack={goBack} />;
       case "settings":
-        return <Settings lang={lang} setLang={setLang} />;
+        return <Settings lang={lang} setLang={setLang} onLogout={logout} />;
       case "employees":
         return <Employees lang={lang} onBack={goBack} />;
       case "notifications":
@@ -237,7 +261,7 @@ function MainApp() {
   };
 
   return (
-    <Layout currentScreen={screenRaw} setScreen={setScreen} onLogout={() => setAppState("login")} onBack={goBack}>
+    <Layout currentScreen={screenRaw} setScreen={setScreen} onLogout={logout} onBack={goBack}>
       {renderScreen()}
     </Layout>
   );
@@ -247,6 +271,7 @@ function MainApp() {
     <>
       {renderBody()}
       {appState === "app" && <LimitAlertPopup setScreen={setScreen} />}
+      {appState === "app" && screenRaw !== "storefront" && <PWAInstallPrompt lang={lang} />}
     </>
   );
 }
