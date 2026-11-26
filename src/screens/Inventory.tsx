@@ -128,13 +128,13 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
           onClick={() => setNewItem({ ...emptyItem })}
           className="flex-1 sm:flex-none h-11 sm:h-9 px-4 flex items-center justify-center gap-1.5 bg-em-700 hover:bg-em-800 active:bg-em-900 text-white rounded-xl text-sm font-bold shadow-xs transition-fast cursor-pointer whitespace-nowrap sm:order-3"
         >
-          <Plus size={17} /> {isBn ? "Adeɛ foforɔ" : "New Product"}
+          <PackagePlus size={17} /> {isBn ? "San fa ka ho" : "Restock"}
         </button>
         <button
           onClick={() => setAddStockFor(null)}
           className="flex-1 sm:flex-none h-11 sm:h-9 px-4 flex items-center justify-center gap-1.5 bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink rounded-xl text-sm font-semibold transition-fast cursor-pointer whitespace-nowrap sm:order-2"
         >
-          <PackagePlus size={16} /> {isBn ? "San fa ka ho" : "Restock"}
+          <Plus size={16} /> {isBn ? "Adeɛ foforɔ" : "New Product"}
         </button>
         <button
           onClick={handleExportCSV}
