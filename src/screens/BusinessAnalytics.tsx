@@ -324,7 +324,6 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
         open={sheet === "profit"}
         onClose={() => setSheet(null)}
         title={isBn ? "Sɛdeɛ mfasoɔ no ba" : "How profit adds up"}
-        subtitle={isBn ? "Fi tɔn ne ka a woakyerɛw mu" : "From the sales and costs you recorded"}
       >
         <div className="px-1">
           {plLine(isBn ? "Tɔn" : "Sales", income, {
@@ -360,7 +359,6 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
         open={sheet === "items"}
         onClose={() => setSheet(null)}
         title={isBn ? "Nneɛma a atɔn" : "Items sold"}
-        subtitle={isBn ? `Nneɛma ${tNum(productStats.length)}` : `Items ${tNum(productStats.length)} · ${money(itemRevenue)}`}
       >
         <div className="-mx-4 sm:-mx-5 divide-y divide-nv-100">{productStats.map(productRow)}</div>
       </BottomSheet>

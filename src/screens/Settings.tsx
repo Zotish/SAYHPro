@@ -281,7 +281,6 @@ export default function Settings({ lang, setLang }: SettingsProps) {
         open={sheet === "footer"}
         onClose={() => setSheet(null)}
         title={isBn ? "Rasiid ase asɛm" : "Receipt message"}
-        subtitle={isBn ? "Ɛda rasiid biara ase" : "Printed at the bottom of every receipt"}
         footer={
           <button
             onClick={() => {
@@ -310,7 +309,6 @@ export default function Settings({ lang, setLang }: SettingsProps) {
         open={sheet === "tin"}
         onClose={() => setSheet(null)}
         title="TIN"
-        subtitle={isBn ? "Wo GRA takisi nɔma" : "Your GRA taxpayer number, shown on receipts"}
         footer={
           <button
             onClick={() => {

@@ -380,7 +380,6 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
         open={basisOpen}
         onClose={() => setBasisOpen(false)}
         title={isBn ? "Mfasoɔ bɛn na wobɛkora?" : "Which profit to keep?"}
-        subtitle={isBn ? "Yɛde yi na ɛbu boɔ foforɔ" : "New prices protect this profit"}
         footer={
           <button
             onClick={() => setBasisOpen(false)}
@@ -474,7 +473,6 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
         open={!!rowProduct}
         onClose={() => setRowId(null)}
         title={rowProduct ? cleanProductName(rowProduct.name) : ""}
-        subtitle={rowProduct ? `${isBn ? "Tɔ" : "Cost"} ${formatTaka(rowProduct.buyPrice)} · ${isBn ? "Tɔn" : "Sells"} ${formatTaka(rowProduct.sellPrice)}` : undefined}
         footer={
           rowProduct
             ? actionButton(rowProduct, costFor(rowProduct), () => {

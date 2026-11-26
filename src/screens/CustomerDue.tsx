@@ -161,7 +161,6 @@ export default function CustomerDue({ lang }: CustomerDueProps) {
         open={showAdd}
         onClose={() => setShowAdd(false)}
         title={isBn ? "Kyerɛw ka" : "Record a due"}
-        subtitle={isBn ? "Nneɛma a wɔde kɔɔ a wɔntuaa ho ka" : "Goods given on credit"}
         footer={
           <div className="flex gap-2">
             <button onClick={() => setShowAdd(false)} className="h-12 px-5 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
@@ -271,7 +270,6 @@ function DueSheet({
       open
       onClose={onClose}
       title={isBn ? customer.nameBn : customer.name}
-      subtitle={customer.phone}
       footer={
         <button
           onClick={() => pay > 0 && onCollect(pay, account)}

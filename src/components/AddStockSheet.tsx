@@ -240,12 +240,6 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
       : [5, 10, 20, 50].map(n => ({ value: n, label: `${n}` }))
     : [];
 
-  const subtitle = product
-    ? isBn ? "Ka dodoɔ a aba no" : "How many arrived?"
-    : step === "list"
-    ? isBn ? "Paw adeɛ a wode reka ho" : "Choose the item you are restocking"
-    : isBn ? "Scan adeɛ no anaa hwehwɛ ne din" : "Scan the item, or search by name";
-
   const showBack = (product && !initialProductId) || (!product && step === "list");
 
   return (
@@ -275,7 +269,6 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
           )}
           <div className="flex-1 min-w-0">
             <h2 className="font-display font-bold text-base text-ink">{isBn ? "San fa ka ho" : "Restock"}</h2>
-            <p className="text-xs text-ink/55 truncate">{subtitle}</p>
           </div>
           <button
             onClick={onClose}

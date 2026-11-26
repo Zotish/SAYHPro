@@ -315,7 +315,6 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
         onClose={() => setShowForm(false)}
         size="lg"
         title={isBn ? "Ntɔdeɛ foforɔ" : "New purchase"}
-        subtitle={isBn ? "Nneɛma no bɛkɔ akorae mu ankasa" : "Items are added to your stock automatically"}
         footer={
           <div className="flex gap-2">
             <button
@@ -573,7 +572,6 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
         open={priceChanges.length > 0}
         onClose={() => setPriceChanges([])}
         title={isBn ? "Tɔ boɔ asesa" : "Buying cost changed"}
-        subtitle={isBn ? "Sesa tɔn boɔ na wo mfasoɔ ankɔ fam" : "Raise prices so you keep your profit"}
         footer={
           <div className="flex gap-2">
             <button
@@ -658,7 +656,6 @@ function OrderSheet({
       open
       onClose={onClose}
       title={shortName(order.supplier)}
-      subtitle={`${order.id} · ${order.date}${order.invoiceNo ? ` · ${order.invoiceNo}` : ""}`}
       footer={
         order.due > 0 && canPay ? (
           <button

@@ -5,7 +5,6 @@ interface BottomSheetProps {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
-  subtitle?: ReactNode;
   /** Pinned under the scrolling body — main actions go here. */
   footer?: ReactNode;
   size?: "md" | "lg";
@@ -17,7 +16,7 @@ interface BottomSheetProps {
  * grab handle), a centred dialog on larger screens. Title + close on top,
  * scrolling body, actions pinned at the bottom.
  */
-export default function BottomSheet({ open, onClose, title, subtitle, footer, size = "md", children }: BottomSheetProps) {
+export default function BottomSheet({ open, onClose, title, footer, size = "md", children }: BottomSheetProps) {
   // Escape closes; the page behind doesn't scroll while the sheet is open
   useEffect(() => {
     if (!open) return;
@@ -43,7 +42,6 @@ export default function BottomSheet({ open, onClose, title, subtitle, footer, si
         <div className="flex items-center gap-3 px-4 sm:px-5 pt-3 sm:pt-4 pb-3 border-b border-nv-100">
           <div className="flex-1 min-w-0">
             <h2 className="font-display font-bold text-base text-ink truncate">{title}</h2>
-            {subtitle ? <div className="text-xs text-ink/55 truncate mt-0.5">{subtitle}</div> : null}
           </div>
           <button
             onClick={onClose}

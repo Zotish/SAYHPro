@@ -212,7 +212,6 @@ export default function Restaurant({ lang, setScreen }: RestaurantProps) {
         open={!!paidSale}
         onClose={() => setPaidSale(null)}
         title={isBn ? "Wɔatua" : "Paid"}
-        subtitle={paidSale ? `${paidSale.invoiceNo} · ${PAYMENT_LABELS[paidSale.paymentMethod]}${paidSale.tableName ? ` · ${paidSale.tableName}` : ""}` : ""}
         footer={
           <div className="flex gap-2">
             <button onClick={() => setPaidSale(null)} className="flex-1 h-12 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">

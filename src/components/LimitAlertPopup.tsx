@@ -63,7 +63,6 @@ export default function LimitAlertPopup({ setScreen }: { setScreen: (s: string) 
             <h2 id="limit-alert-title" className="font-display font-bold text-base text-ink leading-tight">
               {title}
             </h2>
-            <div className="text-xs text-ink/55 mt-0.5">{isBn ? "Bosome yi" : "This month"}</div>
           </div>
         </div>
 

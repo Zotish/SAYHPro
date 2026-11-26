@@ -222,7 +222,6 @@ export default function Farm({ lang }: FarmProps) {
         open={!!crop && sheet === "none"}
         onClose={closeAll}
         title={crop?.crop || ""}
-        subtitle={crop ? [crop.season, crop.field].filter(Boolean).join(" · ") : ""}
         footer={
           crop && !crop.closed ? (
             <div className="grid grid-cols-3 gap-2">
@@ -317,7 +316,6 @@ export default function Farm({ lang }: FarmProps) {
         open={!!crop && sheet === "cost"}
         onClose={() => setSheet("none")}
         title={isBn ? "Ka" : "Add cost"}
-        subtitle={crop?.crop}
         footer={
           <button
             onClick={() => {
@@ -365,7 +363,6 @@ export default function Farm({ lang }: FarmProps) {
         open={!!crop && sheet === "harvest"}
         onClose={() => setSheet("none")}
         title={isBn ? "Twaeɛ" : "Add harvest"}
-        subtitle={crop?.crop}
         footer={
           <button
             onClick={() => {
@@ -391,7 +388,6 @@ export default function Farm({ lang }: FarmProps) {
         open={!!crop && sheet === "sell"}
         onClose={() => setSheet("none")}
         title={isBn ? "Tɔn" : "Sell harvest"}
-        subtitle={crop && t ? `${isBn ? "Aka" : "Left"} ${tNum(t.left)} ${crop.unit}` : ""}
         footer={
           <button
             onClick={() => {

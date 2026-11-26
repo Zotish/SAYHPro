@@ -355,7 +355,6 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
         open={!!openAccount}
         onClose={() => setOpenAccount(null)}
         title={openAccount ? shortBank(openAccount.bankName) : ""}
-        subtitle={openAccount ? accountTypeText(openAccount.accountType) : undefined}
       >
         {openAccount && (
           <div className="divide-y divide-nv-100 -my-1">
@@ -393,7 +392,6 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
         open={!!openLoan}
         onClose={() => setOpenLoan(null)}
         title={openLoan?.bankPartner || ""}
-        subtitle={openLoan?.status === "disbursed" ? (isBn ? "Bosea a wɔagye" : "Active loan") : isBn ? "Wɔapene so dedaw" : "Pre-approved offer"}
         footer={
           openLoan && openLoan.status !== "disbursed" ? (
             <div className="flex gap-2">
@@ -462,7 +460,6 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
         open={!!openLink}
         onClose={() => setOpenLink(null)}
         title={openLink?.customerName || ""}
-        subtitle={openLink ? `${openLink.purpose} · ${openLink.createdDate}` : undefined}
       >
         {openLink && (() => {
           const phone = customers.find(c => c.name === openLink.customerName)?.phone;
@@ -510,7 +507,6 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
         open={showNewLink}
         onClose={() => setShowNewLink(false)}
         title={isBn ? "Payment link foforɔ" : "New payment link"}
-        subtitle={isBn ? "Otɔfoɔ betumi atua wɔ MoMo anaa kaad so" : "Your customer pays by MoMo or card"}
         footer={
           <button
             onClick={submitLink}
@@ -575,7 +571,6 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
         open={showKyc}
         onClose={() => setShowKyc(false)}
         title={isBn ? "Bue akawnt foforɔ" : "Open a bank account"}
-        subtitle={isBn ? "Ghana Card ne RGD nɔma" : "Ghana Card and RGD number needed"}
         footer={
           <button
             onClick={submitKyc}

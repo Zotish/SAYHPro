@@ -370,7 +370,6 @@ export default function MonitoringAlerts({ lang, setScreen }: MonitoringAlertsPr
         open={showLimit}
         onClose={() => setShowLimit(false)}
         title={isBn ? "Aka botae" : "Debt limit"}
-        subtitle={isBn ? "Kyerɛ me sɛ obi ka boro eyi" : "Warn me when a customer owes this much or more"}
         footer={
           <button
             onClick={saveLimit}

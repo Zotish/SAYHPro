@@ -277,7 +277,6 @@ function CustomerSheet({
       open
       onClose={onClose}
       title={isBn ? customer.nameBn : customer.name}
-      subtitle={[customer.phone, customer.address].filter(Boolean).join(" · ")}
       footer={
         customer.due > 0 ? (
           <button

@@ -741,7 +741,6 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
         open={showDiscountThresholdModal}
         onClose={() => setShowDiscountThresholdModal(false)}
         title={isBn ? "Teɛ bosome botae" : "Monthly discount limits"}
-        subtitle={isBn ? "Yɛbɛbɔ wo kɔkɔ wɔ 80% ne 100%" : "You get a reminder at 80% and when a limit is reached"}
         footer={
           <button
             onClick={() => {
@@ -787,7 +786,6 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
         open={!!selectedTaxMonth}
         onClose={() => setSelectedTaxMonth(null)}
         title={selectedTaxMonth ? (isBn ? `${selectedTaxMonth.monthBn} ${selectedTaxMonth.year}` : `${selectedTaxMonth.month} ${selectedTaxMonth.year}`) : ""}
-        subtitle={isBn ? "GRA VAT return" : "GRA VAT return"}
         footer={
           selectedTaxMonth?.status === "due" ? (
             <button

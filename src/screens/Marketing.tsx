@@ -300,7 +300,6 @@ export default function Marketing({ lang }: MarketingProps) {
         open={sheet === "buy"}
         onClose={() => setSheet(null)}
         title={isBn ? "Tɔ SMS" : "Buy SMS credits"}
-        subtitle={isBn ? `Aka: ${tNum(smsBalance)}` : `You have ${tNum(smsBalance)} credits`}
         footer={
           <button
             onClick={() => {

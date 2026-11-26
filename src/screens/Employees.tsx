@@ -282,7 +282,6 @@ function EmployeeSheet({
       open
       onClose={onClose}
       title={isBn ? employee.nameBn : employee.name}
-      subtitle={`${isBn ? employee.roleBn : employee.role} · ${employee.phone}`}
       footer={
         <button
           onClick={() => onPay(account)}

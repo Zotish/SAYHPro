@@ -294,7 +294,6 @@ export default function VolumeSimulator({ lang }: VolumeSimulatorProps) {
         open={!!editing}
         onClose={() => setEditKey(null)}
         title={`${isBn ? "Kwan" : "Scenario"} ${editIdx >= 0 ? letter(editIdx) : ""} · ${isBn ? "Boɔ" : "Prices"}`}
-        subtitle={editing?.product ? cleanProductName(editing.product.name) : undefined}
         footer={
           <button
             onClick={() => setEditKey(null)}

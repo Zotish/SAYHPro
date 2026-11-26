@@ -185,7 +185,6 @@ export default function DeliveryAggregator({ lang }: DeliveryAggregatorProps) {
         open={!!open}
         onClose={() => setOpenId(null)}
         title={open?.customerName || ""}
-        subtitle={open ? `${open.trackingCode} · ${courierName(open.courier)}` : ""}
         footer={
           open && NEXT_ACTION[open.status] ? (
             <div className="flex gap-2">

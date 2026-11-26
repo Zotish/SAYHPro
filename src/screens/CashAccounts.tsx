@@ -376,7 +376,6 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
         open={sheet === "income"}
         onClose={() => setSheet(null)}
         title={isBn ? "Sika a aba" : "Record income"}
-        subtitle={isBn ? "Sika a ɛba dukan no mu" : "Money that came into the business"}
         footer={footer(amountNum > 0 ? `${isBn ? "Kora" : "Save"} · ${formatTaka(amountNum)}` : isBn ? "Ka sika dodoɔ" : "Enter an amount", saveIncome, amountNum <= 0)}
       >
         <div className="space-y-5">
@@ -432,7 +431,6 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
         open={sheet === "add"}
         onClose={() => setSheet(null)}
         title={isBn ? "Hyɛ sika mu" : "Add money"}
-        subtitle={isBn ? "Sika a wode regu akawnt bi mu" : "Put money into one of your accounts"}
         footer={footer(amountNum > 0 ? `${isBn ? "Fa" : "Add"} ${formatTaka(amountNum)}` : isBn ? "Ka sika dodoɔ" : "Enter an amount", saveDeposit, amountNum <= 0)}
       >
         <div className="space-y-5">
@@ -458,7 +456,6 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
         open={sheet === "transfer"}
         onClose={() => setSheet(null)}
         title={isBn ? "Mane sika" : "Move money"}
-        subtitle={isBn ? "Fi akawnt baako kɔ foforɔ" : "Between your own accounts"}
         footer={footer(amountNum > 0 ? `${isBn ? "Mane" : "Move"} ${formatTaka(amountNum)}` : isBn ? "Ka sika dodoɔ" : "Enter an amount", saveTransfer, amountNum <= 0 || !!transferError)}
       >
         <div className="space-y-4">
@@ -498,7 +495,6 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
         open={!!selectedSale}
         onClose={() => setSelectedSale(null)}
         title={selectedSale?.customer || ""}
-        subtitle={selectedSale ? `${selectedSale.invoiceNo} · ${selectedSale.date} ${selectedSale.time}` : ""}
         footer={
           setScreen && selectedSale ? (
             <button

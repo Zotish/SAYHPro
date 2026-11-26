@@ -59,7 +59,6 @@ export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
   const fastCount = count("Fast Moving");
   const stuckCount = count("Slow Moving") + count("No Movement");
   const unitsSold = movementList.reduce((s, i) => s + i.quantitySold, 0);
-  const periodText = isBn ? `nna ${tNum(activePeriodDays)}` : `${tNum(activePeriodDays)} days`;
 
   const open = openId !== null ? movementList.find(i => i.productId === openId) : undefined;
   const openProduct = open ? products.find(p => p.id === open.productId) : undefined;
@@ -251,11 +250,6 @@ export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
         open={!!open}
         onClose={() => setOpenId(null)}
         title={open ? nameOf(open.productName, open.productNameBn) : ""}
-        subtitle={
-          open
-            ? `${isBn ? STATUS_TEXT[open.status].bn : STATUS_TEXT[open.status].en} · ${isBn ? "" : "last "}${periodText}`
-            : undefined
-        }
         footer={
           open && open.status === "Fast Moving" ? (
             <button

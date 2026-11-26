@@ -361,7 +361,6 @@ export default function Expenses({ lang }: ExpensesProps) {
         open={showForm}
         onClose={() => setShowForm(false)}
         title={isBn ? "Ka foforɔ" : "New expense"}
-        subtitle={isBn ? "Kyerɛw sika a woatua" : "Record money that went out"}
         footer={
           <div className="flex gap-2">
             <button
@@ -508,7 +507,6 @@ export default function Expenses({ lang }: ExpensesProps) {
         open={!!open}
         onClose={() => setOpenId(null)}
         title={open ? (openCat ? (isBn ? openCat.labelBn : openCat.label) : open.category) : ""}
-        subtitle={open ? `${open.date}${open.paidFrom ? ` · ${open.paidFrom}` : ""}` : ""}
         footer={
           <div className="flex gap-2">
             <button
@@ -617,7 +615,6 @@ export default function Expenses({ lang }: ExpensesProps) {
         open={showLimit}
         onClose={() => setShowLimit(false)}
         title={isBn ? "Bosome botae" : "Monthly personal limit"}
-        subtitle={isBn ? "Abusua & wo ho ka" : "For family & personal spending"}
         footer={
           <button
             onClick={() => {

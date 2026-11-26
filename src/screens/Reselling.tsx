@@ -154,7 +154,6 @@ export default function Reselling({ lang }: ResellingProps) {
         open={!!open}
         onClose={() => setOpenId(null)}
         title={open ? (isBn ? open.nameBn : open.name) : ""}
-        subtitle={open ? `${open.supplier} · ${open.category}` : ""}
         footer={
           open ? (
             open.isAddedToStore ? (

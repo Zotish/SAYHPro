@@ -207,7 +207,6 @@ export default function Jobs({ lang }: JobsProps) {
         open={!!job && sheet === "none"}
         onClose={closeAll}
         title={job?.title || ""}
-        subtitle={job ? [job.customer, job.phone].filter(Boolean).join(" · ") : ""}
         footer={
           job && job.status !== "collected" ? (
             <div className="grid grid-cols-2 gap-2">
@@ -334,7 +333,6 @@ export default function Jobs({ lang }: JobsProps) {
         open={!!job && sheet === "pay"}
         onClose={() => setSheet("none")}
         title={isBn ? "Gye sika" : "Add payment"}
-        subtitle={job ? `${isBn ? "Aka" : "Owes"} ${formatTaka(owes(job))}` : ""}
         footer={
           <button
             onClick={() => {
@@ -358,7 +356,6 @@ export default function Jobs({ lang }: JobsProps) {
         open={!!job && sheet === "handover"}
         onClose={() => setSheet("none")}
         title={isBn ? "De ma otɔfoɔ no" : "Hand over"}
-        subtitle={job ? `${isBn ? "Aka" : "Owes"} ${formatTaka(owes(job))}` : ""}
         footer={
           <button
             onClick={() => {

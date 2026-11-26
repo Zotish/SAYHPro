@@ -210,7 +210,6 @@ export default function Suppliers({ lang, setScreen }: SuppliersProps) {
         open={showAdd}
         onClose={() => setShowAdd(false)}
         title={isBn ? "Agorɔfoɔ foforɔ" : "New supplier"}
-        subtitle={isBn ? "Wɔn a wotɔ nneɛma fi wɔn hɔ" : "Who you buy your stock from"}
         footer={
           <div className="flex gap-2">
             <button
@@ -310,7 +309,6 @@ function SupplierSheet({
       open
       onClose={onClose}
       title={shortName(isBn ? supplier.nameBn : supplier.name)}
-      subtitle={`${supplier.category} · ${supplier.contact}`}
       footer={
         supplier.due > 0 ? (
           <button

@@ -365,7 +365,6 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
         open={showShare}
         onClose={() => setShowShare(false)}
         title={isBn ? "Mane tekiti no" : "Send receipt"}
-        subtitle={`${tNum(activeSale.invoiceNo)} · ${formatTaka(d.grandTotal)}`}
         footer={
           <button
             onClick={handleSharePdf}
@@ -420,7 +419,6 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
         open={showPicker}
         onClose={() => setShowPicker(false)}
         title={isBn ? "Tekiti foforɔ" : "Recent receipts"}
-        subtitle={isBn ? "Paw baako" : `Last ${tNum(recent.length)} sales`}
       >
         <div className="-mx-1 divide-y divide-nv-100">
           {recent.map(s => {
