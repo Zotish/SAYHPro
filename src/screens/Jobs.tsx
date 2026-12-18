@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Plus, MessageCircle, Phone, Trash2 } from "lucide-react";
 import { useApp, Job, JobStatus, Sale } from "../context/AppContext";
 import BottomSheet from "../components/BottomSheet";
+import PlainPage, { UTabs, plain } from "../components/PlainPage";
 import { todayInputValue, parseDateInput, startOfDay } from "../utils/erpCalculations";
 import { toWhatsAppNumber } from "../utils/receiptPdf";
 import { initialsOf } from "../utils/avatar";
@@ -115,92 +116,76 @@ export default function Jobs({ lang }: JobsProps) {
   };
 
   return (
-    <div className="max-w-3xl mx-auto p-3 sm:p-5 space-y-4 pb-6 lg:pb-8">
+    <PlainPage>
       {/* Summary */}
-      <div className="bg-white rounded-2xl border border-nv-200">
-        <div className="grid grid-cols-2 divide-x divide-nv-100">
-          <div className="p-4 sm:p-5 min-w-0">
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Sika a ɛsɛ sɛ wogye" : "To collect"}</div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(Math.round(toCollect))}</div>
+      <div>
+        <div className={plain.label}>{isBn ? "Sika a ɛsɛ sɛ wogye" : "To collect"}</div>
+        <div className={plain.big}>{formatTaka(Math.round(toCollect))}</div>
+      </div>
+      <div className={plain.list}>
+        {[
+          { l: isBn ? "Ayɛ krado" : "Ready", v: ready.length },
+          { l: isBn ? "Adwuma" : "Open jobs", v: open.length },
+          { l: isBn ? "Atwam" : "Late", v: late },
+        ].map(r => (
+          <div key={r.l} className={plain.row}>
+            <span className="text-ink/55">{r.l}</span>
+            <span className="num font-medium">{tNum(r.v)}</span>
           </div>
-          <div className="p-4 sm:p-5 min-w-0">
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Ayɛ krado" : "Ready"}</div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1">{tNum(ready.length)}</div>
-          </div>
-        </div>
-        <div className="flex items-center justify-between gap-4 px-4 sm:px-5 py-2.5 border-t border-nv-100 text-xs text-ink/55">
-          <span>
-            {isBn ? "Adwuma" : "Open jobs"} <span className="num font-bold text-ink">{tNum(open.length)}</span>
-          </span>
-          <span>
-            {isBn ? "Atwam" : "Late"} <span className="num font-bold text-ink">{tNum(late)}</span>
-          </span>
-        </div>
+        ))}
       </div>
 
-      <button
-        onClick={() => setSheet("new")}
-        className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
-      >
-        <Plus size={17} /> {isBn ? "Adwuma foforɔ" : "New job"}
-      </button>
-
-      {/* List */}
-      <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-        <div className="grid grid-cols-3 gap-1 p-1 m-3 bg-nv-100 border border-nv-200 rounded-lg">
-          {([
+      <UTabs
+        items={(
+          [
             { id: "open", en: "Open", bn: "Ɛreyɛ", n: open.length },
             { id: "ready", en: "Ready", bn: "Krado", n: ready.length },
             { id: "done", en: "Done", bn: "Awie", n: done.length },
-          ] as const).map(t => (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={`py-1.5 rounded-md text-xs cursor-pointer ${tab === t.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"}`}
-            >
-              {isBn ? t.bn : t.en} <span className="num text-ink/50">{tNum(t.n)}</span>
+          ] as const
+        ).map(t => ({
+          id: t.id,
+          label: (
+            <>
+              {isBn ? t.bn : t.en} <span className="num">{tNum(t.n)}</span>
+            </>
+          ),
+        }))}
+        value={tab}
+        onChange={setTab}
+      />
+
+      {shown.length === 0 ? (
+        <p className="py-7 text-center text-[13px] text-ink/55">
+          {jobs.length === 0 ? (isBn ? "Adwuma biara nni hɔ" : "No jobs yet") : isBn ? "Biribiara nni ha" : "Nothing here"}
+        </p>
+      ) : (
+        <div className={plain.list}>
+          {shown.map(j => (
+            <button key={j.id} onClick={() => setOpenId(j.id)} className={`${plain.row} cursor-pointer`}>
+              <span className="min-w-0">
+                <span className="block truncate">{j.title}</span>
+                <span className={`block truncate ${plain.sub}`}>
+                  {j.customer} · <span className={isLate(j) ? "font-medium text-ink" : ""}>{dueText(j)}</span>
+                </span>
+              </span>
+              <span className="text-right flex-shrink-0">
+                <span className="block num font-medium">{formatTaka(j.price)}</span>
+                {owes(j) > 0 ? (
+                  <span className="block text-[13px] text-ink/55 mt-0.5">
+                    {isBn ? "Aka" : "Owes"} <span className="num font-medium text-ink">{formatTaka(owes(j))}</span>
+                  </span>
+                ) : (
+                  <span className="block text-[13px] font-medium text-em-700 mt-0.5">{isBn ? "Wɔatua" : "Paid"}</span>
+                )}
+              </span>
             </button>
           ))}
         </div>
+      )}
 
-        {shown.length === 0 ? (
-          <div className="px-6 pb-10 pt-6 text-center text-sm text-ink/55">
-            {jobs.length === 0
-              ? isBn ? "Adwuma biara nni hɔ. Kyerɛw nea edi kan." : "No jobs yet. Add your first order."
-              : isBn ? "Biribiara nni ha." : "Nothing here."}
-          </div>
-        ) : (
-          <div className="divide-y divide-nv-100 border-t border-nv-100">
-            {shown.map(j => (
-              <button
-                key={j.id}
-                onClick={() => setOpenId(j.id)}
-                className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer"
-              >
-                <span className="w-10 h-10 rounded-full bg-white border border-nv-200 text-ink/70 text-xs font-bold flex items-center justify-center flex-shrink-0">
-                  {initialsOf(j.customer)}
-                </span>
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-semibold text-ink truncate">{j.title}</div>
-                  <div className="text-xs text-ink/50 truncate mt-0.5">
-                    {j.customer} · <span className={isLate(j) ? "font-semibold text-ink" : ""}>{dueText(j)}</span>
-                  </div>
-                </div>
-                <div className="text-right flex-shrink-0">
-                  <div className="num text-sm font-bold text-ink">{formatTaka(j.price)}</div>
-                  {owes(j) > 0 ? (
-                    <div className="text-xs text-ink/50">
-                      {isBn ? "Aka" : "Owes"} <span className="num font-semibold text-ink">{formatTaka(owes(j))}</span>
-                    </div>
-                  ) : (
-                    <div className="text-xs font-semibold text-em-700">{isBn ? "Wɔatua" : "Paid"}</div>
-                  )}
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      <button onClick={() => setSheet("new")} className={plain.btn}>
+        {isBn ? "Adwuma foforɔ" : "New job"}
+      </button>
 
       {/* Job details */}
       <BottomSheet
@@ -457,6 +442,6 @@ export default function Jobs({ lang }: JobsProps) {
           </div>
         </div>
       </BottomSheet>
-    </div>
+    </PlainPage>
   );
 }

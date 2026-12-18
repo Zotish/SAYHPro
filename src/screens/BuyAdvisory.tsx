@@ -109,7 +109,7 @@ export default function BuyAdvisory({ lang, setScreen }: BuyAdvisoryProps) {
       <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-nv-100">
           <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Nneɛma" : "Items"}</h3>
-          <div className="inline-flex items-center p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+          <div className="inline-flex items-center gap-4 border-b border-nv-200">
             {([
               { id: "buy", label: isBn ? "Tɔ" : "To buy" },
               { id: "safe", label: isBn ? "Ɛdɔɔso" : "Enough" },
@@ -118,8 +118,8 @@ export default function BuyAdvisory({ lang, setScreen }: BuyAdvisoryProps) {
               <button
                 key={f.id}
                 onClick={() => setFilter(f.id)}
-                className={`px-3 py-1 rounded-md text-xs whitespace-nowrap cursor-pointer ${
-                  filter === f.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
+                className={`pb-2 -mb-px text-xs whitespace-nowrap border-b-2 cursor-pointer ${
+                  filter === f.id ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
                 }`}
               >
                 {f.label}

@@ -98,14 +98,19 @@ function MainApp() {
   const [screenHistory, setScreenHistory] = useState<Screen[]>([]);
   const isMobile = useIsMobile();
 
-  const setScreen = (s: string) => {
+  // One customer or supplier the next screen should open straight away (Home's "Collect" and "Pay" rows)
+  const [focusId, setFocusId] = useState<number | null>(null);
+
+  const setScreen = (s: string, focus?: number) => {
     const next = s as Screen;
     if (next === screenRaw) return;
+    setFocusId(typeof focus === "number" ? focus : null);
     setScreenHistory(h => [...h, screenRaw]);
     setScreenRaw(next);
   };
 
   const goBack = () => {
+    setFocusId(null);
     setScreenHistory(h => {
       if (h.length === 0) {
         setScreenRaw("dashboard");
@@ -198,13 +203,13 @@ function MainApp() {
       case "inventory":
         return <Inventory lang={lang} onBack={goBack} />;
       case "dues":
-        return <CustomerDue lang={lang} setScreen={setScreen} onBack={goBack} />;
+        return <CustomerDue lang={lang} setScreen={setScreen} onBack={goBack} focusId={focusId ?? undefined} />;
       case "customerdetail":
         return <CustomerDue lang={lang} showDetail setScreen={setScreen} onBack={goBack} />;
       case "customers":
         return <Customers lang={lang} setScreen={setScreen} onBack={goBack} />;
       case "suppliers":
-        return <Suppliers lang={lang} setScreen={setScreen} onBack={goBack} />;
+        return <Suppliers lang={lang} setScreen={setScreen} onBack={goBack} focusId={focusId ?? undefined} />;
       case "purchases":
         return <Purchases lang={lang} setScreen={setScreen} onBack={goBack} />;
       case "expenses":

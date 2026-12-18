@@ -603,13 +603,13 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
               {/* Reason */}
               <div className="space-y-2">
                 <span className="text-xs font-semibold text-ink/70">{isBn ? "Adeɛ a enti" : "Reason"}</span>
-                <div className="grid grid-cols-3 gap-1 p-1 bg-nv-100 rounded-xl">
+                <div className="grid grid-cols-3 gap-2">
                   {REASONS.map(r => (
                     <button
                       key={r.id}
                       onClick={() => setReason(r.id)}
-                      className={`h-9 rounded-lg text-xs whitespace-nowrap cursor-pointer ${
-                        reason === r.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink/70 font-medium"
+                      className={`h-9 rounded-xl border text-xs whitespace-nowrap cursor-pointer ${
+                        reason === r.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"
                       }`}
                     >
                       {isBn ? r.labelBn : r.label}

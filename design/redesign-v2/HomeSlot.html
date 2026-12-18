@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home banner slot</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="base.css">
+<style>
+/* Home with the picked "Week chart" top; only the banner slot changes. The icon grid and tab bar are cut from today's screenshot. */
+.hp .hdr { flex: none; height: 56px; padding: 0 12px 0 16px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #F1F2F4; }
+.hp .ini { width: 38px; height: 38px; flex: none; border-radius: 50%; border: 1px solid #E5E7EB; display: grid; place-items: center; font-size: 13px; font-weight: 500; color: #374151; }
+.hp .who { flex: 1; min-width: 0; }
+.hp .nm { display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 600; white-space: nowrap; }
+.hp .ib { position: relative; width: 38px; height: 38px; flex: none; display: grid; place-items: center; color: #111827; }
+.hp .ib .n { position: absolute; top: 3px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #15803D; color: #FFFFFF; font-size: 10px; font-weight: 600; line-height: 16px; text-align: center; }
+.hp .main { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 12px 0 8px; overflow: hidden; }
+.hp .blk, .hp .wdg { padding: 0 16px; display: flex; flex-direction: column; }
+.hp .crop, .hp .nav { width: 360px; display: block; flex: none; }
+
+/* Top: figures + seven days of sales */
+.f3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.f3 > div + div { border-left: 1px solid #F1F2F4; padding-left: 14px; }
+.v { font-size: 16px; font-weight: 500; font-variant-numeric: tabular-nums; margin-top: 3px; white-space: nowrap; }
+.wk, .wkax { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.wk { height: 36px; align-items: end; border-bottom: 1px solid #E5E7EB; }
+.wk i { width: 16px; justify-self: center; background: #BBF7D0; border-radius: 4px 4px 0 0; }
+.wk i.on { background: #15803D; }
+.wkax { font-size: 11px; color: #6B7280; margin-top: 5px; text-align: center; }
+.wkax .on { color: #111827; font-weight: 500; }
+.key { display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: #15803D; margin-right: 6px; vertical-align: 1px; }
+
+/* Slot widgets */
+.sec { font-size: 13px; font-weight: 500; color: #6B7280; margin-bottom: 8px; }
+.sub { font-size: 13px; color: #6B7280; }
+.chv { color: #9CA3AF; flex: none; }
+.wrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 42px; border-bottom: 1px solid #F1F2F4; font-size: 15px; white-space: nowrap; }
+.wrow:nth-child(2) { border-top: 1px solid #F1F2F4; }
+.wrow .sub { margin-left: 8px; }
+.wrow .num { display: inline-flex; align-items: center; gap: 4px; }
+.kpi { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid #F1F2F4; }
+.kpi > div { padding: 11px 0 12px; border-bottom: 1px solid #F1F2F4; }
+.kpi > div:nth-child(even) { border-left: 1px solid #F1F2F4; padding-left: 16px; }
+.kpi .v { font-size: 18px; }
+.tops { display: flex; flex-direction: column; gap: 12px; }
+.brow { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 14px; white-space: nowrap; }
+.brow .sub { margin-right: 10px; }
+.bar { height: 6px; background: #F1F2F4; border-radius: 3px; margin-top: 6px; }
+.bar i { display: block; height: 100%; border-radius: 3px; background: #15803D; }
+</style>
+</head>
+<body>
+<div class="board">
+<h1>Home · in place of the banner</h1>
+<div class="grid">
+
+<div>
+<div class="cap">Picked · Week chart, banner as now</div>
+<div class="phone hp">
+<div class="hdr">
+<div class="ini">KB</div>
+<div class="who"><div class="nm">Kofi Boateng <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#15803D"/><path d="M7.5 12l3.2 3.5 6-6.5" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></div></div>
+<div class="ib" aria-label="Messages"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/></svg><span class="n">3</span></div>
+<div class="ib" aria-label="Support"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg></div>
+<div class="ib" aria-label="Notifications"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="n">3</span></div>
+</div>
+<div class="main">
+<div class="blk" style="gap: 10px">
+<div class="seg"><span class="on">Today</span><span>Week</span><span>Month</span><span>Custom</span></div>
+<div class="f3">
+<div><div class="label"><i class="key"></i>Income</div><div class="v">₵2,828</div></div>
+<div><div class="label">Expense</div><div class="v">₵0</div></div>
+<div><div class="label">Profit</div><div class="v pos">₵560.50</div></div>
+</div>
+<div>
+<div class="wk"><i style="height: 44.0%"></i><i style="height: 90.0%"></i><i style="height: 36.8%"></i><i style="height: 47.0%"></i><i style="height: 55.4%"></i><i style="height: 77.2%"></i><i class="on" style="height: 100.0%"></i></div>
+<div class="wkax"><span>Fri</span><span>Sat</span><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span class="on">Today</span></div>
+</div>
+</div>
+<img class="crop" src="now/home-carousel.jpg" alt="">
+<img class="crop" src="now/home-grid.jpg" alt="">
+</div>
+<img class="nav" src="now/home-nav.jpg" alt="">
+</div>
+</div>
+
+<div>
+<div class="cap"><b>A</b> · Needs attention</div>
+<div class="phone hp">
+<div class="hdr">
+<div class="ini">KB</div>
+<div class="who"><div class="nm">Kofi Boateng <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#15803D"/><path d="M7.5 12l3.2 3.5 6-6.5" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></div></div>
+<div class="ib" aria-label="Messages"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/></svg><span class="n">3</span></div>
+<div class="ib" aria-label="Support"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg></div>
+<div class="ib" aria-label="Notifications"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="n">3</span></div>
+</div>
+<div class="main">
+<div class="blk" style="gap: 10px">
+<div class="seg"><span class="on">Today</span><span>Week</span><span>Month</span><span>Custom</span></div>
+<div class="f3">
+<div><div class="label"><i class="key"></i>Income</div><div class="v">₵2,828</div></div>
+<div><div class="label">Expense</div><div class="v">₵0</div></div>
+<div><div class="label">Profit</div><div class="v pos">₵560.50</div></div>
+</div>
+<div>
+<div class="wk"><i style="height: 44.0%"></i><i style="height: 90.0%"></i><i style="height: 36.8%"></i><i style="height: 47.0%"></i><i style="height: 55.4%"></i><i style="height: 77.2%"></i><i class="on" style="height: 100.0%"></i></div>
+<div class="wkax"><span>Fri</span><span>Sat</span><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span class="on">Today</span></div>
+</div>
+</div>
+<div class="wdg">
+<div class="sec">Needs attention</div>
+<div class="wrow"><span>To collect<span class="sub">6 customers</span></span><span class="num">₵3,580<svg class="chv" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span></div>
+<div class="wrow"><span>To pay<span class="sub">3 suppliers</span></span><span class="num">₵4,640<svg class="chv" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span></div>
+<div class="wrow"><span>To restock</span><span class="num">3 items<svg class="chv" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span></div>
+</div>
+<img class="crop" src="now/home-grid.jpg" alt="">
+</div>
+<img class="nav" src="now/home-nav.jpg" alt="">
+</div>
+</div>
+
+<div>
+<div class="cap"><b>B</b> · Money &amp; stock</div>
+<div class="phone hp">
+<div class="hdr">
+<div class="ini">KB</div>
+<div class="who"><div class="nm">Kofi Boateng <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#15803D"/><path d="M7.5 12l3.2 3.5 6-6.5" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></div></div>
+<div class="ib" aria-label="Messages"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/></svg><span class="n">3</span></div>
+<div class="ib" aria-label="Support"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg></div>
+<div class="ib" aria-label="Notifications"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="n">3</span></div>
+</div>
+<div class="main">
+<div class="blk" style="gap: 10px">
+<div class="seg"><span class="on">Today</span><span>Week</span><span>Month</span><span>Custom</span></div>
+<div class="f3">
+<div><div class="label"><i class="key"></i>Income</div><div class="v">₵2,828</div></div>
+<div><div class="label">Expense</div><div class="v">₵0</div></div>
+<div><div class="label">Profit</div><div class="v pos">₵560.50</div></div>
+</div>
+<div>
+<div class="wk"><i style="height: 44.0%"></i><i style="height: 90.0%"></i><i style="height: 36.8%"></i><i style="height: 47.0%"></i><i style="height: 55.4%"></i><i style="height: 77.2%"></i><i class="on" style="height: 100.0%"></i></div>
+<div class="wkax"><span>Fri</span><span>Sat</span><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span class="on">Today</span></div>
+</div>
+</div>
+<div class="wdg">
+<div class="sec">Money &amp; stock</div>
+<div class="kpi">
+<div><div class="label">Cash &amp; bank</div><div class="v">₵77,513</div></div>
+<div><div class="label">Stock</div><div class="v">₵15,016</div></div>
+<div><div class="label">To collect</div><div class="v">₵3,580</div></div>
+<div><div class="label">To pay</div><div class="v">₵4,640</div></div>
+</div>
+</div>
+<img class="crop" src="now/home-grid.jpg" alt="">
+</div>
+<img class="nav" src="now/home-nav.jpg" alt="">
+</div>
+</div>
+
+<div>
+<div class="cap"><b>C</b> · Top sellers</div>
+<div class="phone hp">
+<div class="hdr">
+<div class="ini">KB</div>
+<div class="who"><div class="nm">Kofi Boateng <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#15803D"/><path d="M7.5 12l3.2 3.5 6-6.5" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></div></div>
+<div class="ib" aria-label="Messages"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/></svg><span class="n">3</span></div>
+<div class="ib" aria-label="Support"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg></div>
+<div class="ib" aria-label="Notifications"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="n">3</span></div>
+</div>
+<div class="main">
+<div class="blk" style="gap: 10px">
+<div class="seg"><span class="on">Today</span><span>Week</span><span>Month</span><span>Custom</span></div>
+<div class="f3">
+<div><div class="label"><i class="key"></i>Income</div><div class="v">₵2,828</div></div>
+<div><div class="label">Expense</div><div class="v">₵0</div></div>
+<div><div class="label">Profit</div><div class="v pos">₵560.50</div></div>
+</div>
+<div>
+<div class="wk"><i style="height: 44.0%"></i><i style="height: 90.0%"></i><i style="height: 36.8%"></i><i style="height: 47.0%"></i><i style="height: 55.4%"></i><i style="height: 77.2%"></i><i class="on" style="height: 100.0%"></i></div>
+<div class="wkax"><span>Fri</span><span>Sat</span><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span class="on">Today</span></div>
+</div>
+</div>
+<div class="wdg">
+<div class="sec">Top sellers today</div>
+<div class="tops">
+<div><div class="brow"><span>Frytol Cooking Oil 5L</span><span><span class="sub">7 sold</span><span class="num">₵945</span></span></div><div class="bar"><i style="width: 100.0%"></i></div></div>
+<div><div class="brow"><span>Gino Rice 5kg</span><span><span class="sub">8 sold</span><span class="num">₵838</span></span></div><div class="bar"><i style="width: 88.7%"></i></div></div>
+<div><div class="brow"><span>Indomie Instant Noodles</span><span><span class="sub">4 sold</span><span class="num">₵340</span></span></div><div class="bar"><i style="width: 36.0%"></i></div></div>
+</div>
+</div>
+<img class="crop" src="now/home-grid.jpg" alt="">
+</div>
+<img class="nav" src="now/home-nav.jpg" alt="">
+</div>
+</div>
+
+</div>
+</div>
+</body>
+</html>

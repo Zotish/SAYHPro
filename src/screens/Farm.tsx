@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Plus, Sprout, Trash2 } from "lucide-react";
 import { useApp, FarmCrop, Sale } from "../context/AppContext";
 import BottomSheet from "../components/BottomSheet";
+import PlainPage, { BarRow, Seg, plain } from "../components/PlainPage";
 
 interface FarmProps {
   lang: "en" | "bn";
@@ -133,89 +134,75 @@ export default function Farm({ lang }: FarmProps) {
       ].sort((a, b) => b.t - a.t)
     : [];
 
+  // Sold and Spent are drawn against the larger of the two
+  const flowMax = Math.max(1, sum.sold, sum.spent);
+
   return (
-    <div className="max-w-3xl mx-auto p-3 sm:p-5 space-y-4 pb-6 lg:pb-8">
-      {/* Summary */}
-      <div className="bg-white rounded-2xl border border-nv-200">
-        <div className="grid grid-cols-2 divide-x divide-nv-100">
-          <div className="p-4 sm:p-5 min-w-0">
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Tɔn" : "Sold"}</div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(Math.round(sum.sold))}</div>
-          </div>
-          <div className="p-4 sm:p-5 min-w-0">
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Ka" : "Spent"}</div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(Math.round(sum.spent))}</div>
-          </div>
-        </div>
-        <div className="flex items-center justify-between gap-4 px-4 sm:px-5 py-2.5 border-t border-nv-100 text-xs text-ink/55">
-          <span>
-            {isBn ? "Mfasoɔ" : "Profit"}{" "}
-            <span className={`num font-bold ${sum.sold - sum.spent >= 0 ? "text-em-700" : "text-ink"}`}>{formatTaka(Math.round(sum.sold - sum.spent))}</span>
-          </span>
-          <span>
-            {isBn ? "Nnɔbae" : "Crops"} <span className="num font-bold text-ink">{tNum(active.length)}</span>
-          </span>
-        </div>
-      </div>
-
-      <button
-        onClick={() => setSheet("new")}
-        className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
-      >
-        <Plus size={17} /> {isBn ? "Nnɔbae foforɔ" : "New crop"}
-      </button>
-
-      {/* List */}
-      <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-        <div className="grid grid-cols-2 gap-1 p-1 m-3 bg-nv-100 border border-nv-200 rounded-lg">
-          {([
+    <PlainPage>
+      <Seg
+        items={(
+          [
             { id: "active", en: "This season", bn: "Bere yi", n: active.length },
             { id: "closed", en: "Closed", bn: "Awie", n: closed.length },
-          ] as const).map(x => (
-            <button
-              key={x.id}
-              onClick={() => setTab(x.id)}
-              className={`py-1.5 rounded-md text-xs cursor-pointer ${tab === x.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"}`}
-            >
-              {isBn ? x.bn : x.en} <span className="num text-ink/50">{tNum(x.n)}</span>
-            </button>
-          ))}
-        </div>
+          ] as const
+        ).map(x => ({
+          id: x.id,
+          label: (
+            <>
+              {isBn ? x.bn : x.en} <span className="num">{tNum(x.n)}</span>
+            </>
+          ),
+        }))}
+        value={tab}
+        onChange={setTab}
+      />
 
-        {shown.length === 0 ? (
-          <div className="px-6 pb-10 pt-6 text-center text-sm text-ink/55">
-            {farmCrops.length === 0
-              ? isBn ? "Nnɔbae biara nni hɔ. Fa nea edi kan ka ho." : "No crops yet. Add your first crop."
-              : isBn ? "Biribiara nni ha." : "Nothing here."}
-          </div>
-        ) : (
-          <div className="divide-y divide-nv-100 border-t border-nv-100">
-            {shown.map(c => {
-              const ct = totals(c);
-              return (
-                <button key={c.id} onClick={() => setOpenId(c.id)} className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer">
-                  <span className="w-10 h-10 rounded-full bg-white border border-nv-200 text-ink/70 flex items-center justify-center flex-shrink-0">
-                    <Sprout size={18} />
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-semibold text-ink truncate">{c.crop}</div>
-                    <div className="text-xs text-ink/50 truncate mt-0.5">{[c.season, c.field].filter(Boolean).join(" · ")}</div>
-                  </div>
-                  <div className="text-right flex-shrink-0">
-                    <div className="text-xs text-ink/50">
-                      {isBn ? "Mfasoɔ" : "Profit"}{" "}
-                      <span className={`num text-sm font-bold ${ct.profit >= 0 ? "text-em-700" : "text-ink"}`}>{formatTaka(Math.round(ct.profit))}</span>
-                    </div>
-                    <div className="text-xs text-ink/50">
-                      {isBn ? "Aka" : "Left"} <span className="num font-semibold text-ink">{tNum(ct.left)}</span> {c.unit}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        )}
+      {/* This season: profit, and what it is made of */}
+      <div className="flex items-baseline justify-between gap-3">
+        <span className={plain.label}>{isBn ? "Mfasoɔ" : "Profit"}</span>
+        <span className={plain.mid}>{formatTaka(Math.round(sum.sold - sum.spent)).replace("-", "−")}</span>
       </div>
+      <div className="flex flex-col gap-3.5">
+        <BarRow label={<span className="text-ink/55">{isBn ? "Tɔn" : "Sold"}</span>} value={formatTaka(Math.round(sum.sold))} share={(sum.sold / flowMax) * 100} />
+        <BarRow label={<span className="text-ink/55">{isBn ? "Ka" : "Spent"}</span>} value={formatTaka(Math.round(sum.spent))} share={(sum.spent / flowMax) * 100} light />
+      </div>
+
+      <div className={plain.section}>
+        <span>{isBn ? "Nnɔbae" : "Crops"}</span>
+        <span className="num">{tNum(shown.length)}</span>
+      </div>
+      {shown.length === 0 ? (
+        <p className="py-7 text-center text-[13px] text-ink/55">
+          {farmCrops.length === 0 ? (isBn ? "Nnɔbae biara nni hɔ" : "No crops yet") : isBn ? "Biribiara nni ha" : "Nothing here"}
+        </p>
+      ) : (
+        <div className={`${plain.list} -mt-2.5`}>
+          {shown.map(c => {
+            const ct = totals(c);
+            return (
+              <button key={c.id} onClick={() => setOpenId(c.id)} className={`${plain.row} cursor-pointer`}>
+                <span className="min-w-0">
+                  <span className="block truncate">{c.crop}</span>
+                  <span className={`block truncate ${plain.sub}`}>{[c.season, c.field].filter(Boolean).join(" · ")}</span>
+                </span>
+                <span className="text-right flex-shrink-0 text-[13px] text-ink/55">
+                  <span className="block">
+                    {isBn ? "Mfasoɔ" : "Profit"}{" "}
+                    <span className={`num text-[15px] font-medium ${ct.profit >= 0 ? "text-em-700" : "text-ink"}`}>{formatTaka(Math.round(ct.profit)).replace("-", "−")}</span>
+                  </span>
+                  <span className="block mt-0.5">
+                    {isBn ? "Aka" : "Left"} <span className="num font-medium text-ink">{tNum(ct.left)}</span> {c.unit}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <button onClick={() => setSheet("new")} className={plain.btn}>
+        {isBn ? "Nnɔbae foforɔ" : "New crop"}
+      </button>
 
       {/* Crop details */}
       <BottomSheet
@@ -507,6 +494,6 @@ export default function Farm({ lang }: FarmProps) {
           </div>
         </div>
       </BottomSheet>
-    </div>
+    </PlainPage>
   );
 }

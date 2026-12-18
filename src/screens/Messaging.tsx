@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Search, Send, Phone, ArrowLeft, CheckCheck } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { UTabs, plain } from "../components/PlainPage";
 
 interface MessagingProps {
   lang: "en" | "bn";
@@ -179,11 +180,18 @@ const defaultConversations: Conversation[] = [
   }
 ];
 
+/** How many messages are still unread, given the conversations already opened. */
+export const unreadMessages = (read: string[]) =>
+  defaultConversations.reduce((n, c) => n + (read.includes(c.id) ? 0 : c.unreadCount), 0);
+
 export default function Messaging({ lang, setScreen }: MessagingProps) {
-  const { customers, settings, tNum, formatTaka } = useApp();
+  const { customers, settings, tNum, formatTaka, messagesRead, markMessagesRead } = useApp();
   const isBn = lang === "bn";
 
-  const [conversations, setConversations] = useState<Conversation[]>(defaultConversations);
+  // A conversation opened on an earlier visit stays read
+  const [conversations, setConversations] = useState<Conversation[]>(() =>
+    defaultConversations.map(c => (messagesRead.includes(c.id) ? { ...c, unreadCount: 0 } : c))
+  );
   const [activeTab, setActiveTab] = useState<"all" | "customer" | "supplier" | "other">("all");
   const [activeConvId, setActiveConvId] = useState<string>(defaultConversations[0].id);
   const [search, setSearch] = useState("");
@@ -217,6 +225,7 @@ export default function Messaging({ lang, setScreen }: MessagingProps) {
     setChannel(c.channel);
     setMobileChatOpen(true);
     setConversations(prev => prev.map(item => (item.id === c.id ? { ...item, unreadCount: 0 } : item)));
+    markMessagesRead(c.id);
   };
 
   const send = (textToSend?: string) => {
@@ -272,56 +281,49 @@ export default function Messaging({ lang, setScreen }: MessagingProps) {
             <h2 className="font-display font-bold text-[15px] text-ink flex-1 truncate">{isBn ? "Nkrasɛm" : "Messages"}</h2>
           </div>
 
-          <div className="p-3 space-y-3 border-b border-nv-100">
+          <div className="px-5 pt-[18px] flex flex-col gap-5 flex-shrink-0">
             <div className="relative">
-              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/45" />
+              <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/40" />
               <input
                 value={search}
                 onChange={e => setSearch(e.target.value)}
+                aria-label={isBn ? "Hwehwɛ" : "Search"}
                 placeholder={isBn ? "Hwehwɛ din anaa fon" : "Search name or phone"}
-                className="w-full h-10 pl-10 pr-3 text-sm bg-nv-50 border border-nv-200 rounded-xl focus:bg-white focus:border-em-600 focus:outline-hidden"
+                className="w-full h-[46px] pl-10 pr-3 text-[15px] bg-white border border-nv-200 rounded-xl placeholder:text-ink/40 focus:border-ink focus:outline-hidden focus:shadow-none!"
               />
             </div>
-            <div className="grid grid-cols-4 gap-1 p-1 bg-nv-100 border border-nv-200 rounded-lg">
-              {tabs.map(t => (
-                <button
-                  key={t.id}
-                  onClick={() => setActiveTab(t.id)}
-                  className={`py-1.5 rounded-md text-xs cursor-pointer truncate ${activeTab === t.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"}`}
-                >
-                  {isBn ? t.bn : t.en}
-                </button>
-              ))}
-            </div>
+            <UTabs items={tabs.map(t => ({ id: t.id, label: isBn ? t.bn : t.en }))} value={activeTab} onChange={setActiveTab} />
           </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-nv-100">
-            {filtered.map(c => (
-              <button
-                key={c.id}
-                onClick={() => openChat(c)}
-                className={`w-full px-4 py-3 flex items-center gap-3 text-left cursor-pointer ${c.id === activeConvId ? "sm:bg-nv-50" : ""} hover:bg-nv-50`}
-              >
-                <span className="w-10 h-10 rounded-full bg-white border border-nv-200 text-ink/70 text-xs font-bold flex items-center justify-center flex-shrink-0">
-                  {c.avatar}
-                </span>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className={`text-sm text-ink truncate ${c.unreadCount > 0 ? "font-bold" : "font-semibold"}`}>{isBn ? c.nameBn : c.name}</span>
-                    <span className={`text-[11px] flex-shrink-0 ${c.unreadCount > 0 ? "text-em-700 font-semibold" : "text-ink/45"}`}>{c.lastMessageTime}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 mt-0.5">
-                    <span className={`text-xs truncate ${c.unreadCount > 0 ? "text-ink" : "text-ink/55"}`}>{c.lastMessage}</span>
-                    {c.unreadCount > 0 && (
-                      <span className="min-w-5 h-5 px-1 rounded-full bg-em-600 text-white text-[10px] font-bold flex items-center justify-center flex-shrink-0">
-                        {tNum(c.unreadCount)}
+          <div className="flex-1 overflow-y-auto px-5 pt-5 pb-4">
+            {filtered.length === 0 ? (
+              <p className="py-10 text-center text-sm text-ink/55">{isBn ? "Biribiara nni ha" : "No chats here"}</p>
+            ) : (
+              <div className={plain.list}>
+                {filtered.map(c => {
+                  const unread = c.unreadCount > 0;
+                  return (
+                    <button key={c.id} onClick={() => openChat(c)} className={`${plain.row} cursor-pointer ${c.id === activeConvId ? "sm:bg-nv-50" : ""}`}>
+                      <span className="flex items-center gap-3 min-w-0">
+                        <span className={plain.avatar}>{c.avatar}</span>
+                        <span className="min-w-0">
+                          <span className={`block truncate ${unread ? "font-medium" : "font-normal"}`}>{isBn ? c.nameBn : c.name}</span>
+                          <span className={`block truncate ${plain.sub}`}>{c.lastMessage}</span>
+                        </span>
                       </span>
-                    )}
-                  </div>
-                </div>
-              </button>
-            ))}
-            {filtered.length === 0 && <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Biribiara nni ha." : "No chats here."}</div>}
+                      <span className="flex flex-col items-end gap-1 flex-shrink-0">
+                        <span className={`text-[13px] whitespace-nowrap ${unread ? "text-ink" : "text-ink/55"}`}>{c.lastMessageTime}</span>
+                        {unread && (
+                          <span className="num min-w-5 h-5 px-1 rounded-full bg-em-700 text-white text-[11px] font-medium flex items-center justify-center">
+                            {tNum(c.unreadCount)}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
@@ -400,7 +402,7 @@ export default function Messaging({ lang, setScreen }: MessagingProps) {
 
           {/* Composer */}
           <div className="px-3 sm:px-4 pt-2 bg-white border-t border-nv-200 flex-shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2">
-            <div className="inline-flex p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+            <div className="inline-flex gap-4 border-b border-nv-200">
               {([
                 { id: "chat", en: "App", bn: "App" },
                 { id: "whatsapp", en: "WhatsApp", bn: "WhatsApp" },
@@ -409,7 +411,7 @@ export default function Messaging({ lang, setScreen }: MessagingProps) {
                 <button
                   key={ch.id}
                   onClick={() => setChannel(ch.id)}
-                  className={`px-3 py-1 rounded-md text-xs cursor-pointer ${channel === ch.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink/70 font-medium"}`}
+                  className={`pb-2 -mb-px text-xs border-b-2 cursor-pointer ${channel === ch.id ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"}`}
                 >
                   {isBn ? ch.bn : ch.en}
                 </button>

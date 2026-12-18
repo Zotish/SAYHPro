@@ -1,0 +1,300 @@
+{
+ "all": {
+  "pl": {
+   "range": null,
+   "sales": 108504,
+   "vatCollected": 0,
+   "creditGiven": 0,
+   "otherIncome": 150,
+   "assetGain": 0,
+   "income": 108654,
+   "costOfGoods": 85748.5,
+   "stockLosses": 64,
+   "purchasesExpensed": 0,
+   "costOfSales": 85812.5,
+   "grossProfit": 22841.5,
+   "expenseLines": [
+    {
+     "label": "Salary",
+     "amount": 9600,
+     "unpaid": 0
+    },
+    {
+     "label": "Shop Rent",
+     "amount": 5000,
+     "unpaid": 0
+    },
+    {
+     "label": "Electricity",
+     "amount": 1290,
+     "unpaid": 220
+    },
+    {
+     "label": "Transport",
+     "amount": 480,
+     "unpaid": 0
+    },
+    {
+     "label": "Marketing",
+     "amount": 350,
+     "unpaid": 0
+    },
+    {
+     "label": "Maintenance",
+     "amount": 120,
+     "unpaid": 0
+    }
+   ],
+   "shopExpenses": 16840,
+   "unpaidExpenses": 220,
+   "depreciation": 0,
+   "loanInterest": 225,
+   "badDebts": 0,
+   "assetLoss": 0,
+   "totalExpenses": 17065,
+   "netProfit": 5776.5,
+   "drawings": 2750,
+   "retained": 3026.5,
+   "salesCount": 666,
+   "linesWithoutCost": 0
+  },
+  "cf": {
+   "range": null,
+   "fromCustomers": 105323,
+   "otherIncome": 150,
+   "toSuppliers": 15250,
+   "expensesPaid": 16620,
+   "vatPaid": 0,
+   "interestPaid": 225,
+   "operating": 73378,
+   "equipmentBought": 3000,
+   "equipmentSold": 0,
+   "investing": -3000,
+   "ownerIn": 1000,
+   "ownerOut": 2750,
+   "loansIn": 15000,
+   "loansRepaid": 1250,
+   "financing": 12000,
+   "netChange": 82378,
+   "openingCash": 6500,
+   "closingCash": 88878,
+   "startsAtOpening": 1792000800000
+  }
+ },
+ "bs": {
+  "asAt": 1797426600999,
+  "cashAccounts": [
+   {
+    "id": "cash",
+    "name": "Cash Drawer",
+    "balance": 5000
+   },
+   {
+    "id": "bkash",
+    "name": "MTN MoMo",
+    "balance": 8420
+   },
+   {
+    "id": "nagad",
+    "name": "Telecel Cash",
+    "balance": 3150
+   },
+   {
+    "id": "rocket",
+    "name": "AT Money",
+    "balance": 1200
+   },
+   {
+    "id": "bank",
+    "name": "Ecobank Ghana",
+    "balance": 71108
+   }
+  ],
+  "cash": 88878,
+  "receivables": 3580,
+  "stock": 14952,
+  "equipment": 3800,
+  "vatAhead": 0,
+  "totalAssets": 111210,
+  "payables": 4640,
+  "billsToPay": 220,
+  "vatToPay": 0,
+  "loans": 13750,
+  "totalLiabilities": 18610,
+  "openingCapital": 87773.5,
+  "capitalIn": 1800,
+  "profitToDate": 5776.5,
+  "drawings": 2750,
+  "difference": 0,
+  "capital": 92600,
+  "balanced": true
+ },
+ "months": {
+  "month": {
+   "pl": {
+    "range": {
+     "start": 1796061600000,
+     "end": 1798740000000
+    },
+    "sales": 30356,
+    "vatCollected": 0,
+    "creditGiven": 0,
+    "otherIncome": 150,
+    "assetGain": 0,
+    "income": 30506,
+    "costOfGoods": 24447.5,
+    "stockLosses": 64,
+    "purchasesExpensed": 0,
+    "costOfSales": 24511.5,
+    "grossProfit": 5994.5,
+    "expenseLines": [
+     {
+      "label": "Salary",
+      "amount": 4800,
+      "unpaid": 0
+     },
+     {
+      "label": "Shop Rent",
+      "amount": 2500,
+      "unpaid": 0
+     },
+     {
+      "label": "Electricity",
+      "amount": 770,
+      "unpaid": 220
+     },
+     {
+      "label": "Marketing",
+      "amount": 350,
+      "unpaid": 0
+     },
+     {
+      "label": "Transport",
+      "amount": 220,
+      "unpaid": 0
+     }
+    ],
+    "shopExpenses": 8640,
+    "unpaidExpenses": 220,
+    "depreciation": 0,
+    "loanInterest": 225,
+    "badDebts": 0,
+    "assetLoss": 0,
+    "totalExpenses": 8865,
+    "netProfit": -2870.5,
+    "drawings": 1600,
+    "retained": -4470.5,
+    "salesCount": 178,
+    "linesWithoutCost": 0
+   },
+   "cf": {
+    "range": {
+     "start": 1796061600000,
+     "end": 1798740000000
+    },
+    "fromCustomers": 29395,
+    "otherIncome": 150,
+    "toSuppliers": 6900,
+    "expensesPaid": 8420,
+    "vatPaid": 0,
+    "interestPaid": 225,
+    "operating": 14000,
+    "equipmentBought": 3000,
+    "equipmentSold": 0,
+    "investing": -3000,
+    "ownerIn": 1000,
+    "ownerOut": 1600,
+    "loansIn": 15000,
+    "loansRepaid": 1250,
+    "financing": 13150,
+    "netChange": 24150,
+    "openingCash": 64728,
+    "closingCash": 88878,
+    "startsAtOpening": null
+   }
+  },
+  "lastMonth": {
+   "pl": {
+    "range": {
+     "start": 1793469600000,
+     "end": 1796061600000
+    },
+    "sales": 51496,
+    "vatCollected": 0,
+    "creditGiven": 0,
+    "otherIncome": 0,
+    "assetGain": 0,
+    "income": 51496,
+    "costOfGoods": 40647.5,
+    "stockLosses": 0,
+    "purchasesExpensed": 0,
+    "costOfSales": 40647.5,
+    "grossProfit": 10848.5,
+    "expenseLines": [
+     {
+      "label": "Salary",
+      "amount": 4800,
+      "unpaid": 0
+     },
+     {
+      "label": "Shop Rent",
+      "amount": 2500,
+      "unpaid": 0
+     },
+     {
+      "label": "Electricity",
+      "amount": 520,
+      "unpaid": 0
+     },
+     {
+      "label": "Transport",
+      "amount": 260,
+      "unpaid": 0
+     },
+     {
+      "label": "Maintenance",
+      "amount": 120,
+      "unpaid": 0
+     }
+    ],
+    "shopExpenses": 8200,
+    "unpaidExpenses": 0,
+    "depreciation": 0,
+    "loanInterest": 0,
+    "badDebts": 0,
+    "assetLoss": 0,
+    "totalExpenses": 8200,
+    "netProfit": 2648.5,
+    "drawings": 1150,
+    "retained": 1498.5,
+    "salesCount": 332,
+    "linesWithoutCost": 0
+   },
+   "cf": {
+    "range": {
+     "start": 1793469600000,
+     "end": 1796061600000
+    },
+    "fromCustomers": 51101,
+    "otherIncome": 0,
+    "toSuppliers": 1800,
+    "expensesPaid": 8200,
+    "vatPaid": 0,
+    "interestPaid": 0,
+    "operating": 41101,
+    "equipmentBought": 0,
+    "equipmentSold": 0,
+    "investing": 0,
+    "ownerIn": 0,
+    "ownerOut": 1150,
+    "loansIn": 0,
+    "loansRepaid": 0,
+    "financing": -1150,
+    "netChange": 39951,
+    "openingCash": 24777,
+    "closingCash": 64728,
+    "startsAtOpening": null
+   }
+  }
+ }
+}

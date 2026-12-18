@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { ShoppingCart, Plus, Receipt, CreditCard, ChevronRight } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
-import { calculateRestockAdvisory, isNonOperationalExpense, inRange, recordTime, startOfDay, monthRange, lastDaysRange, DateRange } from "../utils/erpCalculations";
+import { calculateRestockAdvisory, isNonOperationalExpense, inRange, recordTime, startOfDay, monthRange, lastDaysRange, DateRange, saleCost as bookedCost, saleVat } from "../utils/erpCalculations";
+import { otherProfitItems } from "../utils/financialStatements";
+import { useBooks } from "../context/useBooks";
 import { useApp } from "../context/AppContext";
 import ProductThumb from "../components/ProductThumb";
 import DonutBreakdown from "../components/DonutBreakdown";
@@ -14,6 +16,7 @@ interface DashboardProps {
 
 export default function Dashboard({ lang, setScreen }: DashboardProps) {
   const { sales, products, customers, expenses, accounts, settings, setCurrentInvoice, tNum, formatTaka } = useApp();
+  const books = useBooks();
   const isBn = lang === "bn";
 
   const [period, setPeriod] = useState<"today" | "week" | "month">("today");
@@ -35,8 +38,8 @@ export default function Dashboard({ lang, setScreen }: DashboardProps) {
         })()
       : { start: periodRange.start - (periodRange.end - periodRange.start), end: periodRange.start };
 
-  const saleCost = (s: typeof sales[number]) =>
-    s.items.reduce((cSum, i) => cSum + (i.buyPrice ?? i.price * 0.75) * (i.qty + (i.freeQty || 0)), 0);
+  // Same cost rule as the Profit & Loss statement; VAT in the totals is GRA's, not profit
+  const saleCost = (s: typeof sales[number]) => bookedCost(s) + saleVat(s);
   const periodSales = sales.filter(s => inRange(recordTime(s), periodRange));
   const previousSales = sales.filter(s => inRange(recordTime(s), previousRange));
 
@@ -51,7 +54,8 @@ export default function Dashboard({ lang, setScreen }: DashboardProps) {
   const totalCustomerDues = customers.reduce((sum, c) => sum + c.due, 0);
 
   const grossProfit = periodSales.reduce((sum, s) => sum + (s.grandTotal - saleCost(s)), 0);
-  const netProfit = grossProfit - totalExpensesAmount;
+  // Net profit is the Profit & Loss statement's figure for the same days
+  const netProfit = grossProfit - totalExpensesAmount + otherProfitItems(books, periodRange);
 
 
   // Restock list from real selling rates (same as the Restock Advisory screen)
@@ -83,7 +87,7 @@ export default function Dashboard({ lang, setScreen }: DashboardProps) {
   const profitRate = totalSalesAmount > 0 ? (netProfit / totalSalesAmount) * 100 : 0;
 
   const seg = (on: boolean) =>
-    `px-3 py-1.5 rounded-md text-xs cursor-pointer ${on ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"}`;
+    `pb-2 -mb-px text-xs border-b-2 cursor-pointer ${on ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"}`;
   const card = "bg-white rounded-2xl border border-nv-200";
 
   return (
@@ -92,7 +96,7 @@ export default function Dashboard({ lang, setScreen }: DashboardProps) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <h1 className="font-display text-base sm:text-lg font-bold text-ink">{isBn ? "Adwumayɛ Nhwɛso" : "Business Overview"}</h1>
         <div className="flex items-center gap-2">
-          <div className="inline-flex p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+          <div className="inline-flex gap-4 border-b border-nv-200">
             {([
               { id: "today", en: "Today", bn: "Ɛnnɛ" },
               { id: "week", en: "This week", bn: "Dapɛn yi" },

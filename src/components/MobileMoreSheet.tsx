@@ -1,9 +1,12 @@
+import { useMemo } from "react";
 import {
   BarChart2, Landmark, Truck, MessageSquare,
   Store, ShieldAlert, UserCheck, Settings, X, LucideIcon,
-  Sliders, Target, UtensilsCrossed, Scissors, Sprout
+  Sliders, Target, UtensilsCrossed, Scissors, Sprout,
+  Box, Calculator, Clock
 } from "lucide-react";
 import { useApp, businessKindOf } from "../context/AppContext";
+import { calculateRestockAdvisory } from "../utils/erpCalculations";
 
 export interface MobileServiceItem {
   id: string;
@@ -27,13 +30,37 @@ export default function MobileMoreSheet({
   setScreen,
   lang,
 }: MobileMoreSheetProps) {
-  const { tNum, settings } = useApp();
+  const { tNum, settings, products, sales } = useApp();
+  // Restock Advisory keeps its badge now that it has left the home screen
+  const urgentCount = useMemo(
+    () => calculateRestockAdvisory({ products, sales }).filter(a => a.tier === "urgent").length,
+    [products, sales]
+  );
   // One slot follows the business type: artisans get Jobs, farmers get Farm
   const kind = businessKindOf(settings.businessType);
   const isBn = lang === "bn";
 
-  // Exactly the 12 features from the mobile drawer
+  // The 15 features that are not on the home screen
   const moreServices: MobileServiceItem[] = [
+    {
+      id: "advisory",
+      icon: Box,
+      label: "Restock Advisory",
+      labelBn: isBn ? "Afotu / Advisory" : "Restock Advisory",
+      badge: urgentCount > 0 ? urgentCount : undefined,
+    },
+    {
+      id: "priceshock",
+      icon: Calculator,
+      label: "Price Advisory",
+      labelBn: isBn ? "Tɔn Boɔ Afotu" : "Price Advisory",
+    },
+    {
+      id: "stockvelocity",
+      icon: Clock,
+      label: "Stock Movement Rates",
+      labelBn: isBn ? "Nnoɔma Kɔ Ntɛm" : "Stock Movement Rates",
+    },
     {
       id: "volumesimulator",
       icon: Sliders,
@@ -132,7 +159,7 @@ export default function MobileMoreSheet({
         </div>
 
         {/* Direct Services Grid: 4 rows x 3 columns */}
-        <div className="grid grid-cols-3 gap-y-5 gap-x-2 pt-1 pb-2">
+        <div className="grid grid-cols-3 gap-y-4 gap-x-2 pt-1 pb-2">
           {moreServices.map(item => (
             <button
               key={item.label}

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Plus, Phone, MessageCircle, Check, ChevronRight, Trash2, Camera } from "lucide-react";
 import { useApp, Employee } from "../context/AppContext";
 import BottomSheet from "../components/BottomSheet";
+import PlainPage, { BarRow, HBar, Seg, plain } from "../components/PlainPage";
 import { initialsOf } from "../utils/avatar";
 import { toWhatsAppNumber } from "../utils/receiptPdf";
 
@@ -49,6 +50,7 @@ export default function Employees({ lang }: EmployeesProps) {
   const monthName = new Date().toLocaleDateString("en-US", { month: "long" });
 
   const [openId, setOpenId] = useState<number | null>(null);
+  const [filter, setFilter] = useState<"all" | "unpaid" | "paid">("all");
 
   // Add employee
   const [showAdd, setShowAdd] = useState(false);
@@ -89,68 +91,74 @@ export default function Employees({ lang }: EmployeesProps) {
 
   const open = employees.find(e => e.id === openId) || null;
 
+  const paidStaff = employees.filter(paidThisMonth);
+  const paidSoFar = payroll - toPay;
+  const shown = filter === "all" ? employees : filter === "unpaid" ? unpaid : paidStaff;
+  // Bars compare each salary with the highest one
+  const topSalary = Math.max(1, ...employees.map(e => e.salary));
+
   return (
-    <div className="p-3 sm:p-6 space-y-4 sm:space-y-5 pb-6 lg:pb-8">
-      {/* Primary action */}
-      <div className="flex sm:justify-end">
-        <button
-          onClick={openAdd}
-          className="w-full sm:w-auto h-12 sm:h-10 px-5 flex items-center justify-center gap-2 bg-em-700 hover:bg-em-800 active:bg-em-900 text-white rounded-xl text-sm font-bold cursor-pointer transition-colors whitespace-nowrap"
-        >
-          <Plus size={18} /> {isBn ? "Adwumayɛfoɔ Foforɔ" : "Add Employee"}
+    <PlainPage
+      footer={
+        <button onClick={openAdd} className={plain.btn}>
+          {isBn ? "Adwumayɛfoɔ foforɔ" : "Add employee"}
         </button>
-      </div>
+      }
+    >
+      <Seg
+        items={(
+          [
+            { id: "all", label: isBn ? "Nyinaa" : "All", n: employees.length },
+            { id: "unpaid", label: isBn ? "Ɛnnya ntuaeɛ" : "Not paid", n: unpaid.length },
+            { id: "paid", label: isBn ? "Wɔatua" : "Paid", n: paidStaff.length },
+          ] as const
+        ).map(f => ({
+          id: f.id,
+          label: (
+            <>
+              {f.label} <span className="num">{tNum(f.n)}</span>
+            </>
+          ),
+        }))}
+        value={filter}
+        onChange={setFilter}
+      />
 
-      {/* Payroll */}
-      <div className="bg-white rounded-2xl border border-nv-200">
-        <div className="grid grid-cols-2 divide-x divide-nv-100">
-          <div className="p-4 sm:p-5 min-w-0">
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Akatua bosome biara" : "Monthly pay"}</div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(payroll)}</div>
-          </div>
-          <div className="p-4 sm:p-5 min-w-0">
-            <div className="text-xs text-ink/55">
-              {isBn ? "Aka sɛ wotua" : "Still to pay"} · {monthName}
-            </div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(toPay)}</div>
-          </div>
-        </div>
-        <div className="flex items-center justify-between gap-4 px-4 sm:px-5 py-2.5 border-t border-nv-100 text-xs text-ink/55">
-          <span>
-            {isBn ? "Adwumayɛfoɔ" : "Staff"} <span className="num font-semibold text-ink">{tNum(employees.length)}</span>
+      {/* This month's pay: how much of it has gone out */}
+      <div className="flex flex-col gap-2.5">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className={plain.label}>
+            {isBn ? "Wɔatua" : "Paid"} · {monthName}
           </span>
           <span>
-            {isBn ? "Wɔatua" : "Paid"} <span className="num font-semibold text-ink">{tNum(employees.length - unpaid.length)}</span>
+            <span className={plain.mid}>{formatTaka(paidSoFar)}</span>{" "}
+            <span className="text-[13px] text-ink/55">
+              {isBn ? "wɔ" : "of"} <span className="num">{formatTaka(payroll)}</span>
+            </span>
           </span>
         </div>
+        <HBar share={payroll > 0 ? (paidSoFar / payroll) * 100 : 0} />
       </div>
 
-      {/* Staff */}
-      <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-        <div className="px-4 sm:px-5 pt-4 pb-2">
-          <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Adwumayɛfoɔ" : "Staff"}</h3>
+      <div className={plain.section}>{isBn ? "Akatua, obiara" : "Pay by staff"}</div>
+      {shown.length === 0 ? (
+        <p className="py-6 text-center text-sm text-ink/55">
+          {employees.length === 0 ? (isBn ? "Adwumayɛfoɔ biara nni hɔ" : "No staff yet") : isBn ? "Obiara nni ha" : "Nobody here"}
+        </p>
+      ) : (
+        <div className="flex flex-col gap-4">
+          {shown.map(e => (
+            <BarRow
+              key={e.id}
+              label={isBn ? e.nameBn : e.name}
+              value={formatTaka(e.salary)}
+              share={(e.salary / topSalary) * 100}
+              sub={paidThisMonth(e) ? (isBn ? "Wɔatua" : "Paid") : undefined}
+              onClick={() => setOpenId(e.id)}
+            />
+          ))}
         </div>
-        <div className="divide-y divide-nv-100">
-          {employees.map(e => {
-            const paid = paidThisMonth(e);
-            return (
-              <button key={e.id} onClick={() => setOpenId(e.id)} className="w-full px-4 sm:px-5 py-3.5 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer">
-                <Avatar e={e} />
-                <div className="flex-1 min-w-0">
-                  <div className="font-semibold text-sm text-ink truncate">{isBn ? e.nameBn : e.name}</div>
-                  <div className="text-xs text-ink/50 truncate mt-0.5">{isBn ? e.roleBn : e.role}</div>
-                </div>
-                <div className="text-right flex-shrink-0">
-                  <div className="num text-sm font-semibold text-ink">{formatTaka(e.salary)}</div>
-                  <div className={`text-xs mt-0.5 ${paid ? "text-em-700" : "text-ink/45"}`}>{paid ? (isBn ? "Wɔatua" : "Paid") : isBn ? "Ɛnnya ntuaeɛ" : "Not paid"}</div>
-                </div>
-                <ChevronRight size={16} className="hidden sm:block text-ink/25 flex-shrink-0" />
-              </button>
-            );
-          })}
-          {employees.length === 0 && <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Adwumayɛfoɔ biara nni hɔ." : "No staff yet."}</div>}
-        </div>
-      </div>
+      )}
 
       {/* ---------------- One employee ---------------- */}
       {open && (
@@ -239,7 +247,7 @@ export default function Employees({ lang }: EmployeesProps) {
           </div>
         </div>
       </BottomSheet>
-    </div>
+    </PlainPage>
   );
 }
 

@@ -175,13 +175,13 @@ export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
             />
           </div>
           <div className="overflow-x-auto -mx-3 px-3" style={{ scrollbarWidth: "none" }}>
-            <div className="inline-flex items-center p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+            <div className="inline-flex items-center gap-4 border-b border-nv-200">
               {FILTERS.map(f => (
                 <button
                   key={f.id}
                   onClick={() => setStatusFilter(f.id)}
-                  className={`px-3 py-1 rounded-md text-xs whitespace-nowrap cursor-pointer ${
-                    statusFilter === f.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
+                  className={`pb-2 -mb-px text-xs whitespace-nowrap border-b-2 cursor-pointer ${
+                    statusFilter === f.id ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
                   }`}
                 >
                   {isBn ? f.bn : f.en}

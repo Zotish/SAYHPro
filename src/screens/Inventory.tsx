@@ -484,13 +484,13 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
                 <X size={18} />
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-1 p-1 bg-nv-100 rounded-xl">
+            <div className="grid grid-cols-2 gap-2">
               {(["goods", "service"] as const).map(t => (
                 <button
                   key={t}
                   type="button"
                   onClick={() => setNewItem({ ...newItem, type: t })}
-                  className={`py-2 rounded-lg text-xs font-bold cursor-pointer ${newItem.type === t ? "bg-white text-ink shadow-2xs" : "text-ink/60"}`}
+                  className={`py-2 rounded-xl border text-xs cursor-pointer ${newItem.type === t ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"}`}
                 >
                   {t === "goods" ? (isBn ? "Nnoɔma (akorae)" : "Goods (with stock)") : isBn ? "Adwuma / Service" : "Service (no stock)"}
                 </button>

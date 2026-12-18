@@ -31,15 +31,14 @@ function Segmented<T extends string | number>({
 }) {
   return (
     <div
-      className={`${full ? "grid" : "inline-flex"} items-center gap-0.5 p-0.5 bg-nv-100 border border-nv-200 rounded-lg`}
-      style={full ? { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` } : undefined}
+      className={`${full ? "flex justify-between" : "inline-flex"} items-center gap-4 border-b border-nv-200`}
     >
       {options.map(o => (
         <button
           key={String(o.id)}
           onClick={() => onChange(o.id)}
-          className={`px-3 py-1.5 rounded-md text-xs text-center whitespace-nowrap cursor-pointer ${
-            value === o.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
+          className={`pb-2 -mb-px text-xs whitespace-nowrap border-b-2 cursor-pointer ${
+            value === o.id ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
           }`}
         >
           {o.label}
@@ -518,12 +517,12 @@ function OrderPanel({
 
                 <div className="space-y-2.5">
                   <div className="text-sm text-ink/70">{isBn ? "Akatua" : "Payment"}</div>
-                  <div className="grid grid-cols-3 gap-1 p-1 bg-nv-100 rounded-xl">
+                  <div className="grid grid-cols-3 gap-2">
                     {PAY_OPTIONS.map(m => (
                       <button
                         key={m}
                         onClick={() => setPayment(m)}
-                        className={`h-9 px-1 rounded-lg text-xs leading-tight cursor-pointer ${payment === m ? "bg-white text-ink font-semibold shadow-xs" : "text-ink/70 font-medium"}`}
+                        className={`h-9 px-1 rounded-xl border text-xs leading-tight cursor-pointer ${payment === m ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"}`}
                       >
                         {PAYMENT_LABELS[m]}
                       </button>

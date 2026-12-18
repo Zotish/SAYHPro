@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Plus, Phone, Check, ChevronRight } from "lucide-react";
 import { useApp, CourierParcel } from "../context/AppContext";
 import BottomSheet from "../components/BottomSheet";
+import PlainPage, { Seg, plain } from "../components/PlainPage";
 
 interface DeliveryAggregatorProps {
   lang: "en" | "bn";
@@ -113,72 +114,72 @@ export default function DeliveryAggregator({ lang }: DeliveryAggregatorProps) {
   const statusTone = (st: Status) => (st === "delivered" ? "text-em-700" : st === "returned" ? "text-ink" : "text-ink/55");
 
   return (
-    <div className="p-3 sm:p-6 space-y-4 sm:space-y-5 pb-6 lg:pb-8">
-      {/* Primary action */}
-      <div className="flex sm:justify-end">
-        <button
-          onClick={openBook}
-          className="w-full sm:w-auto h-12 sm:h-10 px-5 flex items-center justify-center gap-2 bg-em-700 hover:bg-em-800 active:bg-em-900 text-white rounded-xl text-sm font-bold cursor-pointer transition-colors whitespace-nowrap"
-        >
-          <Plus size={18} /> {isBn ? "Kora parcel" : "Book a parcel"}
+    <PlainPage
+      footer={
+        <button onClick={openBook} className={plain.btn}>
+          {isBn ? "Kora parcel" : "Book a parcel"}
         </button>
+      }
+    >
+      <Seg
+        items={(
+          [
+            { id: "active", label: isBn ? "Ɛrekɔ" : "Active", n: active.length },
+            { id: "delivered", label: isBn ? "Aduru" : "Delivered", n: delivered.length },
+            { id: "returned", label: isBn ? "Asan" : "Returned", n: returned.length },
+            { id: "all", label: isBn ? "Nyinaa" : "All", n: courierParcels.length },
+          ] as const
+        ).map(f => ({
+          id: f.id,
+          label: (
+            <>
+              {f.label} <span className="num">{tNum(f.n)}</span>
+            </>
+          ),
+        }))}
+        value={filter}
+        onChange={setFilter}
+      />
+
+      {/* Cash the couriers still have to bring in */}
+      <div className="flex items-baseline justify-between gap-3">
+        <span className={plain.label}>{isBn ? "Sika a ɛbɛba" : "To collect"}</span>
+        <span className={plain.mid}>{formatTaka(codToCollect)}</span>
       </div>
 
-      {/* Summary — parcel counts show on the filter below */}
-      <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden">
-        <div className="grid grid-cols-2 divide-x divide-nv-100">
-          <div className="p-4 sm:p-5 min-w-0">
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Sika a ɛbɛba" : "To collect"}</div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(codToCollect)}</div>
+      {list.length === 0 ? (
+        <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Parcel biara nni hɔ" : "No parcels here"}</p>
+      ) : (
+        <>
+          {/* The four stops every parcel passes */}
+          <div className="grid grid-cols-4 gap-[3px] text-[11px] text-ink/55 text-center">
+            {STEPS.map(st => (
+              <span key={st} className="truncate">
+                {isBn ? STATUS_LABEL[st].bn : STATUS_LABEL[st].en}
+              </span>
+            ))}
           </div>
-          <button onClick={() => setFilter("active")} className="p-4 sm:p-5 min-w-0 text-left hover:bg-nv-50 cursor-pointer">
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Ɛrekɔ" : "On the way"}</div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1">{tNum(active.length)}</div>
-          </button>
-        </div>
-      </div>
-
-      {/* Filter — full width, equal parts, with counts */}
-      <div className="grid grid-cols-4 p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
-        {([
-          { id: "active", label: isBn ? "Ɛrekɔ" : "Active", n: active.length },
-          { id: "delivered", label: isBn ? "Aduru" : "Delivered", n: delivered.length },
-          { id: "returned", label: isBn ? "Asan" : "Returned", n: returned.length },
-          { id: "all", label: isBn ? "Nyinaa" : "All", n: courierParcels.length },
-        ] as const).map(f => (
-          <button
-            key={f.id}
-            onClick={() => setFilter(f.id)}
-            className={`px-1 py-1.5 rounded-md text-xs text-center whitespace-nowrap cursor-pointer ${
-              filter === f.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
-            }`}
-          >
-            {f.label} <span className="num text-ink/50">{tNum(f.n)}</span>
-          </button>
-        ))}
-      </div>
-
-      {/* Parcels */}
-      <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-        <div className="divide-y divide-nv-100">
-          {list.map(p => (
-            <button key={p.id} onClick={() => setOpenId(p.id)} className="w-full px-4 py-3.5 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer">
-              <div className="flex-1 min-w-0">
-                <div className="text-sm font-semibold text-ink truncate">{p.customerName}</div>
-                <div className="text-xs text-ink/50 truncate mt-0.5">
-                  {p.destination} · {courierName(p.courier)}
-                </div>
-              </div>
-              <div className="text-right flex-shrink-0">
-                <div className="num text-sm font-bold text-ink">{p.codAmount > 0 ? formatTaka(p.codAmount) : isBn ? "Wɔatua" : "Prepaid"}</div>
-                <div className={`text-xs mt-0.5 ${statusTone(p.status)}`}>{isBn ? STATUS_LABEL[p.status].bn : STATUS_LABEL[p.status].en}</div>
-              </div>
-              <ChevronRight size={16} className="hidden sm:block text-ink/25 flex-shrink-0" />
-            </button>
-          ))}
-          {list.length === 0 && <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Parcel biara nni hɔ." : "No parcels here."}</div>}
-        </div>
-      </div>
+          <div className="flex flex-col gap-[18px]">
+            {list.map(p => {
+              const reached = STEPS.indexOf(p.status); // -1 when returned
+              return (
+                <button key={p.id} onClick={() => setOpenId(p.id)} className="block w-full text-left cursor-pointer">
+                  <span className="flex items-center justify-between gap-3 text-[13px]">
+                    <span className="min-w-0 truncate text-ink">{p.customerName}</span>
+                    <span className="num font-medium text-ink flex-shrink-0">{p.codAmount > 0 ? formatTaka(p.codAmount) : isBn ? "Wɔatua" : "Prepaid"}</span>
+                  </span>
+                  <span className="grid grid-cols-4 gap-[3px] mt-1.5" aria-hidden>
+                    {STEPS.map((st, i) => (
+                      <span key={st} className={`h-1.5 rounded-full ${i <= reached ? "bg-em-700" : "bg-nv-100"}`} />
+                    ))}
+                  </span>
+                  <span className={`block text-[13px] mt-[5px] ${statusTone(p.status)}`}>{isBn ? STATUS_LABEL[p.status].bn : STATUS_LABEL[p.status].en}</span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
 
       {/* ---------------- One parcel ---------------- */}
       <BottomSheet
@@ -307,12 +308,12 @@ export default function DeliveryAggregator({ lang }: DeliveryAggregatorProps) {
           </div>
           <div>
             <label className={label}>{isBn ? "Kɔmafoɔ" : "Courier"}</label>
-            <div className="grid grid-cols-4 gap-1 p-1 bg-nv-100 rounded-xl">
+            <div className="grid grid-cols-4 gap-2">
               {COURIERS.map(c => (
                 <button
                   key={c.id}
                   onClick={() => setCourier(c.id)}
-                  className={`h-9 rounded-lg text-xs cursor-pointer ${courier === c.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink/70 font-medium"}`}
+                  className={`h-9 rounded-xl border text-xs cursor-pointer ${courier === c.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"}`}
                 >
                   {c.name}
                 </button>
@@ -321,12 +322,12 @@ export default function DeliveryAggregator({ lang }: DeliveryAggregatorProps) {
           </div>
           <div>
             <label className={label}>{isBn ? "Mmeaeɛ" : "Area"}</label>
-            <div className="grid grid-cols-3 gap-1 p-1 bg-nv-100 rounded-xl">
+            <div className="grid grid-cols-3 gap-2">
               {ZONES.map(z => (
                 <button
                   key={z.id}
                   onClick={() => setZone(z.id)}
-                  className={`h-11 rounded-lg text-xs cursor-pointer leading-tight ${zone === z.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink/70 font-medium"}`}
+                  className={`h-11 rounded-xl border text-xs cursor-pointer leading-tight ${zone === z.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"}`}
                 >
                   {z.label}
                   <span className="block num text-[11px] text-ink/50 font-medium">{formatTaka(z.fee)}</span>
@@ -345,6 +346,6 @@ export default function DeliveryAggregator({ lang }: DeliveryAggregatorProps) {
           </div>
         </div>
       </BottomSheet>
-    </div>
+    </PlainPage>
   );
 }

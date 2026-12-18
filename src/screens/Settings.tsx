@@ -1,8 +1,9 @@
-import { useState, ReactNode } from "react";
+import { useState } from "react";
 import { ChevronRight, Check } from "lucide-react";
 import { BUSINESS_TYPES, GHANA_TAX_RATES, useApp } from "../context/AppContext";
 import { toast } from "../components/Toast";
 import BottomSheet from "../components/BottomSheet";
+import PlainPage, { plain } from "../components/PlainPage";
 import { OPEN_INSTALL_EVENT, useInstallMode } from "../utils/pwaInstall";
 
 interface SettingsProps {
@@ -32,31 +33,22 @@ function Toggle({ on, onChange, label: aria }: { on: boolean; onChange: (v: bool
   );
 }
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
+function Row({ title, value, onClick, quiet }: { title: string; value?: string; onClick: () => void; quiet?: boolean }) {
   return (
-    <section>
-      <h3 className="px-4 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink/45">{title}</h3>
-      <div className="bg-white rounded-2xl border border-nv-200 divide-y divide-nv-100 overflow-hidden">{children}</div>
-    </section>
-  );
-}
-
-function Row({ title, value, onClick, danger }: { title: string; value?: string; onClick: () => void; danger?: boolean }) {
-  return (
-    <button onClick={onClick} className="w-full min-h-12 px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 active:bg-nv-50 cursor-pointer">
-      <span className={`text-sm whitespace-nowrap flex-shrink-0 ${danger ? "text-ink font-semibold" : "text-ink font-medium"}`}>{title}</span>
-      <span className="flex-1 min-w-0 text-sm text-ink/50 truncate text-right">{value || ""}</span>
-      {!danger && <ChevronRight size={16} className="text-ink/25 flex-shrink-0" />}
+    <button onClick={onClick} className="w-full min-h-12 py-3 flex items-center gap-3 border-b border-nv-100 text-left cursor-pointer">
+      <span className="text-[15px] text-ink whitespace-nowrap flex-shrink-0">{title}</span>
+      <span className="flex-1 min-w-0 text-[13px] text-ink/55 truncate text-right">{value || ""}</span>
+      {!quiet && <ChevronRight size={15} className="text-ink/30 flex-shrink-0" />}
     </button>
   );
 }
 
 function ToggleRow({ title, hint, on, onChange }: { title: string; hint?: string; on: boolean; onChange: (v: boolean) => void }) {
   return (
-    <div className="min-h-12 px-4 py-3 flex items-center gap-3">
+    <div className="min-h-12 py-3 flex items-center gap-3 border-b border-nv-100">
       <div className="flex-1 min-w-0">
-        <div className="text-sm font-medium text-ink">{title}</div>
-        {hint ? <div className="text-xs text-ink/50 mt-0.5 truncate">{hint}</div> : null}
+        <div className="text-[15px] text-ink">{title}</div>
+        {hint ? <div className="text-[13px] text-ink/55 mt-0.5 truncate">{hint}</div> : null}
       </div>
       <Toggle on={on} onChange={onChange} label={title} />
     </div>
@@ -64,11 +56,11 @@ function ToggleRow({ title, hint, on, onChange }: { title: string; hint?: string
 }
 
 export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
-  const { settings, updateSettings, resetToDefaultData, products, sales, customers, suppliers, purchases, expenses, accounts, employees } = useApp();
+  const { settings, updateSettings, resetToDefaultData, products, sales, customers, suppliers, purchases, expenses, accounts, employees, ledger, fixedAssets, books } = useApp();
   const isBn = lang === "bn";
   const installMode = useInstallMode();
 
-  const [sheet, setSheet] = useState<"shop" | "footer" | "tin" | "reset" | null>(null);
+  const [sheet, setSheet] = useState<"shop" | "app" | "tax" | "data" | "footer" | "tin" | "reset" | null>(null);
 
   // Shop details form (filled when the sheet opens)
   const [shopName, setShopName] = useState(settings.shopName);
@@ -117,6 +109,10 @@ export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
         expenses,
         accounts,
         employees,
+        // The books behind the financial statements: loans, equipment, owner's money
+        ledger,
+        fixedAssets,
+        books,
       };
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
@@ -133,47 +129,61 @@ export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
     }
   };
 
+  const businessTypeText = (() => {
+    const found = BUSINESS_TYPES.find(x => x.label === settings.businessType);
+    const short = (t: string) => t.replace(/\s*\(.*\)$/, "").replace(/\s*\/.*$/, "");
+    return found ? (isBn ? found.labelBn : short(found.label)) : short(settings.businessType || "");
+  })();
+  const defaultFooter = "Thank you for shopping with us! Medaase!";
+
   return (
-    <div className="p-3 sm:p-6 pb-6 lg:pb-8">
-      <div className="max-w-2xl mx-auto space-y-5">
-        {/* Shop */}
-        <button onClick={openShop} className="w-full bg-white rounded-2xl border border-nv-200 p-4 flex items-center gap-3.5 text-left hover:bg-nv-50 cursor-pointer">
-          <div className="w-12 h-12 rounded-full bg-white border border-nv-200 text-ink/70 flex items-center justify-center text-base font-bold flex-shrink-0">
-            {(settings.shopName || "?").trim().charAt(0).toUpperCase()}
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="text-[15px] font-semibold text-ink truncate">{isBn ? settings.shopNameBn || settings.shopName : settings.shopName}</div>
-            <div className="text-xs text-ink/55 truncate mt-0.5">{settings.ownerName}</div>
-          </div>
-          <ChevronRight size={16} className="text-ink/25 flex-shrink-0" />
+    <PlainPage>
+      {/* The shop */}
+      <button onClick={openShop} className="w-full flex items-center justify-between gap-3 text-left cursor-pointer">
+        <span className="flex items-center gap-3 min-w-0">
+          <span className={plain.avatar}>{(settings.shopName || "?").trim().charAt(0).toUpperCase()}</span>
+          <span className="min-w-0">
+            <span className="block text-[15px] font-medium text-ink truncate">{isBn ? settings.shopNameBn || settings.shopName : settings.shopName}</span>
+            <span className={`block truncate ${plain.sub}`}>{settings.ownerName}</span>
+          </span>
+        </span>
+        <ChevronRight size={15} className="text-ink/30 flex-shrink-0" />
+      </button>
+
+      <div className={plain.list}>
+        <Row title={isBn ? "Dukan" : "Shop"} value={businessTypeText} onClick={openShop} />
+        <Row title="App" value={lang === "bn" ? "Twi" : "English"} onClick={() => setSheet("app")} />
+        <Row
+          title={isBn ? "Rasiid & takisi" : "Receipts & tax"}
+          value={settings.vatRegistered ? (isBn ? "VAT wɔ so" : "VAT on") : isBn ? "VAT nni so" : "VAT off"}
+          onClick={() => setSheet("tax")}
+        />
+        <Row title={isBn ? "Nsɛm" : "Data"} value="Backup" onClick={() => setSheet("data")} />
+        {installMode && <Row title={isBn ? "Fa app no hyɛ so" : "Install app"} onClick={() => window.dispatchEvent(new Event(OPEN_INSTALL_EVENT))} />}
+      </div>
+
+      {onLogout && (
+        <button onClick={onLogout} className="self-start text-[15px] text-ink/55 hover:text-ink cursor-pointer">
+          {isBn ? "Pue" : "Sign out"}
         </button>
+      )}
 
-        <Group title={isBn ? "Dukan" : "Shop"}>
-          <Row
-            title={isBn ? "Adwuma" : "Business type"}
-            value={(() => {
-              const b = BUSINESS_TYPES.find(x => x.label === settings.businessType);
-              const short = (t: string) => t.replace(/\s*\(.*\)$/, "").replace(/\s*\/.*$/, "");
-              return b ? (isBn ? b.labelBn : short(b.label)) : short(settings.businessType || "");
-            })()}
-            onClick={openShop}
-          />
-          <Row title={isBn ? "Fon" : "Phone"} value={settings.phone} onClick={openShop} />
-          <Row title={isBn ? "Beaeɛ" : "Address"} value={settings.address} onClick={openShop} />
-        </Group>
-
-        <Group title={isBn ? "App" : "App"}>
-          <div className="min-h-12 px-4 py-2 flex items-center gap-3">
-            <span className="flex-1 text-sm font-medium text-ink">{isBn ? "Kasa" : "Language"}</span>
-            <div className="grid grid-cols-2 p-0.5 bg-nv-100 border border-nv-200 rounded-lg w-40 flex-shrink-0">
-              {([
-                { id: "en", label: "English" },
-                { id: "bn", label: "Twi" },
-              ] as const).map(l => (
+      {/* ---------------- App ---------------- */}
+      <BottomSheet open={sheet === "app"} onClose={() => setSheet(null)} title="App">
+        <div className="-my-1 border-t border-nv-100">
+          <div className="min-h-12 py-2.5 flex items-center gap-3 border-b border-nv-100">
+            <span className="flex-1 text-[15px] text-ink">{isBn ? "Kasa" : "Language"}</span>
+            <div className="grid grid-cols-2 gap-2 w-40 flex-shrink-0">
+              {(
+                [
+                  { id: "en", label: "English" },
+                  { id: "bn", label: "Twi" },
+                ] as const
+              ).map(l => (
                 <button
                   key={l.id}
                   onClick={() => setLang(l.id)}
-                  className={`py-1 rounded-md text-xs text-center cursor-pointer ${lang === l.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"}`}
+                  className={`py-1.5 rounded-xl border text-[13px] text-center cursor-pointer ${lang === l.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"}`}
                 >
                   {l.label}
                 </button>
@@ -192,15 +202,17 @@ export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
             on={!!settings.soundEnabled}
             onChange={v => updateSettings({ soundEnabled: v })}
           />
-          {installMode && <Row title={isBn ? "Fa app no hyɛ so" : "Install app"} onClick={() => window.dispatchEvent(new Event(OPEN_INSTALL_EVENT))} />}
-        </Group>
+        </div>
+      </BottomSheet>
 
-        <Group title={isBn ? "Rasiid & takisi" : "Receipts & tax"}>
+      {/* ---------------- Receipts & tax ---------------- */}
+      <BottomSheet open={sheet === "tax"} onClose={() => setSheet(null)} title={isBn ? "Rasiid & takisi" : "Receipts & tax"}>
+        <div className="-my-1 border-t border-nv-100">
           <Row
             title={isBn ? "Rasiid ase asɛm" : "Receipt message"}
-            value={settings.receiptFooter || "Thank you for shopping with us! Medaase!"}
+            value={settings.receiptFooter || defaultFooter}
             onClick={() => {
-              setFooter(settings.receiptFooter || "Thank you for shopping with us! Medaase!");
+              setFooter(settings.receiptFooter || defaultFooter);
               setSheet("footer");
             }}
           />
@@ -220,14 +232,16 @@ export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
               }}
             />
           )}
-        </Group>
+        </div>
+      </BottomSheet>
 
-        <Group title={isBn ? "Nsɛm" : "Data"}>
+      {/* ---------------- Data ---------------- */}
+      <BottomSheet open={sheet === "data"} onClose={() => setSheet(null)} title={isBn ? "Nsɛm" : "Data"}>
+        <div className="-my-1 border-t border-nv-100">
           <Row title={isBn ? "Twe backup" : "Download backup"} onClick={exportBackup} />
-          <Row title={isBn ? "San hyɛ demo data aseɛ" : "Reset demo data"} onClick={() => setSheet("reset")} danger />
-          {onLogout && <Row title={isBn ? "Pue" : "Sign out"} onClick={onLogout} danger />}
-        </Group>
-      </div>
+          <Row title={isBn ? "San hyɛ demo data aseɛ" : "Reset demo data"} onClick={() => setSheet("reset")} />
+        </div>
+      </BottomSheet>
 
       {/* ---------------- Shop details ---------------- */}
       <BottomSheet
@@ -290,7 +304,7 @@ export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
           <button
             onClick={() => {
               updateSettings({ receiptFooter: footer.trim() });
-              setSheet(null);
+              setSheet("tax");
             }}
             className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
           >
@@ -318,7 +332,7 @@ export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
           <button
             onClick={() => {
               updateSettings({ tin: tin.trim() });
-              setSheet(null);
+              setSheet("tax");
             }}
             className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
           >
@@ -357,6 +371,6 @@ export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
             : "All products, sales, accounts, customers and expenses go back to the demo data. Anything you added will be lost — download a backup first if you need it."}
         </p>
       </BottomSheet>
-    </div>
+    </PlainPage>
   );
 }

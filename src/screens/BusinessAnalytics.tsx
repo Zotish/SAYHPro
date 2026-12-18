@@ -5,7 +5,9 @@ import { useApp, cleanProductName, paymentLabel } from "../context/AppContext";
 import PeriodTabs from "../components/PeriodTabs";
 import BottomSheet from "../components/BottomSheet";
 import DonutBreakdown from "../components/DonutBreakdown";
-import { inRange, recordTime, startOfDay, lastDaysRange, isNonOperationalExpense, itemMatchesProduct, DateRange } from "../utils/erpCalculations";
+import { inRange, recordTime, startOfDay, lastDaysRange, isNonOperationalExpense, itemMatchesProduct, DateRange, saleCost as bookedCost, saleVat } from "../utils/erpCalculations";
+import { otherProfitItems } from "../utils/financialStatements";
+import { useBooks } from "../context/useBooks";
 
 interface BusinessAnalyticsProps {
   lang: "en" | "bn";
@@ -22,6 +24,7 @@ const DAY = 24 * 60 * 60 * 1000;
  */
 export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
   const { sales, products, expenses, tNum, formatTaka } = useApp();
+  const books = useBooks();
   const isBn = lang === "bn";
   const [days, setDays] = useState(7);
   const [sheet, setSheet] = useState<null | "profit" | "items">(null);
@@ -32,24 +35,22 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
   const periodSales = sales.filter(s => inRange(recordTime(s), range));
   const prevSales = sales.filter(s => inRange(recordTime(s), prevRange));
 
-  // Cost of what was sold: the price paid on the sale line, else the product's
-  // current buying price, else a 75% estimate for very old records.
-  const unitCost = (i: (typeof sales)[number]["items"][number]) => {
-    if (i.buyPrice !== undefined && i.buyPrice !== null) return i.buyPrice;
-    const p = products.find(x => itemMatchesProduct(i, x));
-    return p?.buyPrice ?? i.price * 0.75;
-  };
-  const saleCost = (s: (typeof sales)[number]) => s.items.reduce((c, i) => c + unitCost(i) * (i.qty + (i.freeQty || 0)), 0);
+  // Cost of what was sold: the same rule as the Profit & Loss statement.
+  const saleCost = (s: (typeof sales)[number]) => bookedCost(s);
 
   const income = periodSales.reduce((sum, s) => sum + s.grandTotal, 0);
   const prevIncome = prevSales.reduce((sum, s) => sum + s.grandTotal, 0);
   const change = prevIncome > 0 ? ((income - prevIncome) / prevIncome) * 100 : null;
   const stockCost = periodSales.reduce((sum, s) => sum + saleCost(s), 0);
+  // VAT inside the totals is collected for GRA, so it is not profit
+  const vatInSales = periodSales.reduce((sum, s) => sum + saleVat(s), 0);
   // Family / personal spending is the owner's drawing, not a shop cost.
   const shopCosts = expenses
     .filter(e => !isNonOperationalExpense(e) && inRange(recordTime(e), range))
     .reduce((sum, e) => sum + e.amount, 0);
-  const profit = income - stockCost - shopCosts;
+  // Everything else the Profit & Loss counts for these days (stock lost, loan interest, other income…)
+  const otherItems = otherProfitItems(books, range);
+  const profit = income - vatInSales - stockCost - shopCosts + otherItems;
   const margin = income > 0 ? (profit / income) * 100 : 0;
   const avgSale = periodSales.length ? Math.round(income / periodSales.length) : 0;
   const onCredit = periodSales.reduce((sum, s) => sum + (s.due || 0), 0);
@@ -329,6 +330,11 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
           {plLine(isBn ? "Tɔn" : "Sales", income, {
             hint: isBn ? `Tɔn ${tNum(periodSales.length)}` : `Sales ${tNum(periodSales.length)}`,
           })}
+          {vatInSales > 0 &&
+            plLine("VAT", vatInSales, {
+              minus: true,
+              hint: isBn ? "GRA de" : "Collected for GRA",
+            })}
           {plLine(isBn ? "Nneɛma no boɔ" : "Cost of items sold", stockCost, {
             minus: true,
             hint: isBn ? "Deɛ wotɔɔ no" : "What you paid for them",
@@ -337,6 +343,11 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
             minus: true,
             hint: isBn ? "Fie ka nka ho" : "Rent, light, transport… (not personal)",
           })}
+          {Math.abs(otherItems) > 0.005 &&
+            plLine(isBn ? "Nneɛma foforɔ" : otherItems < 0 ? "Other costs" : "Other income", Math.abs(otherItems), {
+              minus: otherItems < 0,
+              hint: isBn ? "Akorae, bosea, adwinnadeɛ…" : "Stock lost, loans, equipment…",
+            })}
           {plLine(isBn ? "Mfasoɔ" : "Profit", profit, { total: true })}
         </div>
         {onCredit > 0 && (

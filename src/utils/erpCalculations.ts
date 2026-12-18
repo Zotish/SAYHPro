@@ -94,6 +94,40 @@ export function itemMatchesProduct(
 // FEATURE 1: RATES OF STOCK MOVEMENT
 // ==========================================
 
+// ==========================================
+// SHARED: WHAT A SALE COST AND THE VAT INSIDE IT
+// ==========================================
+
+/** The parts of a sale record needed to work out its cost and VAT. */
+export type CostedSale = {
+  /** Cost booked when the sale was made (stock that left the shelf + costs entered on the lines). */
+  cogs?: number;
+  tax?: { total: number } | null;
+  items: Array<{ qty: number; price: number; buyPrice?: number | null; freeQty?: number }>;
+};
+
+/**
+ * Cost of the goods in one sale. One rule for every screen, so Home, Analytics
+ * and the Profit & Loss statement always agree:
+ *  1. the cost booked on the sale (`cogs`), else
+ *  2. each line's recorded buying price × units (free extras included).
+ * A line with no recorded cost counts as 0. It is never guessed from the price.
+ */
+export function saleCost(sale: CostedSale): number {
+  if (typeof sale.cogs === "number" && !isNaN(sale.cogs)) return sale.cogs;
+  return sale.items.reduce((sum, i) => sum + (i.buyPrice ?? 0) * ((i.qty || 0) + (i.freeQty || 0)), 0);
+}
+
+/** How many lines of a sale have no buying price on record (profit on them is overstated). */
+export function saleLinesWithoutCost(sale: Pick<CostedSale, "items">): number {
+  return sale.items.filter(i => i.buyPrice === undefined || i.buyPrice === null).length;
+}
+
+/** VAT, NHIL and GETFund inside a sale total. It is collected for GRA, so it is not income. */
+export function saleVat(sale: Pick<CostedSale, "tax">): number {
+  return sale.tax?.total || 0;
+}
+
 export type StockMovementStatus = "Fast Moving" | "Normal" | "Slow Moving" | "No Movement";
 
 export interface StockMovementItem {
@@ -1256,7 +1290,7 @@ export interface PeriodMetricsDetail extends PeriodFinancialMetrics {
   days: number;
 }
 
-type MetricsSale = DiscountSale & { nonCashDiscount?: number };
+type MetricsSale = DiscountSale & { nonCashDiscount?: number; cogs?: number; tax?: { total: number } | null };
 
 export function computePeriodMetrics({
   sales,
@@ -1269,11 +1303,9 @@ export function computePeriodMetrics({
 }): PeriodMetricsDetail {
   const inPeriod = sales.filter(s => inRange(recordTime(s), range));
   const revenue = inPeriod.reduce((s, x) => s + x.grandTotal, 0);
-  const cogs = inPeriod.reduce(
-    (s, x) => s + x.items.reduce((c, i) => c + (i.buyPrice ?? i.price * 0.75) * (i.qty + (i.freeQty || 0)), 0),
-    0
-  );
-  const grossProfit = revenue - cogs;
+  const cogs = inPeriod.reduce((s, x) => s + saleCost(x), 0);
+  // VAT inside the totals belongs to GRA, so it is not profit
+  const grossProfit = revenue - inPeriod.reduce((s, x) => s + saleVat(x), 0) - cogs;
   const periodExpenses = expenses.filter(e => inRange(recordTime(e), range));
   const nonOperatingExpenses = periodExpenses.filter(isNonOperationalExpense).reduce((s, e) => s + e.amount, 0);
   const operatingExpenses = periodExpenses.filter(e => !isNonOperationalExpense(e)).reduce((s, e) => s + e.amount, 0);

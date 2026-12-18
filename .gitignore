@@ -12,3 +12,9 @@ logs/
 .claude-replay.*
 .tmp-*
 .claude/
+
+# macOS
+.DS_Store
+
+# Rendered design boards — regenerate with design/redesign-v2/tools/render-bc.mjs
+design/**/png/

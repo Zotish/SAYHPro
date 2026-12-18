@@ -7,8 +7,14 @@ import {
   evaluateThreshold,
   isNonOperationalExpense,
   saleHaggleReduction,
+  itemMatchesProduct,
 } from "../utils/erpCalculations";
+import { computeOpeningCapital, loanBalances } from "../utils/financialStatements";
+import type { LedgerEntry, FixedAsset } from "../utils/financialStatements";
+import { continueDemo, removeDemoTail, addRestocks, moveMoney, runningCosts, demoCostId, DEMO_BUILD } from "../utils/demoTrading";
 import { toast } from "../components/Toast";
+
+export type { LedgerEntry, FixedAsset } from "../utils/financialStatements";
 
 export const toBnDigits = (val: number | string | undefined | null): string => {
   if (val === undefined || val === null) return "";
@@ -150,6 +156,10 @@ export interface Sale {
   orderType?: "retail" | "dine-in" | "takeaway" | "delivery";
   tableName?: string;
   status: "completed" | "due" | "partial";
+  /** What the goods in this sale cost: stock that left the shelf plus costs entered on the lines. Booked when the sale is made. */
+  cogs?: number;
+  /** Lines whose cost was not known when the sale was booked (profit on them is overstated). */
+  costMissing?: number;
 }
 
 /** Display names for the stored payment ids (the ids are kept for old records). */
@@ -361,6 +371,9 @@ export interface Purchase {
   due: number;
   status: "paid" | "partial" | "credit";
   invoiceNo?: string;
+  /** Paid on the day of the purchase. `paid` also grows with later payments to the supplier. */
+  paidUpfront?: number;
+  createdAt?: string;
 }
 
 export interface Expense {
@@ -373,6 +386,16 @@ export interface Expense {
   note: string;
   type?: "operational" | "non-operational";
   createdAt?: string;
+  /** A bill that is still to be paid. It already counts as a cost in Profit & Loss. */
+  unpaid?: boolean;
+  /** When an unpaid bill was paid later (ISO). */
+  paidAt?: string;
+}
+
+/** The books: what the business was worth when its records started. */
+export interface BooksMeta {
+  openingCapital: number;
+  openedAt: string;
 }
 
 export interface CashAccount {
@@ -717,14 +740,31 @@ interface AppContextType {
 
   // Expenses
   expenses: Expense[];
+  /** `unpaid: true` books a bill that is still to be paid: a cost now, no cash yet. */
   addExpense: (expense: Omit<Expense, "id">) => void;
   deleteExpense: (id: string) => void;
+  /** Pays a bill that was recorded as not paid yet. */
+  payExpense: (id: string, accountId: string) => void;
 
   // Cash & Accounts
   accounts: CashAccount[];
   transactions: CashTransaction[];
-  addCashDeposit: (accountId: string, amount: number, note: string) => void;
+  /** Money into an account: the owner's own money (default), a loan, or other income. */
+  addCashDeposit: (accountId: string, amount: number, note: string, source?: "capital" | "loan" | "income") => void;
   transferCash: (fromId: string, toId: string, amount: number, note?: string) => void;
+
+  // Books: everything the three financial statements need beyond sales, purchases and expenses
+  ledger: LedgerEntry[];
+  fixedAssets: FixedAsset[];
+  books: BooksMeta;
+  /** Equipment: paid from an account, or `paidFrom: "owner"` when the owner already had it. */
+  addFixedAsset: (asset: { name: string; cost: number; lifeYears: number; paidFrom: string }) => void;
+  /** Sells or writes off equipment. `amount` 0 means it was thrown away. */
+  sellFixedAsset: (id: string, amount: number, accountId: string) => void;
+  /** Pays back part of a loan. Interest is a cost; principal lowers the debt. */
+  repayLoan: (ref: string, principal: number, interest: number, accountId: string) => void;
+  /** VAT paid to GRA. */
+  payVat: (amount: number, accountId: string) => void;
 
   // Employees
   employees: Employee[];
@@ -732,6 +772,10 @@ interface AppContextType {
   updateEmployee: (id: number, emp: Partial<Employee>) => void;
   deleteEmployee: (id: number) => void;
   paySalary: (empId: number, accountId: string) => void;
+
+  // Messages: the conversations already opened, so the home badge counts only what is new
+  messagesRead: string[];
+  markMessagesRead: (id: string) => void;
 
   // Notifications
   notifications: NotificationItem[];
@@ -922,9 +966,11 @@ const seedExpense = (
   type: "operational" | "non-operational"
 ): Expense => ({ id, category, categoryBn, amount, date: fmtSeedDate(d), createdAt: d.toISOString(), paidFrom, note, type });
 
+// Salaries are paid on the 28th: the two most recent paydays are on record.
+const seedPaydayPassed = seedToday.getDate() >= 28;
 const initialExpenses: Expense[] = [
   // This month
-  seedExpense("EXP-1", "Salary", "Akatua / Salary", 4800, dayOfMonth(0, 1), "Cash Drawer", "Staff salary", "operational"),
+  seedExpense("EXP-1", "Salary", "Akatua / Salary", 4800, dayOfMonth(seedPaydayPassed ? 0 : 2, 28), "Cash Drawer", "Staff salary", "operational"),
   seedExpense("EXP-2", "Shop Rent", "Ofie Ka / Rent", 2500, dayOfMonth(0, 1, 11), "MTN MoMo", "Monthly shop rent - Osu Oxford St", "operational"),
   seedExpense("EXP-3", "Electricity", "Anyinam Ahooden / ECG", 550, dayOfMonth(0, 3), "MTN MoMo", "ECG prepaid meter recharge", "operational"),
   seedExpense("EXP-4", "Transport", "Akwantuo / Transport", 220, dayOfMonth(0, 4), "Cash Drawer", "Dispatch rider fuel & logistics", "operational"),
@@ -932,7 +978,7 @@ const initialExpenses: Expense[] = [
   seedExpense("EXP-6", "School Fees", "Sukuu Ka / School Fees", 1200, dayOfMonth(0, 3, 15), "MTN MoMo", "Children school fees", "non-operational"),
   seedExpense("EXP-7", "Family Support", "Abusua Mmoa / Family Support", 400, dayOfMonth(0, 6, 17), "Cash Drawer", "Family medical & home support", "non-operational"),
   // Last month
-  seedExpense("EXP-8", "Salary", "Akatua / Salary", 4800, dayOfMonth(1, 1), "Cash Drawer", "Staff salary", "operational"),
+  seedExpense("EXP-8", "Salary", "Akatua / Salary", 4800, dayOfMonth(1, 28), "Cash Drawer", "Staff salary", "operational"),
   seedExpense("EXP-9", "Shop Rent", "Ofie Ka / Rent", 2500, dayOfMonth(1, 1, 11), "MTN MoMo", "Monthly shop rent - Osu Oxford St", "operational"),
   seedExpense("EXP-10", "Electricity", "Anyinam Ahooden / ECG", 520, dayOfMonth(1, 4), "MTN MoMo", "ECG prepaid meter recharge", "operational"),
   seedExpense("EXP-11", "Transport", "Akwantuo / Transport", 260, dayOfMonth(1, 9), "Cash Drawer", "Dispatch rider fuel", "operational"),
@@ -940,6 +986,16 @@ const initialExpenses: Expense[] = [
   seedExpense("EXP-13", "Personal Withdrawal", "Sika a Woyii", 900, dayOfMonth(1, 12, 18), "Cash Drawer", "Owner took cash from the till", "non-operational"),
   seedExpense("EXP-14", "Donations & Gifts", "Akyɛdeɛ & Mmoa", 250, dayOfMonth(1, 20, 16), "Cash Drawer", "Funeral donation", "non-operational"),
 ];
+/** The demo first shipped with exactly these bills (used to recognise that untouched first demo). */
+const FIRST_DEMO_EXPENSES = initialExpenses.length;
+// The small costs of each trading day (the trip to the market, lunch…) for the
+// same sixty days as the sales. From here on utils/demoTrading keeps adding them.
+for (let d = 0; d < 60; d++) {
+  const day = new Date(seedToday.getFullYear(), seedToday.getMonth(), seedToday.getDate() - d);
+  runningCosts(day)
+    .filter(c => c.at <= Date.now())
+    .forEach(c => initialExpenses.push(seedExpense(demoCostId(c), c.category, c.categoryBn, c.amount, new Date(c.at), c.paidFrom, c.note, "operational")));
+}
 
 const initialAccounts: CashAccount[] = [
   { id: "cash", name: "Cash Drawer", nameBn: "Sika Pɔtee (Cash)", balance: 4850, color: "#16A34A", bg: "#F0FDF4", in: 3420, out: 1100 },
@@ -1043,6 +1099,8 @@ function buildSeedSales(): Sale[] {
         createdAt: when.toISOString(),
         orderType: "retail",
         status: method === "due" ? "due" : "completed",
+        cogs: items.reduce((sum, i) => sum + (i.buyPrice || 0) * (i.qty + (i.freeQty || 0)), 0),
+        costMissing: 0,
       });
       invoice++;
     }
@@ -1051,6 +1109,65 @@ function buildSeedSales(): Sale[] {
 }
 
 const initialSales: Sale[] = buildSeedSales();
+
+// Customers who bought on credit have paid most of it back since. Those
+// collections belong to the demo's history, so cash from customers ties up with
+// sales less what is still owed.
+const initialLedger: LedgerEntry[] = initialCustomers.flatMap((c, i) => {
+  const onCredit = initialSales.filter(s => s.due > 0 && s.customer === c.name).reduce((sum, s) => sum + s.due, 0);
+  const collected = Math.round((onCredit - c.due) * 100) / 100;
+  if (!(collected > 0)) return [];
+  return [
+    {
+      id: `LG-SEED-${c.id}`,
+      kind: "due_collected" as const,
+      amount: collected,
+      at: daysAgo(2 + i * 3, 16).toISOString(),
+      accountId: i % 2 === 0 ? "cash" : "bkash",
+      ref: String(c.id),
+      party: c.name,
+      note: "Due collected",
+    },
+  ];
+});
+
+/** True when nothing has been saved on this device yet: the app starts on its demo data. */
+const isFreshStart = () => {
+  try {
+    return localStorage.getItem("dukan_sales") === null && localStorage.getItem("dukan_accounts") === null;
+  } catch {
+    return true;
+  }
+};
+
+// The demo's cash has to be what its own history leaves behind: the money held
+// before the first seeded day, plus everything received since, less everything
+// paid. The bank account takes up the difference, so the cash flow statement
+// starts from a sensible figure instead of a negative one.
+const SEED_OPENING_CASH = 6500;
+{
+  const received = initialSales.reduce((sum, s) => sum + s.paid, 0) + initialLedger.reduce((sum, e) => sum + e.amount, 0);
+  const paidOut = initialPurchases.reduce((sum, p) => sum + p.paid, 0) + initialExpenses.reduce((sum, e) => sum + e.amount, 0);
+  const bank = initialAccounts.find(a => a.id === "bank");
+  const others = initialAccounts.filter(a => a.id !== "bank").reduce((sum, a) => sum + a.balance, 0);
+  if (bank) bank.balance = Math.max(0, Math.round(SEED_OPENING_CASH + received - paidOut - others));
+}
+
+/** Books for the demo data: opened just before its first seeded record. */
+const initialBooks = (): BooksMeta => ({
+  openingCapital: computeOpeningCapital({
+    sales: initialSales,
+    expenses: initialExpenses,
+    purchases: initialPurchases,
+    products: initialProducts,
+    customers: initialCustomers,
+    suppliers: initialSuppliers,
+    accounts: initialAccounts,
+    ledger: initialLedger,
+    fixedAssets: [],
+  }),
+  openedAt: daysAgo(62, 0).toISOString(),
+});
 
 // ---------- Restaurant seed ----------
 const initialMenuItems: MenuItem[] = [
@@ -1215,6 +1332,65 @@ function loadStored<T>(key: string, fallback: T): T {
   }
 }
 
+/**
+ * Older sales have no booked cost. Book it once: each line's recorded buying
+ * price, else the product's buying price today. After this the cost of a sale
+ * never moves when product prices change, so past profit stays put.
+ */
+function stampSaleCosts(list: Sale[], products: Product[]): Sale[] {
+  return list.map(sale => {
+    if (typeof sale.cogs === "number") return sale;
+    let cogs = 0;
+    let costMissing = 0;
+    sale.items.forEach(i => {
+      const known = i.buyPrice ?? (i.menuItemId === undefined ? products.find(p => itemMatchesProduct(i, p))?.buyPrice : undefined);
+      if (known === undefined || known === null) costMissing++;
+      else cogs += known * ((i.qty || 0) + (i.freeQty || 0));
+    });
+    return { ...sale, cogs, costMissing };
+  });
+}
+
+/**
+ * The first demo data held account balances its own sales could not explain, so
+ * a cash flow statement could not be drawn from it. If that demo is still
+ * exactly as it was installed (nothing sold, bought, paid or edited since), it
+ * is replaced by the current demo, whose history adds up. Anything the owner
+ * has changed is left alone: those books simply open today.
+ */
+function refreshUntouchedDemo() {
+  try {
+    if (localStorage.getItem("dukan_books") !== null || localStorage.getItem("dukan_ledger") !== null) return;
+    const read = <T,>(key: string): T | null => {
+      const raw = localStorage.getItem(key);
+      return raw ? (JSON.parse(raw) as T) : null;
+    };
+    const accounts = read<CashAccount[]>("dukan_accounts");
+    const sales = read<Sale[]>("dukan_sales");
+    if (!accounts || !sales) return;
+    const firstBalances: Record<string, number> = { cash: 4850, bkash: 8420, nagad: 3150, rocket: 1200, bank: 24500 };
+    const same = <T extends { id: number }>(stored: T[] | null, seed: T[], field: (x: T) => number) =>
+      !stored || (stored.length === seed.length && stored.every(x => seed.some(y => y.id === x.id && field(y) === field(x))));
+    const expenses = read<Expense[]>("dukan_expenses");
+    const purchases = read<Purchase[]>("dukan_purchases");
+    const untouched =
+      accounts.length === 5 &&
+      accounts.every(a => firstBalances[a.id] === a.balance) &&
+      sales.every(x => /^sale-\d{4}$/.test(x.id)) &&
+      (!expenses || (expenses.length === FIRST_DEMO_EXPENSES && expenses.every(e => /^EXP-\d{1,2}$/.test(e.id)))) &&
+      (!purchases || (purchases.length === initialPurchases.length && purchases.every(x => /^PUR-100\d$/.test(x.id)))) &&
+      same(read<Customer[]>("dukan_customers"), initialCustomers, c => c.due) &&
+      same(read<Supplier[]>("dukan_suppliers"), initialSuppliers, x => x.due) &&
+      same(read<Product[]>("dukan_products"), initialProducts, x => x.stock * 1000 + x.buyPrice);
+    if (!untouched) return;
+    ["dukan_products", "dukan_sales", "dukan_customers", "dukan_suppliers", "dukan_purchases", "dukan_expenses", "dukan_accounts", "dukan_fixed_assets"].forEach(k =>
+      localStorage.removeItem(k)
+    );
+  } catch {
+    /* leave the stored data as it is */
+  }
+}
+
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -1251,8 +1427,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         localStorage.removeItem("dukan_restaurant_orders");
         localStorage.removeItem("dukan_kitchen_tickets");
         localStorage.removeItem("dukan_alert_log");
+        localStorage.removeItem("dukan_ledger");
+        localStorage.removeItem("dukan_fixed_assets");
+        localStorage.removeItem("dukan_books");
       }
     } catch {}
+    refreshUntouchedDemo();
   }
 
   // Load from localStorage or defaults with auto-cleaning for short, understandable names
@@ -1283,7 +1463,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [sales, setSales] = useState<Sale[]>(() => {
     try {
       const saved = localStorage.getItem("dukan_sales");
-      return saved ? JSON.parse(saved) : initialSales;
+      return saved ? stampSaleCosts(JSON.parse(saved), products) : initialSales;
     } catch {
       return initialSales;
     }
@@ -1354,6 +1534,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   });
 
+  const [messagesRead, setMessagesRead] = useState<string[]>(() => loadStored<string[]>("dukan_messages_read", []));
+
   const [notifications, setNotifications] = useState<NotificationItem[]>(() => {
     try {
       const saved = localStorage.getItem("dukan_notifications");
@@ -1373,6 +1555,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
 
   const [currentInvoice, setCurrentInvoice] = useState<Sale | null>(() => sales[0] || initialSales[0] || null);
+
+  // Books: the dated list of money that is not a sale, purchase or expense, plus equipment
+  const [ledger, setLedger] = useState<LedgerEntry[]>(
+    () => loadStored<LedgerEntry[] | null>("dukan_ledger", null) ?? (isFreshStart() ? initialLedger : [])
+  );
+  const [fixedAssets, setFixedAssets] = useState<FixedAsset[]>(() => loadStored("dukan_fixed_assets", []));
+  // Opened once: the capital figure that makes Assets = Liabilities + Capital on that day.
+  // Fresh demo data opens where its history starts. Records kept before the books existed
+  // open today: their cash history is not complete, so cash flow is only counted from now on.
+  const [books, setBooks] = useState<BooksMeta>(() => {
+    const stored = loadStored<BooksMeta | null>("dukan_books", null);
+    if (stored) return stored;
+    if (isFreshStart()) return initialBooks();
+    return {
+      openingCapital: computeOpeningCapital({ sales, expenses, purchases, products, customers, suppliers, accounts, ledger, fixedAssets }),
+      openedAt: new Date().toISOString(),
+    };
+  });
+  const ledgerSeq = useRef(0);
 
   // Restaurant
   const [menuItems, setMenuItems] = useState<MenuItem[]>(() => loadStored("dukan_menu_items", initialMenuItems));
@@ -1467,7 +1668,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [smeLoanOffers, setSmeLoanOffers] = useState<SMELoanOffer[]>(() => {
     try {
       const saved = localStorage.getItem("dukan_loan_offers");
-      return saved ? JSON.parse(saved) : initialLoanOffers;
+      const list: SMELoanOffer[] = saved ? JSON.parse(saved) : initialLoanOffers;
+      // A loan marked as taken before the books existed never reached an account,
+      // so it is not a debt on record: offer it again.
+      const booked = new Set(loadStored<LedgerEntry[]>("dukan_ledger", []).filter(e => e.kind === "loan_in").map(e => e.ref));
+      return list.map(o => (o.status === "disbursed" && !booked.has(o.id) ? { ...o, status: "pre_approved", activeLoanAmount: 0, paidInstallments: 0 } : o));
     } catch {
       return initialLoanOffers;
     }
@@ -1527,6 +1732,73 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   });
 
+  // The demo shop keeps trading (utils/demoTrading): when the app opens, when it
+  // comes back to the front and every minute while it is open, its history is
+  // continued up to now, so Home never shows an empty day. Entries are added on
+  // top of whatever is on record; nothing is replaced.
+  /** How far the demo's history has been continued (epoch ms); read from storage on first use. */
+  const demoUntil = useRef<number | null | undefined>(undefined);
+  /** The records as of this render, for the timer below. */
+  const demoRecords = useRef({ sales, expenses, purchases, products, accounts, customers });
+  demoRecords.current = { sales, expenses, purchases, products, accounts, customers };
+  /** True from the moment a run is added until React has rendered it, so the same records are never continued twice. */
+  const demoPending = useRef(false);
+  demoPending.current = false;
+  const continueDemoNow = () => {
+    if (demoPending.current) return;
+    const data = demoRecords.current;
+    if (demoUntil.current === undefined) {
+      demoUntil.current = loadStored<number | null>("dukan_demo_until", null);
+      // Entries the demo made under older rules are taken out once; those days are then traded again
+      if (loadStored<number | null>("dukan_demo_build", null) !== DEMO_BUILD) {
+        const clean = removeDemoTail(data);
+        try {
+          localStorage.setItem("dukan_demo_build", JSON.stringify(DEMO_BUILD));
+          if (clean) localStorage.removeItem("dukan_demo_until");
+        } catch {}
+        if (clean) {
+          demoPending.current = true;
+          demoUntil.current = null;
+          setSales(clean.sales);
+          setExpenses(clean.expenses);
+          setPurchases(clean.purchases);
+          setAccounts(clean.accounts);
+          setDemoEpoch(n => n + 1);
+          return;
+        }
+      }
+    }
+    const run = continueDemo(
+      { ...data, products: data.products.map(p => ({ ...p, name: cleanProductName(p.name), nameBn: cleanProductNameBn(p.nameBn) })) },
+      demoUntil.current,
+      Date.now()
+    );
+    if (!run) return;
+    demoPending.current = true;
+    demoUntil.current = run.until;
+    try {
+      localStorage.setItem("dukan_demo_until", JSON.stringify(run.until));
+    } catch {}
+    setSales(prev => [...run.sales, ...prev]);
+    setExpenses(prev => [...run.expenses, ...prev]);
+    setPurchases(prev => addRestocks(prev, run));
+    setAccounts(prev => moveMoney(prev, run));
+  };
+  // Runs when the app opens, and again after "Reset demo data"
+  const [demoEpoch, setDemoEpoch] = useState(0);
+  useEffect(continueDemoNow, [demoEpoch]);
+  useEffect(() => {
+    const wake = () => {
+      if (document.visibilityState === "visible") continueDemoNow();
+    };
+    const timer = window.setInterval(wake, 60 * 1000);
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", wake);
+    };
+  }, []);
+
   // Sync to localStorage
   useEffect(() => {
     try {
@@ -1540,6 +1812,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.setItem("dukan_transactions", JSON.stringify(transactions));
       localStorage.setItem("dukan_employees", JSON.stringify(employees));
       localStorage.setItem("dukan_notifications", JSON.stringify(notifications));
+      localStorage.setItem("dukan_messages_read", JSON.stringify(messagesRead));
       localStorage.setItem("dukan_settings", JSON.stringify(settings));
       localStorage.setItem("vgo_contributions", JSON.stringify(vgoContributions));
       localStorage.setItem("vgo_wallets", JSON.stringify(vgoWallets));
@@ -1563,15 +1836,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.setItem("dukan_alert_log", JSON.stringify(alertLog));
       localStorage.setItem("dukan_jobs", JSON.stringify(jobs));
       localStorage.setItem("dukan_farm_crops", JSON.stringify(farmCrops));
+      localStorage.setItem("dukan_ledger", JSON.stringify(ledger));
+      localStorage.setItem("dukan_fixed_assets", JSON.stringify(fixedAssets));
+      localStorage.setItem("dukan_books", JSON.stringify(books));
     } catch (e) {
       console.error("Storage error:", e);
     }
   }, [
     products, sales, customers, suppliers, purchases, expenses, accounts, transactions, employees,
-    notifications, settings, vgoContributions, vgoWallets, vgoPool, smsCampaigns, smsBalance, metaAdSync,
+    notifications, messagesRead, settings, vgoContributions, vgoWallets, vgoPool, smsCampaigns, smsBalance, metaAdSync,
     courierParcels, bankApplications, smeLoanOffers, digitalPayments, paymentLinks, resellProducts,
     storefront, monitoringRules, businessAlerts,
-    menuItems, restaurantTables, restaurantOrders, kitchenTickets, alertLog, jobs, farmCrops
+    menuItems, restaurantTables, restaurantOrders, kitchenTickets, alertLog, jobs, farmCrops,
+    ledger, fixedAssets, books
   ]);
 
   const updateProductStatus = (stock: number, min: number, type?: Product["type"]): Product["status"] => {
@@ -1629,12 +1906,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  // ---------- Books: one place that records why money or value moved ----------
+  /** Adds dated entries to the ledger. Zero amounts are skipped. */
+  const post = (...entries: Array<Omit<LedgerEntry, "id" | "at"> & { at?: string }>) => {
+    const at = new Date().toISOString();
+    const stamped: LedgerEntry[] = entries
+      .filter(e => Math.abs(e.amount) > 0.000001)
+      .map(e => ({ ...e, id: `LG-${Date.now()}-${ledgerSeq.current++}`, at: e.at || at }));
+    if (stamped.length) setLedger(prev => [...stamped, ...prev]);
+  };
+
+  /**
+   * Takes money out of an account. If the account is short (or unknown), the
+   * rest is booked as the owner covering it from their own pocket, so the
+   * books still add up.
+   */
+  const takeCash = (accountId: string | undefined, amount: number, what: string) => {
+    const acc = accounts.find(a => a.id === accountId);
+    const fromAccount = acc ? Math.min(amount, Math.max(0, acc.balance)) : 0;
+    if (acc && fromAccount > 0) {
+      setAccounts(prev => prev.map(a => (a.id === acc.id ? { ...a, balance: a.balance - fromAccount, out: a.out + fromAccount } : a)));
+    }
+    post({ kind: "capital_in", amount: amount - fromAccount, accountId: acc?.id, note: `Owner covered ${what}` });
+  };
+
+  const isGoods = (p: Pick<Product, "type">) => p.type !== "service";
+  const stockWorth = (p: Pick<Product, "type" | "stock" | "buyPrice">) => (isGoods(p) ? Math.max(0, p.stock || 0) * (p.buyPrice || 0) : 0);
+
   // Products Actions
   const addProduct = (p: Omit<Product, "id" | "status">) => {
     const id = Date.now();
     const status = updateProductStatus(p.stock, p.min, p.type);
     const newProduct: Product = { ...p, id, status };
     setProducts(prev => [newProduct, ...prev]);
+    // Stock that arrives with a new item was not bought through Purchases: the owner brought it in
+    post({ kind: "capital_kind", amount: stockWorth(newProduct), ref: String(id), note: `Stock added: ${p.name}` });
     toast({
       type: "success",
       title: lang === "bn" ? "Wɔde Nnoɔma Foforɔ Aka Ho!" : "Product Added!",
@@ -1643,6 +1949,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateProduct = (id: number, p: Partial<Product>) => {
+    const before = products.find(item => item.id === id);
+    if (before) {
+      const after = { ...before, ...p };
+      if (isGoods(before) && isGoods(after)) {
+        // More or fewer units, at the old buying price…
+        const units = (Math.max(0, after.stock || 0) - Math.max(0, before.stock || 0)) * (before.buyPrice || 0);
+        if (units > 0) post({ kind: "capital_kind", amount: units, ref: String(id), note: `Stock added: ${before.name}` });
+        else post({ kind: "stock_adjust", amount: units, ref: String(id), note: `Stock removed: ${before.name}` });
+        // …then the units in hand re-priced at the new buying price
+        post({
+          kind: "stock_adjust",
+          amount: Math.max(0, after.stock || 0) * ((after.buyPrice || 0) - (before.buyPrice || 0)),
+          ref: String(id),
+          note: `Buying price changed: ${before.name}`,
+        });
+      } else {
+        post({ kind: "stock_adjust", amount: stockWorth(after) - stockWorth(before), ref: String(id), note: `Item changed: ${before.name}` });
+      }
+    }
     setProducts(prev =>
       prev.map(item => {
         if (item.id === id) {
@@ -1662,6 +1987,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteProduct = (id: number) => {
     const p = products.find(x => x.id === id);
     setProducts(prev => prev.filter(item => item.id !== id));
+    // Whatever was still on the shelf is written off
+    if (p) post({ kind: "stock_adjust", amount: -stockWorth(p), ref: String(id), note: `Item removed: ${p.name}` });
     toast({
       type: "error",
       title: lang === "bn" ? "Wɔapepa Nnoɔma No" : "Product Deleted",
@@ -1670,6 +1997,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const adjustStock = (id: number, qtyDelta: number, reason: string) => {
+    const before = products.find(item => item.id === id);
+    if (before && isGoods(before)) {
+      const moved = (Math.max(0, before.stock + qtyDelta) - before.stock) * (before.buyPrice || 0);
+      // Units added without a purchase are the owner's own stock; units lost or damaged are a cost
+      if (moved > 0) post({ kind: "capital_kind", amount: moved, ref: String(id), note: `Stock added: ${before.name}` });
+      else post({ kind: "stock_adjust", amount: moved, ref: String(id), note: `${reason}: ${before.name}` });
+    }
     setProducts(prev =>
       prev.map(item => {
         if (item.id === id) {
@@ -1703,22 +2037,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
    * Stock that leaves the shelf for a sale: paid + free units of goods, and the
    * recipe ingredients of restaurant dishes. Services take nothing.
    */
-  const stockDeductionsFor = (items: SaleItem[]): Map<number, number> => {
+  const stockDeductionsFor = (items: SaleItem[]): { deductions: Map<number, number>; tookStock: boolean[] } => {
     const out = new Map<number, number>();
     const add = (id: number, qty: number) => out.set(id, (out.get(id) || 0) + qty);
-    items.forEach(i => {
+    const tookStock = items.map(i => {
       if (i.menuItemId !== undefined) {
         const dish = menuItems.find(m => m.id === i.menuItemId);
         dish?.recipe.forEach(r => add(r.productId, r.qty * i.qty));
-        return;
+        return !!dish && dish.recipe.length > 0;
       }
       const product =
         (i.productId !== undefined && products.find(p => p.id === i.productId)) ||
         products.find(p => p.name === i.name || (!!i.nameBn && p.nameBn === i.nameBn));
-      if (!product || product.type === "service") return;
+      if (!product || product.type === "service") return false;
       add(product.id, (i.qty || 0) + (i.freeQty || 0));
+      return true;
     });
-    return out;
+    return { deductions: out, tookStock };
   };
 
   // POS & Sale Action
@@ -1729,22 +2064,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const timeStr = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
     const tax = settings.vatRegistered ? taxFromInclusiveTotal(saleData.grandTotal) : undefined;
+
+    // What this sale cost. Stock that leaves the shelf is valued at today's buying
+    // price (exactly what comes off the stock value). Lines that take no stock
+    // (services, jobs) use the cost entered on the line: nothing was paid from the
+    // accounts for it, so it is booked as paid by the owner.
+    const { deductions, tookStock } = stockDeductionsFor(saleData.items);
+    let stockCost = 0;
+    deductions.forEach((qty, id) => {
+      const p = products.find(x => x.id === id);
+      if (!p || p.type === "service") return;
+      const newStock = Math.max(0, Math.round((p.stock - qty) * 1000) / 1000);
+      stockCost += (p.stock - newStock) * (p.buyPrice || 0);
+    });
+    let otherCost = 0;
+    let costMissing = 0;
+    saleData.items.forEach((i, idx) => {
+      if (tookStock[idx]) return;
+      if (i.buyPrice === undefined || i.buyPrice === null) costMissing++;
+      else otherCost += i.buyPrice * ((i.qty || 0) + (i.freeQty || 0));
+    });
+
+    const saleId = `sale-${Date.now()}`;
     const newSale: Sale = {
       ...saleData,
       priceReduction: saleData.priceReduction ?? saleHaggleReduction(saleData),
       vat: tax ? tax.total : saleData.vat || 0,
       tax,
       orderType: saleData.orderType || "retail",
-      id: `sale-${Date.now()}`,
+      id: saleId,
       invoiceNo: invoiceNumber,
       date: dateStr,
       time: timeStr,
       createdAt: now.toISOString(),
       status: saleData.due > 0 ? (saleData.paid > 0 ? "partial" : "due") : "completed",
+      cogs: stockCost + otherCost,
+      costMissing,
     };
+    post({ kind: "capital_kind", amount: otherCost, ref: saleId, note: `Costs paid outside the accounts (${invoiceNumber})` });
 
     // 1. Deduct stock (paid + free units, recipe ingredients)
-    const deductions = stockDeductionsFor(saleData.items);
     if (deductions.size > 0) {
       setProducts(prev =>
         prev.map(p => {
@@ -1800,23 +2159,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setTransactions(prev => [newTx, ...prev]);
     }
 
-    // 3. Update Customer records if due or existing customer
-    if (saleData.customer && saleData.customer !== "Walk-in" && saleData.customer !== "Walk-in Customer") {
-      setCustomers(prev =>
-        prev.map(c => {
-          if (c.name.toLowerCase() === saleData.customer.toLowerCase() || (saleData.customerPhone && c.phone === saleData.customerPhone)) {
-            return {
-              ...c,
-              totalPurchases: c.totalPurchases + saleData.grandTotal,
-              due: c.due + saleData.due,
-              visits: c.visits + 1,
+    // 3. Update the customer's record. A sale on credit always needs someone who owes it,
+    //    so an unknown name (a walk-in too) is added when there is a due.
+    const custName = (saleData.customer || "").trim();
+    const isWalkIn = !custName || custName === "Walk-in" || custName === "Walk-in Customer";
+    if (!isWalkIn || saleData.due > 0) {
+      const holder = custName || "Walk-in Customer";
+      setCustomers(prev => {
+        const idx = prev.findIndex(
+          c => c.name.toLowerCase() === holder.toLowerCase() || (!!saleData.customerPhone && c.phone === saleData.customerPhone)
+        );
+        if (idx === -1) {
+          if (saleData.due <= 0) return prev;
+          return [
+            {
+              id: Date.now(),
+              name: holder,
+              nameBn: holder,
+              phone: saleData.customerPhone || "",
+              totalPurchases: saleData.grandTotal,
+              due: saleData.due,
+              visits: 1,
               lastVisit: "Today",
-              status: c.due + saleData.due > 0 ? "due" : c.status,
-            };
-          }
-          return c;
-        })
-      );
+              dueSince: now.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+              rating: 5,
+              avatar: holder.slice(0, 1).toUpperCase(),
+              status: "due",
+            },
+            ...prev,
+          ];
+        }
+        return prev.map((c, i) =>
+          i === idx
+            ? {
+                ...c,
+                totalPurchases: c.totalPurchases + saleData.grandTotal,
+                due: c.due + saleData.due,
+                visits: c.visits + 1,
+                lastVisit: "Today",
+                status: c.due + saleData.due > 0 ? "due" : c.status,
+              }
+            : c
+        );
+      });
     }
 
     // 4. Record notification
@@ -1883,6 +2268,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: c.due > 0 ? "due" : "new",
     };
     setCustomers(prev => [newCust, ...prev]);
+    // A due that comes with goods given on credit is income; a debt from before the records is an old balance
+    if (c.due > 0) {
+      post({
+        kind: (c.totalPurchases ?? 0) > 0 ? "credit_given" : "opening_adjust",
+        amount: c.due,
+        ref: String(id),
+        party: c.name,
+        note: (c.totalPurchases ?? 0) > 0 ? "Goods given on credit" : "Old customer debt",
+      });
+    }
     toast({
       type: "success",
       title: lang === "bn" ? "Wɔde Otɔfoɔ Foforɔ Aka Ho!" : "Customer Added!",
@@ -1891,11 +2286,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateCustomer = (id: number, c: Partial<Customer>) => {
+    const before = customers.find(item => item.id === id);
+    if (before && c.due !== undefined && c.due !== before.due) {
+      // Raised by hand: goods given on credit. Lowered by hand: a debt that will not be collected.
+      const change = c.due - before.due;
+      post({
+        kind: change > 0 ? "credit_given" : "bad_debt",
+        amount: Math.abs(change),
+        ref: String(id),
+        party: before.name,
+        note: change > 0 ? "Goods given on credit" : "Debt written off",
+      });
+    }
     setCustomers(prev => prev.map(item => (item.id === id ? { ...item, ...c } : item)));
     toast({ type: "info", title: lang === "bn" ? "Otɔfoɔ Nsɛm Ayɛ Foforɔ" : "Customer Updated" });
   };
 
   const deleteCustomer = (id: number) => {
+    const gone = customers.find(item => item.id === id);
+    // Whatever they still owed can no longer be collected
+    if (gone && gone.due > 0) post({ kind: "bad_debt", amount: gone.due, ref: String(id), party: gone.name, note: "Customer removed" });
     setCustomers(prev => prev.filter(item => item.id !== id));
     toast({ type: "error", title: lang === "bn" ? "Wɔapepa Otɔfoɔ No" : "Customer Deleted" });
   };
@@ -1903,6 +2313,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const recordCustomerPayment = (customerId: number, amount: number, accountId: string, note?: string) => {
     const cust = customers.find(c => c.id === customerId);
     if (!cust) return;
+    // Never collect more than is owed
+    amount = Math.min(amount, cust.due);
+    if (!(amount > 0)) return;
 
     const newDue = Math.max(0, cust.due - amount);
     setCustomers(prev =>
@@ -1940,6 +2353,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
       ...prev,
     ]);
+    post({ kind: "due_collected", amount, accountId, ref: String(customerId), party: cust.name, note });
 
     toast({
       type: "success",
@@ -1949,6 +2363,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addCustomerDue = (customerId: number, amount: number, note?: string) => {
+    if (!(amount > 0) || !customers.some(c => c.id === customerId)) return;
+    post({ kind: "credit_given", amount, ref: String(customerId), party: customers.find(c => c.id === customerId)?.name, note: note || "Goods given on credit" });
     setCustomers(prev =>
       prev.map(c =>
         c.id === customerId
@@ -1979,6 +2395,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       avatar,
     };
     setSuppliers(prev => [newSup, ...prev]);
+    // A debt that already exists when the supplier is added is an old balance, not a new cost
+    post({ kind: "opening_adjust", amount: -Math.max(0, sup.due), ref: String(id), party: sup.name, note: "Old supplier debt" });
     toast({
       type: "success",
       title: lang === "bn" ? "Wɔde Adwumawura Aka Ho!" : "Supplier Added!",
@@ -1988,14 +2406,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const recordSupplierPayment = (supplierId: number, amount: number, accountId: string, purchaseId?: string) => {
     const sup = suppliers.find(s => s.id === supplierId);
-    if (!sup) return;
+    if (!sup || !(amount > 0)) return;
 
     // Settle orders too: the chosen one, or this supplier's unpaid orders oldest-first
     setPurchases(prev => {
       const settle = (p: Purchase, pay: number): Purchase => {
         const paid = Math.min(p.total, p.paid + pay);
         const due = Math.max(0, p.total - paid);
-        return { ...p, paid, due, status: due <= 0 ? "paid" : paid > 0 ? "partial" : "credit" };
+        // Keep what was paid on the day of the purchase apart from payments made later
+        return { ...p, paidUpfront: p.paidUpfront ?? p.paid, paid, due, status: due <= 0 ? "paid" : paid > 0 ? "partial" : "credit" };
       };
       if (purchaseId) return prev.map(p => (p.id === purchaseId ? settle(p, amount) : p));
       const time = (d: string) => new Date(d).getTime() || 0;
@@ -2027,13 +2446,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       )
     );
 
-    // Deduct cash from account
-    setAccounts(prev =>
-      prev.map(a =>
-        a.id === accountId
-          ? { ...a, balance: Math.max(0, a.balance - amount), out: a.out + amount }
-          : a
-      )
+    // Take the money from the account
+    takeCash(accountId, amount, `a payment to ${sup.name}`);
+    // An order can show a balance the supplier's record does not (older records): book that part as an old debt first
+    post(
+      { kind: "opening_adjust", amount: -Math.max(0, amount - sup.due), ref: String(supplierId), party: sup.name, note: "Supplier debt not on record" },
+      { kind: "supplier_paid", amount, accountId, ref: String(supplierId), party: sup.name }
     );
 
     setTransactions(prev => [
@@ -2084,18 +2502,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       due: dueAmount,
       status: dueAmount === 0 ? "paid" : purchase.paid > 0 ? "partial" : "credit",
       invoiceNo: purchase.invoiceNo,
+      paidUpfront: purchase.paid,
+      createdAt: (() => {
+        const d = new Date(purchase.date);
+        return (isNaN(d.getTime()) ? new Date() : d).toISOString();
+      })(),
     };
 
     // 1. Add stock and take the new cost as the product's buying price.
     //    Cost changes are returned so the screen can offer a new selling price.
     const changes: PriceChange[] = [];
     const byId = new Map<number, { qty: number; cost: number }>();
+    let stockedCost = 0; // what was paid for the lines that go onto the stock list
     purchase.items.forEach(pItem => {
-      const match = products.find(p => p.name.toLowerCase() === pItem.product.toLowerCase());
+      const match = products.find(p => p.name.toLowerCase() === pItem.product.toLowerCase() && p.type !== "service");
       if (!match) return;
       const prev = byId.get(match.id);
       byId.set(match.id, { qty: (prev?.qty || 0) + pItem.qty, cost: pItem.cost });
+      stockedCost += pItem.qty * pItem.cost;
     });
+    // Books: stock value rises by what these goods cost. Anything else that moves it
+    // (units already in hand re-priced at the new cost) is a stock adjustment, and
+    // lines that are not on the stock list are a cost straight away.
+    let stockValueChange = 0;
+    byId.forEach((got, id) => {
+      const p = products.find(x => x.id === id);
+      if (!p) return;
+      const newStock = Math.round((p.stock + got.qty) * 1000) / 1000;
+      stockValueChange += newStock * (got.cost > 0 ? got.cost : p.buyPrice) - Math.max(0, p.stock) * p.buyPrice;
+    });
+    post(
+      { kind: "stock_adjust", amount: stockValueChange - stockedCost, ref: purchaseId, note: `Buying price changed (${purchaseId})` },
+      { kind: "purchase_expensed", amount: totalCost - stockedCost, ref: purchaseId, party: purchase.supplier, note: "Goods not on the stock list" }
+    );
     byId.forEach(({ cost }, id) => {
       const p = products.find(x => x.id === id);
       if (p && cost > 0 && Math.abs(cost - p.buyPrice) >= 0.01) {
@@ -2130,13 +2569,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // 2. Deduct from account if paid
     if (purchase.paid > 0) {
       const acc = accounts.find(a => a.id === purchase.paymentMethod || a.name === purchase.paymentMethod);
-      setAccounts(prev =>
-        prev.map(a =>
-          a.id === acc?.id
-            ? { ...a, balance: Math.max(0, a.balance - purchase.paid), out: a.out + purchase.paid }
-            : a
-        )
-      );
+      takeCash(acc?.id, purchase.paid, "a purchase");
 
       setTransactions(prev => [
         {
@@ -2152,10 +2585,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ]);
     }
 
-    // 3. Update supplier totals (the full purchase, not only the unpaid part)
-    setSuppliers(prev =>
-      prev.map(s =>
-        s.name.toLowerCase() === purchase.supplier.toLowerCase()
+    // 3. Update supplier totals (the full purchase, not only the unpaid part).
+    //    A supplier that is not on the list yet is added, so what is owed is never lost.
+    setSuppliers(prev => {
+      const idx = prev.findIndex(s => s.name.toLowerCase() === purchase.supplier.toLowerCase());
+      if (idx === -1) {
+        return [
+          {
+            id: Date.now(),
+            name: purchase.supplier,
+            nameBn: purchase.supplier,
+            contact: "",
+            totalPurchases: totalCost,
+            paid: purchase.paid,
+            due: dueAmount,
+            nextPayment: "—",
+            avatar: (purchase.supplier || "S").slice(0, 1).toUpperCase(),
+            category: "General",
+          },
+          ...prev,
+        ];
+      }
+      return prev.map((s, i) =>
+        i === idx
           ? {
               ...s,
               totalPurchases: s.totalPurchases + totalCost,
@@ -2163,8 +2615,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               paid: s.paid + purchase.paid,
             }
           : s
-      )
-    );
+      );
+    });
 
     setPurchases(prev => [newPurchase, ...prev]);
 
@@ -2208,30 +2660,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const id = `EXP-${Date.now()}`;
     const parsed = new Date(expense.date);
     const createdAt = expense.createdAt || (isNaN(parsed.getTime()) ? new Date() : parsed).toISOString();
-    const newExp: Expense = { ...expense, id, createdAt };
-    const acc = accountFor(expense.paidFrom);
+    const unpaid = !!expense.unpaid;
+    const acc = unpaid ? undefined : accountFor(expense.paidFrom);
+    const newExp: Expense = { ...expense, id, createdAt, unpaid: unpaid || undefined, paidFrom: unpaid ? "" : expense.paidFrom };
 
-    setAccounts(prev =>
-      prev.map(a =>
-        a.id === acc?.id
-          ? { ...a, balance: Math.max(0, a.balance - expense.amount), out: a.out + expense.amount }
-          : a
-      )
-    );
-
-    setTransactions(prev => [
-      {
-        id: `TX-${Date.now()}`,
-        type: "out",
-        desc: `Expense: ${expense.category} — ${expense.note || ""}`,
-        descBn: `Ka: ${expense.categoryBn || expense.category}`,
-        account: acc?.name || expense.paidFrom,
-        amount: expense.amount,
-        time: "Today",
-        date: expense.date,
-      },
-      ...prev,
-    ]);
+    // A bill that is not paid yet is a cost now, but no money has left an account
+    if (!unpaid) {
+      takeCash(acc?.id, expense.amount, "an expense");
+      setTransactions(prev => [
+        {
+          id: `TX-${Date.now()}`,
+          type: "out",
+          desc: `Expense: ${expense.category} — ${expense.note || ""}`,
+          descBn: `Ka: ${expense.categoryBn || expense.category}`,
+          account: acc?.name || expense.paidFrom,
+          amount: expense.amount,
+          time: "Today",
+          date: expense.date,
+        },
+        ...prev,
+      ]);
+    }
 
     setExpenses(prev => [newExp, ...prev]);
 
@@ -2243,7 +2692,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     toast({
       type: "success",
-      title: lang === "bn" ? "Ka a Wɔabɔ Ahyɛ Mu!" : "Expense Added!",
+      title: unpaid ? (lang === "bn" ? "Wɔakyerɛw ka a wontuaeɛ" : "Bill recorded") : lang === "bn" ? "Ka a Wɔabɔ Ahyɛ Mu!" : "Expense Added!",
       message: `${expense.category}: ₵${expense.amount.toLocaleString()}`,
     });
   };
@@ -2251,8 +2700,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteExpense = (id: string) => {
     const exp = expenses.find(e => e.id === id);
     setExpenses(prev => prev.filter(e => e.id !== id));
-    // Put the money back into the account it was paid from
-    if (exp) {
+    // Put the money back into the account it was paid from (an unpaid bill never took any)
+    if (exp && !exp.unpaid) {
       const acc = accountFor(exp.paidFrom);
       if (acc) {
         setAccounts(prev =>
@@ -2263,8 +2712,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toast({ type: "info", title: lang === "bn" ? "Wɔapepa Ka No" : "Expense Deleted" });
   };
 
+  /** Pays a bill that was recorded as not paid yet. The cost stays in the period it belongs to. */
+  const payExpense = (id: string, accountId: string) => {
+    const exp = expenses.find(e => e.id === id);
+    const acc = accounts.find(a => a.id === accountId);
+    if (!exp || !exp.unpaid || !acc) return;
+    takeCash(acc.id, exp.amount, "a bill");
+    setExpenses(prev => prev.map(e => (e.id === id ? { ...e, unpaid: undefined, paidAt: new Date().toISOString(), paidFrom: acc.name } : e)));
+    setTransactions(prev => [
+      {
+        id: `TX-${Date.now()}`,
+        type: "out",
+        desc: `Bill paid: ${exp.category}${exp.note ? ` — ${exp.note}` : ""}`,
+        descBn: `Ka a wɔatua: ${exp.categoryBn || exp.category}`,
+        account: acc.name,
+        amount: exp.amount,
+        time: "Today",
+      },
+      ...prev,
+    ]);
+    toast({ type: "success", title: lang === "bn" ? "Wɔatua ka no" : "Bill paid", message: `${exp.category}: ₵${exp.amount.toLocaleString()}` });
+  };
+
   // Cash & Accounts Actions
-  const addCashDeposit = (accountId: string, amount: number, note: string) => {
+  const addCashDeposit = (accountId: string, amount: number, note: string, source: "capital" | "loan" | "income" = "capital") => {
+    if (!(amount > 0) || !accounts.some(a => a.id === accountId)) return;
     setAccounts(prev =>
       prev.map(a =>
         a.id === accountId
@@ -2272,12 +2744,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : a
       )
     );
+    // Why the money came in decides where it shows in the statements:
+    // income is profit, the owner's money is capital, a loan is a debt.
+    if (source === "income") post({ kind: "other_income", amount, accountId, note });
+    else if (source === "loan") post({ kind: "loan_in", amount, accountId, ref: `LOAN-${Date.now()}`, party: note || "Loan", note });
+    else post({ kind: "capital_in", amount, accountId, note: note || "Owner added money" });
 
     setTransactions(prev => [
       {
         id: `TX-${Date.now()}`,
         type: "in",
-        desc: `Deposit: ${note || "Cash Added"}`,
+        desc: source === "loan" ? `Loan received: ${note || "Loan"}` : `Deposit: ${note || "Cash Added"}`,
         descBn: `Hyɛ Sika Mu: ${note || "Sika (Cash) Ka ho"}`,
         account: accountId.toUpperCase(),
         amount: amount,
@@ -2332,6 +2809,85 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       title: lang === "bn" ? "Wɔatwe Sika No Awie!" : "Transfer Completed!",
       message: `₵${amount.toLocaleString()} from ${fromAcc.name} to ${toAcc?.name}`,
     });
+  };
+
+  // ---------- Books: equipment, loans, VAT ----------
+  const logCash = (type: "in" | "out", desc: string, accountName: string, amount: number) =>
+    setTransactions(prev => [{ id: `TX-${Date.now()}`, type, desc, descBn: desc, account: accountName, amount, time: "Today" }, ...prev]);
+
+  /** Equipment the shop uses for years (fridge, shelves, machine). It loses value evenly over its life. */
+  const addFixedAsset: AppContextType["addFixedAsset"] = asset => {
+    const cost = Math.max(0, asset.cost);
+    if (!asset.name.trim() || !(cost > 0)) return;
+    const id = `FA-${Date.now()}`;
+    const acc = accounts.find(a => a.id === asset.paidFrom);
+    setFixedAssets(prev => [
+      { id, name: asset.name.trim(), cost, startAt: new Date().toISOString(), lifeYears: Math.max(1, Math.round(asset.lifeYears) || 5) },
+      ...prev,
+    ]);
+    if (acc) {
+      takeCash(acc.id, cost, asset.name.trim());
+      post({ kind: "asset_bought", amount: cost, accountId: acc.id, ref: id, note: asset.name.trim() });
+      logCash("out", `Equipment: ${asset.name.trim()}`, acc.name, cost);
+    } else {
+      // Already owned: the owner brings it into the business
+      post({ kind: "capital_kind", amount: cost, ref: id, note: `Equipment brought in: ${asset.name.trim()}` });
+    }
+    toast({ type: "success", title: lang === "bn" ? "Wɔde adwinnadeɛ aka ho" : "Equipment added", message: `${asset.name.trim()}: ₵${cost.toLocaleString()}` });
+  };
+
+  const sellFixedAsset: AppContextType["sellFixedAsset"] = (id, amount, accountId) => {
+    const asset = fixedAssets.find(a => a.id === id);
+    if (!asset || asset.soldAt) return;
+    const acc = accounts.find(a => a.id === accountId) || accounts[0];
+    const got = Math.max(0, amount);
+    setFixedAssets(prev => prev.map(a => (a.id === id ? { ...a, soldAt: new Date().toISOString(), soldFor: got } : a)));
+    if (got > 0 && acc) {
+      setAccounts(prev => prev.map(a => (a.id === acc.id ? { ...a, balance: a.balance + got, in: a.in + got } : a)));
+      post({ kind: "asset_sold", amount: got, accountId: acc.id, ref: id, note: asset.name });
+      logCash("in", `Equipment sold: ${asset.name}`, acc.name, got);
+    }
+    toast({
+      type: "success",
+      title: got > 0 ? (lang === "bn" ? "Wɔatɔn adwinnadeɛ no" : "Equipment sold") : lang === "bn" ? "Wɔayi adwinnadeɛ no" : "Equipment removed",
+      message: got > 0 ? `${asset.name}: ₵${got.toLocaleString()}` : asset.name,
+    });
+  };
+
+  const repayLoan: AppContextType["repayLoan"] = (ref, principal, interest, accountId) => {
+    const loan = loanBalances(ledger).find(l => l.ref === ref);
+    const acc = accounts.find(a => a.id === accountId);
+    if (!loan || !acc) return;
+    const pay = Math.min(Math.max(0, principal), loan.outstanding);
+    const fee = Math.max(0, interest);
+    if (!(pay + fee > 0)) return;
+    takeCash(acc.id, pay + fee, `a loan payment to ${loan.lender}`);
+    post(
+      { kind: "loan_repaid", amount: pay, accountId: acc.id, ref, party: loan.lender },
+      { kind: "loan_interest", amount: fee, accountId: acc.id, ref, party: loan.lender }
+    );
+    logCash("out", `Loan payment — ${loan.lender}`, acc.name, pay + fee);
+    // A loan taken in Banking & Loans also counts its instalments
+    setSmeLoanOffers(prev =>
+      prev.map(off => {
+        if (off.id !== ref || off.status !== "disbursed") return off;
+        const done = (off.paidInstallments || 0) + 1;
+        const cleared = loan.outstanding - pay <= 0.005;
+        return cleared
+          ? { ...off, status: "pre_approved", activeLoanAmount: 0, paidInstallments: 0 }
+          : { ...off, paidInstallments: Math.min(done, (off.totalInstallments || off.tenureMonths) - 1) };
+      })
+    );
+    toast({ type: "success", title: lang === "bn" ? "Wɔatua bosea no bi" : "Loan payment recorded", message: `${loan.lender}: ₵${(pay + fee).toLocaleString()}` });
+  };
+
+  const payVat: AppContextType["payVat"] = (amount, accountId) => {
+    const acc = accounts.find(a => a.id === accountId);
+    if (!acc || !(amount > 0)) return;
+    takeCash(acc.id, amount, "VAT");
+    post({ kind: "vat_paid", amount, accountId: acc.id, note: "VAT paid to GRA" });
+    logCash("out", "VAT paid to GRA", acc.name, amount);
+    toast({ type: "success", title: lang === "bn" ? "Wɔatua VAT" : "VAT payment recorded", message: `₵${amount.toLocaleString()}` });
   };
 
   // Employees Actions
@@ -2736,6 +3292,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setRestaurantOrders([]);
     setKitchenTickets([]);
     setAlertLog({});
+    // The books start again from the demo figures
+    setSmeLoanOffers(initialLoanOffers);
+    setLedger(initialLedger);
+    setFixedAssets([]);
+    setBooks(initialBooks());
+    // The demo's own trading starts again from the seed's last sale
+    demoUntil.current = null;
+    try {
+      localStorage.removeItem("dukan_demo_until");
+    } catch {}
+    setDemoEpoch(n => n + 1);
     toast({ type: "info", title: "Demo Data Reset to Defaults" });
   };
 
@@ -2798,15 +3365,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         expenses,
         addExpense,
         deleteExpense,
+        payExpense,
         accounts,
         transactions,
         addCashDeposit,
         transferCash,
+        ledger,
+        fixedAssets,
+        books,
+        addFixedAsset,
+        sellFixedAsset,
+        repayLoan,
+        payVat,
         employees,
         addEmployee,
         updateEmployee,
         deleteEmployee,
         paySalary,
+        messagesRead,
+        markMessagesRead: (id: string) => setMessagesRead(prev => (prev.includes(id) ? prev : [...prev, id])),
         notifications,
         markNotificationRead,
         markAllNotificationsRead,
@@ -2997,12 +3574,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
         },
         applySMELoan: (offerId: string, amount: number) => {
+          const offer = smeLoanOffers.find(off => off.id === offerId);
+          if (!offer || offer.status === "disbursed" || !(amount > 0)) return;
           setSmeLoanOffers(prev => prev.map(off => off.id === offerId ? {
             ...off,
             status: "disbursed",
             activeLoanAmount: amount,
             paidInstallments: 0,
+            totalInstallments: off.tenureMonths,
           } : off));
+          // The money lands in the bank account, and the same amount is owed to the lender
+          const acc = accounts.find(a => a.id === "bank") || accounts[0];
+          if (acc) {
+            setAccounts(prev => prev.map(a => (a.id === acc.id ? { ...a, balance: a.balance + amount, in: a.in + amount } : a)));
+            logCash("in", `Loan received: ${offer.bankPartner}`, acc.name, amount);
+          }
+          post({ kind: acc ? "loan_in" : "capital_kind", amount, accountId: acc?.id, ref: offerId, party: offer.bankPartner, note: offer.bankPartner });
           toast({
             type: "success",
             title: lang === "bn" ? "SME Bosea Akɔ Sikakorabea!" : "SME Loan Disbursed!",

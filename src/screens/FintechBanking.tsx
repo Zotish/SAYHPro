@@ -1,8 +1,10 @@
 import { useMemo, useState } from "react";
-import { ChevronRight, Copy, Plus, Share2 } from "lucide-react";
+import { ChevronRight, Copy, Share2 } from "lucide-react";
 import { useApp, BankAccountApplication, SMELoanOffer, PaymentLinkItem } from "../context/AppContext";
+import { loanBalances } from "../utils/financialStatements";
 import { toast } from "../components/Toast";
 import BottomSheet from "../components/BottomSheet";
+import PlainPage, { UTabs, plain } from "../components/PlainPage";
 import { toWhatsAppNumber } from "../utils/receiptPdf";
 
 interface FintechBankingProps {
@@ -48,6 +50,9 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
     applyBankKYC,
     applySMELoan,
     createPaymentLink,
+    accounts,
+    ledger,
+    repayLoan,
     tNum,
     formatTaka,
   } = useApp();
@@ -57,6 +62,17 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
   // Sheets
   const [openAccount, setOpenAccount] = useState<BankAccountApplication | null>(null);
   const [openLoan, setOpenLoan] = useState<SMELoanOffer | null>(null);
+  // Account an instalment is paid from
+  const [payFrom, setPayFrom] = useState(accounts.find(a => a.id === "bank")?.id || accounts[0]?.id || "cash");
+  /** One instalment of an active loan: the part that pays the loan down, and the interest on top. */
+  const instalmentOf = (l: SMELoanOffer) => {
+    const booked = loanBalances(ledger).find(x => x.ref === l.id);
+    if (!booked || booked.outstanding <= 0) return null;
+    const total = l.totalInstallments || l.tenureMonths;
+    const loanPart = Math.min(booked.outstanding, Math.round((booked.received / total) * 100) / 100);
+    const whole = l.eligibleAmount > 0 ? l.monthlyEMI * (booked.received / l.eligibleAmount) : loanPart;
+    return { loanPart, interest: Math.max(0, Math.round((whole - loanPart) * 100) / 100) };
+  };
   const [openLink, setOpenLink] = useState<PaymentLinkItem | null>(null);
   const [showKyc, setShowKyc] = useState(false);
   const [showNewLink, setShowNewLink] = useState(false);
@@ -73,11 +89,8 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
   const [linkPurpose, setLinkPurpose] = useState("");
 
   // Real numbers
-  const activeLoans = smeLoanOffers.filter(l => l.status === "disbursed");
-  const loanOwed = activeLoans.reduce(
-    (s, l) => s + Math.max(0, (l.totalInstallments || l.tenureMonths) - (l.paidInstallments || 0)) * l.monthlyEMI,
-    0
-  );
+  // What is still owed on every loan in the books: the same figure as "Loans" on the balance sheet
+  const loanOwed = loanBalances(ledger).reduce((s, l) => s + l.outstanding, 0);
   const pendingLinks = paymentLinks.filter(l => l.status === "pending");
   const waiting = pendingLinks.reduce((s, l) => s + l.amount, 0);
 
@@ -144,210 +157,171 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
     { id: "paid", en: "Get paid", bn: "Gye akatua" },
   ];
 
+  /** "•••8201": enough to tell accounts apart; the full number is on the account's own sheet. */
+  const masked = (n?: string) => {
+    const digits = (n || "").replace(/\D/g, "");
+    return digits ? `•••${digits.slice(-4)}` : "—";
+  };
+  const statusText = (s: BankAccountApplication["status"]) =>
+    s === "active" ? (isBn ? "Ɛreyɛ adwuma" : "Active") : s === "approved" ? (isBn ? "Wɔapene so" : "Approved") : isBn ? "Ɛretwɛn" : "Pending";
+
   return (
-    <div className="max-w-3xl mx-auto p-3 sm:p-5 space-y-4 pb-6 lg:pb-8">
+    <PlainPage
+      footer={
+        tab === "accounts" ? (
+          <button onClick={() => setShowKyc(true)} className={plain.btn}>
+            {isBn ? "Bue akawnt foforɔ" : "Open a bank account"}
+          </button>
+        ) : tab === "paid" ? (
+          <button onClick={() => setShowNewLink(true)} className={plain.btn}>
+            {isBn ? "Yɛ payment link" : "Create a payment link"}
+          </button>
+        ) : undefined
+      }
+    >
       {/* Summary */}
-      <div className="bg-white rounded-2xl border border-nv-200">
-        <div className="grid grid-cols-2 divide-x divide-nv-100">
-          <div className="p-4 sm:p-5 min-w-0">
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Bosea a aka" : "Loan left"}</div>
-            <div className={`num text-lg sm:text-xl font-medium tracking-tight mt-1 truncate ${loanOwed > 0 ? "text-ink" : "text-ink"}`}>
-              {formatTaka(Math.round(loanOwed))}
-            </div>
-          </div>
-          <div className="p-4 sm:p-5 min-w-0">
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Sika a ɛbɛba" : "To receive"}</div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(waiting)}</div>
-          </div>
+      <div>
+        <div className={plain.label}>{isBn ? "Sika a ɛbɛba" : "To receive"}</div>
+        <div className={plain.big}>{formatTaka(waiting)}</div>
+      </div>
+      <div className={plain.list}>
+        <div className={plain.row}>
+          <span className="text-ink/55">{isBn ? "Bosea a aka" : "Loan left"}</span>
+          <span className="num font-medium">{formatTaka(Math.round(loanOwed))}</span>
         </div>
-        <div className="flex items-center justify-between gap-4 px-4 sm:px-5 py-2.5 border-t border-nv-100 text-xs text-ink/55">
-          <span>
-            {isBn ? "Akawnt" : "Accounts"} <span className="num font-semibold text-ink">{tNum(bankApplications.length)}</span>
+        <button onClick={() => setTab("paid")} className={`${plain.row} cursor-pointer`}>
+          <span className="text-ink/55">{isBn ? "Link a wɔntuaeɛ" : "Unpaid links"}</span>
+          <span className="flex items-center gap-1 flex-shrink-0">
+            <span className="num font-medium">{tNum(pendingLinks.length)}</span>
+            <ChevronRight size={15} className="text-ink/30" />
           </span>
-          <span>
-            {isBn ? "Link a wɔntuaeɛ" : "Unpaid links"} <span className="num font-semibold text-ink">{tNum(pendingLinks.length)}</span>
-          </span>
-        </div>
+        </button>
       </div>
 
-      {/* Tabs */}
-      <div className="flex p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
-        {tabs.map(t => (
-          <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className={`flex-1 h-9 rounded-md text-sm whitespace-nowrap cursor-pointer ${
-              tab === t.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink/70 font-medium"
-            }`}
-          >
-            {isBn ? t.bn : t.en}
-          </button>
-        ))}
-      </div>
+      <UTabs
+        items={tabs.map(t => ({
+          id: t.id,
+          label:
+            t.id === "accounts" ? (
+              <>
+                {isBn ? t.bn : t.en} <span className="num">{tNum(bankApplications.length)}</span>
+              </>
+            ) : isBn ? t.bn : t.en,
+        }))}
+        value={tab}
+        onChange={setTab}
+      />
 
       {/* ACCOUNTS */}
-      {tab === "accounts" && (
-        <>
-          <button
-            onClick={() => setShowKyc(true)}
-            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Plus size={17} /> {isBn ? "Bue akawnt foforɔ" : "Open a bank account"}
-          </button>
-
-          <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-            <div className="px-4 py-3 border-b border-nv-100 flex items-center justify-between">
-              <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Wo akawnt" : "Your accounts"}</h3>
-              <span className="text-xs text-ink/45 num">{tNum(bankApplications.length)}</span>
-            </div>
-            {bankApplications.length === 0 ? (
-              <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Akawnt biara nni hɔ." : "No accounts yet."}</div>
-            ) : (
-              <div className="divide-y divide-nv-100">
-                {bankApplications.map(a => (
-                  <button
-                    key={a.id}
-                    onClick={() => setOpenAccount(a)}
-                    className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer"
-                  >
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-semibold text-ink truncate">{shortBank(a.bankName)}</div>
-                      <div className="text-xs text-ink/50 truncate mt-0.5">
-                        {accountTypeText(a.accountType)} · <span className="num">{a.accountNumber || "—"}</span>
-                      </div>
-                    </div>
-                    <span className={`text-xs font-semibold flex-shrink-0 ${a.status === "active" ? "text-em-700" : "text-ink/50"}`}>
-                      {a.status === "active" ? (isBn ? "Ɛreyɛ adwuma" : "Active") : a.status === "approved" ? (isBn ? "Wɔapene so" : "Approved") : (isBn ? "Ɛretwɛn" : "Pending")}
-                    </span>
-                    <ChevronRight size={16} className="text-ink/25 flex-shrink-0" />
-                  </button>
-                ))}
-              </div>
-            )}
+      {tab === "accounts" &&
+        (bankApplications.length === 0 ? (
+          <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Akawnt biara nni hɔ" : "No accounts yet"}</p>
+        ) : (
+          <div className={plain.list}>
+            {bankApplications.map(a => (
+              <button key={a.id} onClick={() => setOpenAccount(a)} className={`${plain.row} cursor-pointer`}>
+                <span className="min-w-0">
+                  <span className="block truncate">{shortBank(a.bankName)}</span>
+                  <span className={`block truncate ${plain.sub}`}>
+                    {accountTypeText(a.accountType)} · <span className="num">{masked(a.accountNumber)}</span>
+                  </span>
+                </span>
+                <span className={`flex items-center gap-1 flex-shrink-0 text-[13px] ${a.status === "active" ? "text-ink" : "text-ink/55"}`}>
+                  {statusText(a.status)}
+                  <ChevronRight size={15} className="text-ink/30" />
+                </span>
+              </button>
+            ))}
           </div>
-        </>
-      )}
+        ))}
 
       {/* LOANS */}
       {tab === "loans" && (
         <>
-          <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-            <div className="px-4 py-3 border-b border-nv-100">
-              <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Bosea a wobɛtumi anya" : "Loans you can get"}</h3>
-              <p className="text-xs text-ink/50 mt-0.5">
-                {isBn ? "Wo tɔn nna 30:" : "Your sales, last 30 days:"} <span className="num font-semibold text-ink/70">{formatTaka(Math.round(monthlySales))}</span>
-              </p>
-            </div>
-            <div className="divide-y divide-nv-100">
-              {smeLoanOffers.map(l => {
-                const active = l.status === "disbursed";
-                return (
-                  <button
-                    key={l.id}
-                    onClick={() => setOpenLoan(l)}
-                    className="w-full px-4 py-3.5 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer"
-                  >
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-semibold text-ink truncate">{l.bankPartner}</div>
-                      <div className="text-xs text-ink/50 truncate mt-0.5 num">
-                        {l.interestRate}% · {tNum(l.tenureMonths)} {isBn ? "bosome" : "months"} · {formatTaka(l.monthlyEMI)}/{isBn ? "bosome" : "mo"}
-                      </div>
-                    </div>
-                    <div className="text-right flex-shrink-0">
-                      <div className="num text-sm font-bold text-ink">{formatTaka(l.eligibleAmount)}</div>
-                      <div className={`text-xs ${active ? "text-em-700 font-semibold" : "text-ink/45"}`}>
+          <div className={plain.section}>
+            <span>{isBn ? "Wo tɔn nna 30" : "Sales, last 30 days"}</span>
+            <span className="num">{formatTaka(Math.round(monthlySales))}</span>
+          </div>
+          <div className={plain.list}>
+            {smeLoanOffers.map(l => {
+              const active = l.status === "disbursed";
+              return (
+                <button key={l.id} onClick={() => setOpenLoan(l)} className={`${plain.row} cursor-pointer`}>
+                  <span className="min-w-0">
+                    <span className="block truncate">{l.bankPartner}</span>
+                    <span className={`block truncate num ${plain.sub}`}>
+                      {l.interestRate}% · {tNum(l.tenureMonths)} {isBn ? "bosome" : "months"} · {formatTaka(l.monthlyEMI)}/{isBn ? "bosome" : "mo"}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-1 flex-shrink-0">
+                    <span className="text-right">
+                      <span className="block num font-medium">{formatTaka(l.eligibleAmount)}</span>
+                      <span className={`block text-[13px] ${active ? "text-em-700 font-medium" : "text-ink/55"}`}>
                         {active ? (isBn ? "Wɔagye" : "Active") : isBn ? "Wɔapene so" : "Pre-approved"}
-                      </div>
-                    </div>
-                    <ChevronRight size={16} className="text-ink/25 flex-shrink-0" />
-                  </button>
-                );
-              })}
-            </div>
+                      </span>
+                    </span>
+                    <ChevronRight size={15} className="text-ink/30" />
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </>
       )}
 
       {/* GET PAID */}
       {tab === "paid" && (
-        <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-          {/* Pay me card */}
-          <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-            <div className="px-4 py-3 border-b border-nv-100">
-              <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Sɛ wobɛtua me a" : "How customers pay you"}</h3>
-              <p className="text-xs text-ink/50 mt-0.5 truncate">{settings.shopName}</p>
-            </div>
-            <div className="divide-y divide-nv-100">
-              {[
-                { k: "MTN MoMo", v: digitalPayments.bkashMerchantNumber },
-                { k: "Telecel Cash", v: digitalPayments.nagadMerchantNumber },
-              ].map(r => (
-                <div key={r.k} className="px-4 py-3 flex items-center gap-3">
-                  <div className="flex-1 min-w-0">
-                    <div className="text-xs text-ink/50">{r.k}</div>
-                    <div className="num text-sm font-semibold text-ink">{r.v}</div>
-                  </div>
-                  <button
-                    onClick={() => copy(r.v, r.k)}
-                    className="h-8 px-3 rounded-lg border border-nv-200 text-xs font-semibold text-ink hover:bg-nv-50 flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Copy size={13} /> {isBn ? "Kɔpi" : "Copy"}
-                  </button>
-                </div>
-              ))}
-            </div>
-            <div className="p-3 border-t border-nv-100">
-              <button
-                onClick={sharePayDetails}
-                className="w-full h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Share2 size={15} /> {isBn ? "Kyɛ akatua nsɛm" : "Share payment details"}
-              </button>
-            </div>
+        <>
+          <div className={plain.section}>
+            <span>{isBn ? "Sɛ wobɛtua me a" : "How customers pay you"}</span>
+            <button onClick={sharePayDetails} className={`${plain.link} flex items-center gap-1`}>
+              <Share2 size={14} /> {isBn ? "Kyɛ" : "Share"}
+            </button>
+          </div>
+          <div className={plain.list}>
+            {[
+              { k: "MTN MoMo", v: digitalPayments.bkashMerchantNumber },
+              { k: "Telecel Cash", v: digitalPayments.nagadMerchantNumber },
+            ].map(r => (
+              <div key={r.k} className={plain.row}>
+                <span className="min-w-0">
+                  <span className="block truncate">{r.k}</span>
+                  <span className={`block num ${plain.sub}`}>{r.v}</span>
+                </span>
+                <button onClick={() => copy(r.v, r.k)} className={`${plain.link} flex items-center gap-1 flex-shrink-0`}>
+                  <Copy size={14} /> {isBn ? "Kɔpi" : "Copy"}
+                </button>
+              </div>
+            ))}
           </div>
 
-          {/* Payment links */}
-          <div className="space-y-3">
-            <button
-              onClick={() => setShowNewLink(true)}
-              className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Plus size={17} /> {isBn ? "Yɛ payment link" : "Create a payment link"}
-            </button>
-            <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-              <div className="px-4 py-3 border-b border-nv-100 flex items-center justify-between">
-                <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Payment links" : "Payment links"}</h3>
-                <span className="text-xs text-ink/45 num">{tNum(paymentLinks.length)}</span>
-              </div>
-              {paymentLinks.length === 0 ? (
-                <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Link biara nni hɔ." : "No links yet."}</div>
-              ) : (
-                <div className="divide-y divide-nv-100">
-                  {paymentLinks.map(l => (
-                    <button
-                      key={l.id}
-                      onClick={() => setOpenLink(l)}
-                      className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer"
-                    >
-                      <div className="flex-1 min-w-0">
-                        <div className="text-sm font-semibold text-ink truncate">{l.customerName}</div>
-                        <div className="text-xs text-ink/50 truncate mt-0.5">
-                          {l.purpose} · {l.createdDate}
-                        </div>
-                      </div>
-                      <div className="text-right flex-shrink-0">
-                        <div className="num text-sm font-bold text-ink">{formatTaka(l.amount)}</div>
-                        <div className={`text-xs ${l.status === "paid" ? "text-em-700 font-semibold" : "text-ink/45"}`}>
-                          {l.status === "paid" ? (isBn ? "Wɔatua" : "Paid") : l.status === "expired" ? (isBn ? "Atwam" : "Expired") : isBn ? "Ɛretwɛn" : "Waiting"}
-                        </div>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+          <div className={plain.section}>
+            <span>Payment links</span>
+            <span className="num">{tNum(paymentLinks.length)}</span>
           </div>
-        </div>
+          {paymentLinks.length === 0 ? (
+            <p className="py-6 text-center text-sm text-ink/55">{isBn ? "Link biara nni hɔ" : "No links yet"}</p>
+          ) : (
+            <div className={plain.list}>
+              {paymentLinks.map(l => (
+                <button key={l.id} onClick={() => setOpenLink(l)} className={`${plain.row} cursor-pointer`}>
+                  <span className="min-w-0">
+                    <span className="block truncate">{l.customerName}</span>
+                    <span className={`block truncate ${plain.sub}`}>
+                      {l.purpose} · {l.createdDate}
+                    </span>
+                  </span>
+                  <span className="text-right flex-shrink-0">
+                    <span className="block num font-medium">{formatTaka(l.amount)}</span>
+                    <span className={`block text-[13px] ${l.status === "paid" ? "text-em-700 font-medium" : "text-ink/55"}`}>
+                      {l.status === "paid" ? (isBn ? "Wɔatua" : "Paid") : l.status === "expired" ? (isBn ? "Atwam" : "Expired") : isBn ? "Ɛretwɛn" : "Waiting"}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </>
       )}
 
       {/* SHEET: account details */}
@@ -409,6 +383,31 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
                 className="flex-[2] h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer"
               >
                 {isBn ? "Gye" : "Take"} {formatTaka(openLoan.eligibleAmount)}
+              </button>
+            </div>
+          ) : openLoan && instalmentOf(openLoan) ? (
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={payFrom}
+                onChange={e => setPayFrom(e.target.value)}
+                aria-label={isBn ? "Tua fi" : "Pay from"}
+                className="h-12 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink cursor-pointer min-w-0"
+              >
+                {accounts.map(a => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                onClick={() => {
+                  const part = instalmentOf(openLoan);
+                  if (part) repayLoan(openLoan.id, part.loanPart, part.interest, payFrom);
+                  setOpenLoan(null);
+                }}
+                className="h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer"
+              >
+                {isBn ? "Tua" : "Pay"} {formatTaka((instalmentOf(openLoan)?.loanPart || 0) + (instalmentOf(openLoan)?.interest || 0))}
               </button>
             </div>
           ) : undefined
@@ -609,13 +608,13 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
           </div>
           <div>
             <div className={label}>{isBn ? "Akawnt su" : "Account type"}</div>
-            <div className="flex p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+            <div className="flex gap-2">
               {ACCOUNT_TYPES.map(t => (
                 <button
                   key={t.id}
                   onClick={() => setAccountType(t.id)}
-                  className={`flex-1 h-9 rounded-md text-xs whitespace-nowrap cursor-pointer ${
-                    accountType === t.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink/70 font-medium"
+                  className={`flex-1 h-9 rounded-xl border text-xs whitespace-nowrap cursor-pointer ${
+                    accountType === t.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"
                   }`}
                 >
                   {isBn ? t.bn : t.en}
@@ -633,6 +632,6 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
           </div>
         </div>
       </BottomSheet>
-    </div>
+    </PlainPage>
   );
 }

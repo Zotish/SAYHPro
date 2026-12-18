@@ -47,6 +47,8 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
   const [accountId, setAccountId] = useState(accounts[0]?.id || "cash");
   const [incomeCategory, setIncomeCategory] = useState("Sales");
   const [incomeSource, setIncomeSource] = useState("");
+  // Add money: the owner's own money, or a loan (the two are booked differently)
+  const [depositSource, setDepositSource] = useState<"capital" | "loan">("capital");
   const [fromId, setFromId] = useState(accounts[0]?.id || "cash");
   const [toId, setToId] = useState(accounts[1]?.id || "bank");
 
@@ -64,9 +66,10 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
       const end = start + DAY;
       const within = (t: number) => t >= start && t < end;
       const moneyIn = sales.filter(s => within(recordTime(s))).reduce((sum, s) => sum + (s.paid ?? s.grandTotal), 0);
+      // Bills not paid yet have not left an account; later supplier payments are not part of the purchase day
       const moneyOut =
-        expenses.filter(e => within(recordTime(e))).reduce((sum, e) => sum + e.amount, 0) +
-        purchases.filter(p => within(new Date(p.date).getTime())).reduce((sum, p) => sum + p.paid, 0);
+        expenses.filter(e => !e.unpaid && within(recordTime(e))).reduce((sum, e) => sum + e.amount, 0) +
+        purchases.filter(p => within(new Date(p.date).getTime())).reduce((sum, p) => sum + (p.paidUpfront ?? p.paid), 0);
       const d = new Date(start);
       return {
         day: i === 6 ? (isBn ? "Ɛnnɛ" : "Today") : d.toLocaleDateString("en-US", { weekday: "short" }),
@@ -83,6 +86,7 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
     setNote("");
     setIncomeSource("");
     setIncomeCategory("Sales");
+    setDepositSource("capital");
     setAccountId(preset?.accountId || accounts[0]?.id || "cash");
     if (kind === "transfer") {
       const from = preset?.accountId || accounts[0]?.id || "cash";
@@ -96,13 +100,13 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
     if (amountNum <= 0) return;
     const cat = incomeCategories.find(c => c.id === incomeCategory) || incomeCategories[0];
     const payer = incomeSource.trim() || (isBn ? "Otɔfoɔ" : "Walk-in customer");
-    addCashDeposit(accountId, amountNum, `${cat.label} - ${payer}${note ? ` (${note})` : ""}`);
+    addCashDeposit(accountId, amountNum, `${cat.label} - ${payer}${note ? ` (${note})` : ""}`, "income");
     toast({ type: "success", title: isBn ? "Wɔakyerɛw sika no" : "Income recorded", message: `${payer}: ${formatTaka(amountNum)}` });
     setSheet(null);
   };
   const saveDeposit = () => {
     if (amountNum <= 0) return;
-    addCashDeposit(accountId, amountNum, note);
+    addCashDeposit(accountId, amountNum, note.trim(), depositSource);
     setSheet(null);
   };
   const fromAcc = accounts.find(a => a.id === fromId);
@@ -287,7 +291,7 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
         <div className="lg:col-span-2 bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden min-w-0">
           <div className="p-3 sm:p-4 border-b border-nv-100 flex items-center justify-between gap-3">
             <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Sika kyerɛw" : "Money register"}</h3>
-            <div className="inline-flex items-center p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+            <div className="inline-flex items-center gap-4 border-b border-nv-200">
               {([
                 { id: "income", label: "Income", labelBn: "Sika aba" },
                 { id: "all", label: "Ledger", labelBn: "Nhoma" },
@@ -295,8 +299,8 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
                 <button
                   key={t.id}
                   onClick={() => setActiveTab(t.id)}
-                  className={`px-3 py-1 rounded-md text-xs transition-colors cursor-pointer ${
-                    activeTab === t.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
+                  className={`pb-2 -mb-px text-xs border-b-2 transition-colors cursor-pointer ${
+                    activeTab === t.id ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
                   }`}
                 >
                   {isBn ? t.labelBn : t.label}
@@ -434,6 +438,23 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
         footer={footer(amountNum > 0 ? `${isBn ? "Fa" : "Add"} ${formatTaka(amountNum)}` : isBn ? "Ka sika dodoɔ" : "Enter an amount", saveDeposit, amountNum <= 0)}
       >
         <div className="space-y-5">
+          {/* The owner's own money is capital; a loan must be paid back */}
+          <div className="grid grid-cols-2 gap-2">
+            {([
+              { id: "capital", label: "My own money", labelBn: "Me ara me sika" },
+              { id: "loan", label: "Loan", labelBn: "Bosea" },
+            ] as const).map(t => (
+              <button
+                key={t.id}
+                onClick={() => setDepositSource(t.id)}
+                className={`py-1.5 rounded-xl border text-xs text-center cursor-pointer ${
+                  depositSource === t.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"
+                }`}
+              >
+                {isBn ? t.labelBn : t.label}
+              </button>
+            ))}
+          </div>
           <div>
             <label className={label}>{isBn ? "Akawnt" : "Account"}</label>
             {accountPicker(accountId, setAccountId)}
@@ -444,9 +465,15 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
           </div>
           <div>
             <label className={label}>
-              {isBn ? "Ɛfiri he" : "Where it came from"} <span className="font-normal text-ink/40">({isBn ? "sɛ ɛwɔ hɔ" : "optional"})</span>
+              {depositSource === "loan" ? (isBn ? "Deɛ ɔbɔɔ wo bosea" : "Lender") : isBn ? "Ɛfiri he" : "Where it came from"}{" "}
+              <span className="font-normal text-ink/40">({isBn ? "sɛ ɛwɔ hɔ" : "optional"})</span>
             </label>
-            <input value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. Owner added cash" className={field} />
+            <input
+              value={note}
+              onChange={e => setNote(e.target.value)}
+              placeholder={depositSource === "loan" ? "e.g. Ecobank" : "e.g. Owner added cash"}
+              className={field}
+            />
           </div>
         </div>
       </BottomSheet>

@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home top</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="base.css">
+<style>
+/* Board: Now + 5 options, 3 per row */
+.board.ht { width: 1240px; height: auto; }
+.board.ht .grid { grid-template-columns: repeat(3, 360px); row-gap: 44px; }
+
+/* Only the top of Home changes; the rest is today's app, cut from the screenshot */
+.hp .hdr { flex: none; height: 56px; padding: 0 12px 0 16px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #F1F2F4; }
+.hp .ini { width: 38px; height: 38px; flex: none; border-radius: 50%; border: 1px solid #E5E7EB; display: grid; place-items: center; font-size: 13px; font-weight: 500; color: #374151; }
+.hp .who { flex: 1; min-width: 0; }
+.hp .nm { display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 600; white-space: nowrap; }
+.hp .dt { font-size: 12px; color: #6B7280; margin-top: 2px; white-space: nowrap; }
+.hp .ib { position: relative; width: 38px; height: 38px; flex: none; display: grid; place-items: center; color: #111827; }
+.hp .ib .n { position: absolute; top: 3px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #15803D; color: #FFFFFF; font-size: 10px; font-weight: 600; line-height: 16px; text-align: center; }
+.hp .main { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 12px 0 8px; overflow: hidden; }
+.hp .blk { padding: 0 16px; display: flex; flex-direction: column; }
+.hp .crop, .hp .nav { width: 360px; display: block; flex: none; }
+
+/* Figures */
+.f3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.f3 > div + div { border-left: 1px solid #F1F2F4; padding-left: 14px; }
+.v { font-size: 18px; font-weight: 500; font-variant-numeric: tabular-nums; margin-top: 3px; white-space: nowrap; }
+.v.lg { font-size: 20px; }
+.line { display: flex; justify-content: space-between; align-items: baseline; }
+.line .num { font-size: 15px; }
+
+/* Period controls */
+.drop { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px 0 14px; border: 1px solid #E5E7EB; border-radius: 999px; font-size: 14px; font-weight: 500; }
+
+/* 2 · vs yesterday */
+.delta { font-size: 13px; color: #6B7280; white-space: nowrap; }
+.delta b { color: #15803D; font-weight: 500; }
+
+/* 3 · seven days of sales */
+.wk, .wkax { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.wk { height: 36px; align-items: end; border-bottom: 1px solid #E5E7EB; }
+.wk i { width: 16px; justify-self: center; background: #BBF7D0; border-radius: 4px 4px 0 0; }
+.wk i.on { background: #15803D; }
+.wkax { font-size: 11px; color: #6B7280; margin-top: 5px; text-align: center; }
+.wkax .on { color: #111827; font-weight: 500; }
+.key { display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: #15803D; margin-right: 6px; vertical-align: 1px; }
+
+/* 5 · where the money went */
+.split { display: flex; gap: 2px; height: 8px; }
+.split i { border-radius: 4px; }
+.g { background: #15803D; }
+.l { background: #BBF7D0; }
+.x { background: #9CA3AF; }
+.legend { display: flex; justify-content: space-between; font-size: 12px; color: #6B7280; white-space: nowrap; }
+.legend .num { color: #111827; }
+.legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+</style>
+</head>
+<body>
+<div class="board ht">
+<h1>Home · top part</h1>
+<div class="grid">
+
+<!-- Now -->
+<div>
+<div class="cap">Now</div>
+<div class="phone now"><img src="now/hometop-now.jpg" alt="Home today"></div>
+</div>
+
+<!-- 1 · Clean -->
+<div>
+<div class="cap"><b>1</b> · Clean</div>
+<div class="phone hp">
+<div class="hdr">
+<div class="ini">KB</div>
+<div class="who"><div class="nm">Kofi Boateng <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#15803D"/><path d="M7.5 12l3.2 3.5 6-6.5" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></div></div>
+<div class="ib" aria-label="Messages"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/></svg><span class="n">3</span></div>
+<div class="ib" aria-label="Support"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg></div>
+<div class="ib" aria-label="Notifications"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="n">3</span></div>
+</div>
+<div class="main">
+<div class="blk" style="gap: 16px">
+<div class="seg"><span class="on">Today</span><span>Week</span><span>Month</span><span>Custom</span></div>
+<div class="f3">
+<div><div class="label">Income</div><div class="v">₵2,828</div></div>
+<div><div class="label">Expense</div><div class="v">₵0</div></div>
+<div><div class="label">Profit</div><div class="v pos">₵560.50</div></div>
+</div>
+</div>
+<img class="crop" src="now/home-carousel.jpg" alt="">
+<img class="crop" src="now/home-grid.jpg" alt="">
+</div>
+<img class="nav" src="now/home-nav.jpg" alt="">
+</div>
+</div>
+
+<!-- 2 · Profit first -->
+<div>
+<div class="cap"><b>2</b> · Profit first</div>
+<div class="phone hp">
+<div class="hdr">
+<div class="ini">KB</div>
+<div class="who"><div class="nm">Kofi Boateng <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#15803D"/><path d="M7.5 12l3.2 3.5 6-6.5" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></div></div>
+<div class="ib" aria-label="Messages"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/></svg><span class="n">3</span></div>
+<div class="ib" aria-label="Notifications"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="n">3</span></div>
+</div>
+<div class="main">
+<div class="blk" style="gap: 14px">
+<div class="utabs"><span class="on">Today</span><span>Week</span><span>Month</span><span>Custom</span></div>
+<div>
+<div class="label">Profit</div>
+<div style="display: flex; align-items: baseline; gap: 10px; margin-top: 2px"><span class="big">₵560.50</span><span class="delta"><b>↑ ₵134.50</b> vs yesterday</span></div>
+</div>
+<div class="small muted">Income <span class="num" style="color: #111827">₵2,828</span> &nbsp;·&nbsp; Expense <span class="num" style="color: #111827">₵0</span></div>
+</div>
+<img class="crop" src="now/home-carousel.jpg" alt="">
+<img class="crop" src="now/home-grid.jpg" alt="">
+</div>
+<img class="nav" src="now/home-nav.jpg" alt="">
+</div>
+</div>
+
+<!-- 3 · Week chart -->
+<div>
+<div class="cap"><b>3</b> · Week chart</div>
+<div class="phone hp">
+<div class="hdr">
+<div class="ini">KB</div>
+<div class="who"><div class="nm">Kofi Boateng <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#15803D"/><path d="M7.5 12l3.2 3.5 6-6.5" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></div></div>
+<div class="ib" aria-label="Messages"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/></svg><span class="n">3</span></div>
+<div class="ib" aria-label="Notifications"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="n">3</span></div>
+</div>
+<div class="main">
+<div class="blk" style="gap: 10px">
+<div class="seg"><span class="on">Today</span><span>Week</span><span>Month</span><span>Custom</span></div>
+<div class="f3">
+<div><div class="label"><i class="key"></i>Income</div><div class="v" style="font-size: 16px">₵2,828</div></div>
+<div><div class="label">Expense</div><div class="v" style="font-size: 16px">₵0</div></div>
+<div><div class="label">Profit</div><div class="v pos" style="font-size: 16px">₵560.50</div></div>
+</div>
+<div>
+<div class="wk"><i style="height: 44%"></i><i style="height: 90%"></i><i style="height: 36.8%"></i><i style="height: 47%"></i><i style="height: 55.4%"></i><i style="height: 77.2%"></i><i class="on" style="height: 100%"></i></div>
+<div class="wkax"><span>Fri</span><span>Sat</span><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span class="on">Today</span></div>
+</div>
+</div>
+<img class="crop" src="now/home-carousel.jpg" alt="">
+<img class="crop" src="now/home-grid.jpg" alt="">
+</div>
+<img class="nav" src="now/home-nav.jpg" alt="">
+</div>
+</div>
+
+<!-- 4 · Compact -->
+<div>
+<div class="cap"><b>4</b> · Compact</div>
+<div class="phone hp">
+<div class="hdr">
+<div class="ini">KB</div>
+<div class="who"><div class="nm" style="font-size: 15px">Kofi Boateng <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#15803D"/><path d="M7.5 12l3.2 3.5 6-6.5" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></div><div class="dt">Thursday, 17 December</div></div>
+<div class="ib" aria-label="Messages"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/></svg><span class="n">3</span></div>
+<div class="ib" aria-label="Notifications"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="n">3</span></div>
+</div>
+<div class="main">
+<div class="blk" style="gap: 14px">
+<div class="drop">Today <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div>
+<div class="f3">
+<div><div class="label">Income</div><div class="v lg">₵2,828</div></div>
+<div><div class="label">Expense</div><div class="v lg">₵0</div></div>
+<div><div class="label">Profit</div><div class="v lg pos">₵560.50</div></div>
+</div>
+</div>
+<img class="crop" src="now/home-carousel.jpg" alt="">
+<img class="crop" src="now/home-grid.jpg" alt="">
+</div>
+<img class="nav" src="now/home-nav.jpg" alt="">
+</div>
+</div>
+
+<!-- 5 · Money split -->
+<div>
+<div class="cap"><b>5</b> · Money split</div>
+<div class="phone hp">
+<div class="hdr">
+<div class="ini">KB</div>
+<div class="who"><div class="nm">Kofi Boateng <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#15803D"/><path d="M7.5 12l3.2 3.5 6-6.5" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></div></div>
+<div class="ib" aria-label="Messages"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/></svg><span class="n">3</span></div>
+<div class="ib" aria-label="Notifications"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="n">3</span></div>
+</div>
+<div class="main">
+<div class="blk" style="gap: 12px">
+<div class="seg"><span class="on">Today</span><span>Week</span><span>Month</span><span>Custom</span></div>
+<div class="line"><span class="label">Income</span><span class="num">₵2,828</span></div>
+<div class="split"><i class="g" style="flex: 560.5"></i><i class="l" style="flex: 2267.5"></i></div>
+<div class="legend"><span><i class="g"></i>Profit <span class="num">₵560.50</span></span><span><i class="x"></i>Expense <span class="num">₵0</span></span><span><i class="l"></i>Goods <span class="num">₵2,267.50</span></span></div>
+</div>
+<img class="crop" src="now/home-carousel.jpg" alt="">
+<img class="crop" src="now/home-grid.jpg" alt="">
+</div>
+<img class="nav" src="now/home-nav.jpg" alt="">
+</div>
+</div>
+
+</div>
+</div>
+</body>
+</html>

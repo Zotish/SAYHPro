@@ -1,7 +1,9 @@
-import { useState } from "react";
-import { Search, Plus, Phone, MessageCircle, MessageSquare, Check, ChevronRight } from "lucide-react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { Search, Phone, MessageCircle, MessageSquare, Check, X } from "lucide-react";
 import { useApp, Customer } from "../context/AppContext";
 import BottomSheet from "../components/BottomSheet";
+import PlainPage, { BarRow, plain } from "../components/PlainPage";
 import { initialsOf } from "../utils/avatar";
 import { toWhatsAppNumber } from "../utils/receiptPdf";
 
@@ -10,19 +12,28 @@ interface CustomerDueProps {
   showDetail?: boolean;
   setScreen: (s: string) => void;
   onBack?: () => void;
+  /** Open this customer's sheet straight away (from Home's "Collect" row). */
+  focusId?: number;
 }
 
 const field =
   "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
 const label = "block text-xs font-semibold text-ink/70 mb-1.5";
+/** Debts drawn as bars before the rest fold behind "See all". */
+const BAR_ROWS = 8;
 const todayShort = () => new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
-export default function CustomerDue({ lang }: CustomerDueProps) {
+export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
   const { customers, recordCustomerPayment, addCustomer, updateCustomer, accounts, settings, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [search, setSearch] = useState("");
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  // The phone app bar's slot for this page's own icon
+  const [barEl, setBarEl] = useState<HTMLElement | null>(null);
+  useEffect(() => setBarEl(document.getElementById("mobile-bar-actions")), []);
+  const [openId, setOpenId] = useState<number | null>(focusId ?? null);
 
   // Record a new due (goods given on credit)
   const [showAdd, setShowAdd] = useState(false);
@@ -80,66 +91,110 @@ export default function CustomerDue({ lang }: CustomerDueProps) {
 
   const open = customers.find(c => c.id === openId) || null;
 
+  // Bars compare each debt with the largest one
+  const largest = owing[0]?.due || 1;
+  const shown = showAll || q ? filtered : filtered.slice(0, BAR_ROWS);
+  // The two debts that have waited longest ("Nov 15" has no year: a date ahead of today is last year's)
+  const sinceTime = (c: Customer) => {
+    if (!c.dueSince) return NaN;
+    const now = new Date();
+    const d = new Date(`${c.dueSince} ${now.getFullYear()}`);
+    if (isNaN(d.getTime())) return NaN;
+    if (d.getTime() > now.getTime() + 86400000) d.setFullYear(now.getFullYear() - 1);
+    return d.getTime();
+  };
+  const longest = owing
+    .filter(c => !isNaN(sinceTime(c)))
+    .sort((x, y) => sinceTime(x) - sinceTime(y))
+    .slice(0, 2);
+
+  const searchField = (
+    <div className="relative">
+      <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/40" />
+      <input
+        value={search}
+        onChange={e => setSearch(e.target.value)}
+        type="text"
+        autoFocus={searching}
+        aria-label={isBn ? "Hwehwɛ" : "Search"}
+        placeholder={isBn ? "Hwehwɛ din anaa fon nɔma" : "Search name or phone"}
+        className="w-full h-[46px] pl-10 pr-3 text-[15px] bg-white border border-nv-200 rounded-xl placeholder:text-ink/40 focus:border-ink focus:outline-hidden focus:shadow-none!"
+      />
+    </div>
+  );
+
   return (
-    <div className="p-3 sm:p-6 space-y-4 sm:space-y-5 pb-6 lg:pb-8">
-      {/* Primary action */}
-      <div className="flex sm:justify-end">
-        <button
-          onClick={openAdd}
-          className="w-full sm:w-auto h-12 sm:h-10 px-5 flex items-center justify-center gap-2 bg-em-700 hover:bg-em-800 active:bg-em-900 text-white rounded-xl text-sm font-bold cursor-pointer transition-colors whitespace-nowrap"
-        >
-          <Plus size={18} /> {isBn ? "Kyerɛw ka foforɔ" : "Record a due"}
+    <PlainPage
+      footer={
+        <button onClick={openAdd} className={plain.btn}>
+          {isBn ? "Kyerɛw ka foforɔ" : "Record a due"}
         </button>
-      </div>
+      }
+    >
+      {/* Search lives behind the icon in the app bar on phones; it is always there on desktop */}
+      {barEl &&
+        createPortal(
+          <button
+            onClick={() => {
+              setSearching(v => !v);
+              setSearch("");
+            }}
+            aria-label={isBn ? "Hwehwɛ" : "Search"}
+            aria-pressed={searching}
+            className="w-10 h-10 rounded-full flex items-center justify-center text-ink hover:bg-nv-100 active:bg-nv-100 cursor-pointer"
+          >
+            {searching ? <X size={19} /> : <Search size={19} />}
+          </button>,
+          barEl
+        )}
+      {searching ? <div className="lg:hidden">{searchField}</div> : null}
+      <div className="hidden lg:block">{searchField}</div>
 
-      {/* To collect */}
-      <div className="bg-white rounded-2xl border border-nv-200 grid grid-cols-2 divide-x divide-nv-100">
-        <div className="p-4 sm:p-5 min-w-0">
-          <div className="text-[13px] font-medium text-ink/60">{isBn ? "Sika a ɛsɛ sɛ wogye" : "To collect"}</div>
-          <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(totalDue)}</div>
-        </div>
-        <div className="p-4 sm:p-5 min-w-0">
-          <div className="text-[13px] font-medium text-ink/60">{isBn ? "Atɔfoɔ" : "Customers"}</div>
-          <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1">{tNum(owing.length)}</div>
-        </div>
-      </div>
-
-      {/* Who owes */}
-      {owing.length > 0 && (
-        <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-          <div className="p-3 sm:p-4 space-y-3 border-b border-nv-100">
-            <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Wɔn a wɔde wo ka" : "Who owes you"}</h3>
-            <div className="relative">
-              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/45" />
-              <input
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                type="text"
-                placeholder={isBn ? "Hwehwɛ din anaa fon nɔma..." : "Search name or phone"}
-                className="w-full h-10 pl-10 pr-3 text-sm bg-nv-50 border border-nv-200 rounded-xl focus:bg-white focus:border-em-600 focus:outline-hidden"
-              />
+      {owing.length === 0 ? (
+        <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Obiara mfa wo ka" : "Nobody owes you"}</p>
+      ) : (
+        <>
+          {/* Who owes how much, largest first */}
+          <div className="flex flex-col gap-3.5">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className={plain.label}>
+                {isBn ? "Sika a ɛsɛ sɛ wogye" : "To collect"} · <span className="num">{tNum(owing.length)}</span>
+              </span>
+              <span className={plain.mid}>{formatTaka(totalDue)}</span>
             </div>
-          </div>
-          <div className="divide-y divide-nv-100">
-            {filtered.map(c => (
-              <button key={c.id} onClick={() => setOpenId(c.id)} className="w-full px-4 py-3.5 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer">
-                <div className="w-10 h-10 rounded-full bg-white border border-nv-200 text-ink/70 flex items-center justify-center text-sm font-semibold flex-shrink-0">
-                  {initialsOf(c.name)}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="font-semibold text-sm text-ink truncate">{isBn ? c.nameBn : c.name}</div>
-                  <div className="text-xs text-ink/50 truncate mt-0.5">
-                    {c.dueSince ? `${isBn ? "Efi" : "Since"} ${c.dueSince} · ` : ""}
-                    {c.phone}
-                  </div>
-                </div>
-                <div className="num text-sm font-bold text-ink flex-shrink-0">{formatTaka(c.due)}</div>
-                <ChevronRight size={16} className="hidden sm:block text-ink/25 flex-shrink-0" />
-              </button>
+            {shown.map(c => (
+              <BarRow key={c.id} label={isBn ? c.nameBn : c.name} value={formatTaka(c.due)} share={(c.due / largest) * 100} onClick={() => setOpenId(c.id)} />
             ))}
-            {filtered.length === 0 && <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Biribiara nni hɔ." : "No match."}</div>}
+            {filtered.length === 0 && <p className="py-4 text-center text-sm text-ink/55">{isBn ? "Biribiara nni hɔ" : "No match"}</p>}
+            {!q && !showAll && filtered.length > BAR_ROWS && (
+              <button onClick={() => setShowAll(true)} className={`${plain.link} self-start`}>
+                {isBn ? "Hwɛ nyinaa" : "See all"} <span className="num">{tNum(filtered.length)}</span>
+              </button>
+            )}
           </div>
-        </div>
+
+          {!q && longest.length > 0 && (
+            <>
+              <div className={plain.section}>{isBn ? "Wɔn a akyɛ" : "Owing longest"}</div>
+              <div className={`${plain.list} -mt-2.5`}>
+                {longest.map(c => (
+                  <button key={c.id} onClick={() => setOpenId(c.id)} className={`${plain.row} cursor-pointer`}>
+                    <span className="flex items-center gap-3 min-w-0">
+                      <span className={plain.avatar}>{initialsOf(c.name)}</span>
+                      <span className="min-w-0">
+                        <span className="block truncate">{isBn ? c.nameBn : c.name}</span>
+                        <span className={`block ${plain.sub}`}>
+                          {isBn ? "Efi" : "Since"} {c.dueSince}
+                        </span>
+                      </span>
+                    </span>
+                    <span className="num font-medium flex-shrink-0">{formatTaka(c.due)}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </>
       )}
 
       {/* ---------------- One due ---------------- */}
@@ -151,7 +206,11 @@ export default function CustomerDue({ lang }: CustomerDueProps) {
           accounts={accounts}
           isBn={isBn}
           onClose={() => setOpenId(null)}
-          onCollect={(amount, account, note) => recordCustomerPayment(open.id, amount, account, note)}
+          onCollect={(amount, account, note) => {
+            recordCustomerPayment(open.id, amount, account, note);
+            // Paid in full: nothing is left to collect or remind about, so the sheet closes
+            if (amount >= open.due - 0.005) setOpenId(null);
+          }}
           formatTaka={formatTaka}
         />
       )}
@@ -177,7 +236,7 @@ export default function CustomerDue({ lang }: CustomerDueProps) {
         }
       >
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-1 p-1 bg-nv-100 rounded-xl">
+          <div className="grid grid-cols-2 gap-2">
             {([
               { id: "existing", label: "Existing customer", labelBn: "Otɔfoɔ dada" },
               { id: "new", label: "New customer", labelBn: "Otɔfoɔ foforɔ" },
@@ -185,7 +244,7 @@ export default function CustomerDue({ lang }: CustomerDueProps) {
               <button
                 key={m.id}
                 onClick={() => setMode(m.id)}
-                className={`h-9 rounded-lg text-xs cursor-pointer ${mode === m.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink/70 font-medium"}`}
+                className={`h-9 rounded-xl border text-xs cursor-pointer ${mode === m.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"}`}
               >
                 {isBn ? m.labelBn : m.label}
               </button>
@@ -236,7 +295,7 @@ export default function CustomerDue({ lang }: CustomerDueProps) {
           </div>
         </div>
       </BottomSheet>
-    </div>
+    </PlainPage>
   );
 }
 

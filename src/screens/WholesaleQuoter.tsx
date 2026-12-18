@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Check, Search } from "lucide-react";
 import { useApp, Product, cleanProductName } from "../context/AppContext";
 import { toast } from "../components/Toast";
 import BottomSheet from "../components/BottomSheet";
+import PlainPage, { BarRow, Seg, plain } from "../components/PlainPage";
 import ProductThumb from "../components/ProductThumb";
 import { productMarginHistory, priceForMargin, MarginHistory } from "../utils/erpCalculations";
 
@@ -172,7 +173,7 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
             apply(p, cost, c.suggested);
             onDone();
           }}
-          className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-sm font-bold cursor-pointer"
+          className={plain.btn}
         >
           {isBn ? "Fa" : "Use"} {formatTaka(c.suggested)}
         </button>
@@ -184,7 +185,7 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
             apply(p, cost, p.sellPrice);
             onDone();
           }}
-          className="w-full h-12 rounded-xl bg-white border border-nv-200 hover:bg-nv-50 text-ink text-sm font-semibold cursor-pointer"
+          className="w-full h-12 flex-shrink-0 rounded-xl bg-white border border-nv-200 hover:bg-nv-50 text-ink text-[15px] font-medium cursor-pointer"
         >
           {isBn ? "Kora tɔ boɔ foforɔ" : "Save new cost"} {formatTaka(cost)}
         </button>
@@ -216,92 +217,189 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
 
   const pickerList = stocked.filter(p => cleanProductName(p.name).toLowerCase().includes(pickerQuery.trim().toLowerCase()));
 
-  return (
-    <div className="max-w-4xl mx-auto p-3 sm:p-5 space-y-4 pb-6 lg:pb-8">
-      {/* Summary */}
-      <div className="bg-white rounded-2xl border border-nv-200">
-        <div className="grid grid-cols-2 divide-x divide-nv-100">
-          <div className="p-4 sm:p-5 min-w-0">
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Boɔ a ɛba fam" : "Prices too low"}</div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1">{tNum(flagged.length)}</div>
+  /** One item, drawn: the price to sell at split into cost and profit, then its profit rate beside the average. */
+  const priceView = (p: Product, cost: number) => {
+    const c = calc(p, cost);
+    const price = c.suggested;
+    const profitAt = Math.max(0, price - cost);
+    const costShare = price > 0 ? Math.min(100, (cost / price) * 100) : 0;
+    return (
+      <>
+        <div className="flex flex-col gap-2">
+          <div className={plain.section}>
+            <span>
+              {isBn ? "Tɔn no" : "Sell for"} <span className="num text-ink">{formatTaka(price)}</span>
+            </span>
+            <span className={c.below ? "text-ink" : "text-em-700"}>
+              {c.below ? (isBn ? "Wo boɔ ba fam dodo" : "Price is too low") : isBn ? "Wo boɔ no yɛ" : "Price is fine"}
+            </span>
           </div>
-          <div className="p-4 sm:p-5 min-w-0">
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Mfasoɔ a ɛtaa ba" : "Average profit"}</div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1">{pct(avgMargin)}</div>
+          <div className="flex gap-0.5 h-7 rounded-md overflow-hidden" aria-hidden>
+            <span className="bg-em-200" style={{ width: `${costShare}%` }} />
+            <span className="flex-1 bg-em-700" />
+          </div>
+          <div className="flex items-center justify-between gap-3 text-[13px] text-ink/55">
+            <span>
+              {isBn ? "Tɔ boɔ" : "Cost"} <span className="num text-ink">{formatTaka(cost)}</span>
+            </span>
+            <span>
+              {isBn ? "Mfasoɔ" : "Profit"}{" "}
+              <span className="num text-em-700">
+                {formatTaka(Math.round(profitAt * 100) / 100)} · {pct(price > 0 ? (profitAt / price) * 100 : 0)}
+              </span>
+            </span>
           </div>
         </div>
-        <button
-          onClick={() => setBasisOpen(true)}
-          className="w-full px-4 sm:px-5 py-2.5 border-t border-nv-100 flex items-center justify-between gap-2 text-xs hover:bg-nv-50 rounded-b-2xl cursor-pointer"
-        >
-          <span className="truncate font-semibold text-ink">{basisText}</span>
-          <span className="flex items-center gap-0.5 font-semibold text-em-700 flex-shrink-0">
-            {isBn ? "Sesa" : "Change"} <ChevronRight size={14} />
-          </span>
-        </button>
-      </div>
 
-      {/* View switch */}
-      <div className="flex p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
-        {(["one", "all"] as const).map(v => (
-          <button
-            key={v}
-            onClick={() => setView(v)}
-            className={`flex-1 h-9 rounded-md text-sm whitespace-nowrap cursor-pointer flex items-center justify-center gap-1.5 ${
-              view === v ? "bg-white text-ink font-semibold shadow-xs" : "text-ink/70 font-medium"
-            }`}
-          >
-            {v === "one" ? (isBn ? "Baako" : "One item") : isBn ? "Nyinaa" : "All items"}
-            {v === "all" && flagged.length > 0 && (
-              <span className="num min-w-5 h-5 px-1.5 rounded-full bg-white border border-nv-200 text-[11px] font-bold text-ink flex items-center justify-center">
-                {tNum(flagged.length)}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
+        <div className="flex flex-col gap-2">
+          <div className={plain.section}>{isBn ? "Mfasoɔ dodoɔ" : "Profit rate"}</div>
+          <div className="flex flex-col gap-2.5">
+            <BarRow label={isBn ? "Adeɛ yi" : "This item"} value={pct(c.marginNow)} share={c.marginNow} />
+            <BarRow label={isBn ? "Nyinaa mu" : "Average"} value={pct(avgMargin)} share={avgMargin} light />
+          </div>
+        </div>
+      </>
+    );
+  };
+
+  return (
+    <PlainPage>
+      <Seg
+        items={[
+          { id: "one", label: isBn ? "Baako" : "One item" },
+          {
+            id: "all",
+            label: (
+              <>
+                {isBn ? "Nyinaa" : "All items"}
+                {flagged.length > 0 && (
+                  <>
+                    {" "}
+                    · <span className="num">{tNum(flagged.length)}</span>
+                  </>
+                )}
+              </>
+            ),
+          },
+        ]}
+        value={view}
+        onChange={setView}
+      />
 
       {view === "one" && product && (
-        <div className="bg-white rounded-2xl border border-nv-200 p-4 sm:p-5">
-          <div className="grid gap-5 lg:grid-cols-2">
-            <div className="space-y-4 min-w-0">
-              <button
-                onClick={() => {
-                  setPickerQuery("");
-                  setPickerOpen(true);
-                }}
-                className="w-full flex items-center gap-3 p-2.5 bg-white border border-nv-200 rounded-xl text-left hover:bg-nv-50 cursor-pointer"
-              >
-                <ProductThumb src={product.image} alt={product.name} className="w-11 h-11 rounded-lg object-contain bg-white p-1 border border-nv-200/70 flex-shrink-0" />
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-semibold text-ink truncate">{cleanProductName(product.name)}</div>
-                  <div className="num text-xs text-ink/50 truncate">
-                    {isBn ? "Tɔ" : "Cost"} {formatTaka(product.buyPrice)} · {isBn ? "Tɔn" : "Sells"} {formatTaka(product.sellPrice)}
-                  </div>
-                </div>
-                <ChevronDown size={16} className="text-ink/40 flex-shrink-0" />
-              </button>
-              {costInput(newCostInput === "" ? product.buyPrice : newCostInput, setNewCostInput, "pa-one-cost")}
-              {facts(product, newCost)}
-            </div>
+        <>
+          <button
+            onClick={() => {
+              setPickerQuery("");
+              setPickerOpen(true);
+            }}
+            className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 bg-white border border-nv-200 rounded-xl text-left hover:bg-nv-50 cursor-pointer"
+          >
+            <span className="min-w-0">
+              <span className="block text-[15px] text-ink truncate">{cleanProductName(product.name)}</span>
+              <span className="block num text-[13px] text-ink/55 truncate">
+                {isBn ? "Tɔ" : "Cost"} {formatTaka(product.buyPrice)} · {isBn ? "Tɔn" : "Sells"} {formatTaka(product.sellPrice)}
+              </span>
+            </span>
+            <ChevronDown size={18} className="text-ink/40 flex-shrink-0" />
+          </button>
 
-            <div className="space-y-3 min-w-0">
-              {answer(product, newCost)}
-              {actionButton(product, newCost, () => setNewCostInput(""))}
+          <div className="flex flex-col gap-2">
+            <label htmlFor="pa-one-cost" className={plain.label}>
+              {isBn ? "Tɔ boɔ foforɔ" : "New buying cost"}
+            </label>
+            <div className="flex items-center gap-2 h-[46px] px-3.5 bg-white border border-nv-200 rounded-xl focus-within:border-ink">
+              <span className="text-[15px] text-ink/45">₵</span>
+              <input
+                id="pa-one-cost"
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="any"
+                value={newCostInput === "" ? product.buyPrice : newCostInput}
+                onChange={e => setNewCostInput(e.target.value)}
+                className="num flex-1 min-w-0 h-full bg-transparent text-[15px] font-medium text-ink focus:outline-hidden focus:shadow-none!"
+              />
             </div>
           </div>
-        </div>
+
+          {priceView(product, newCost)}
+          {actionButton(product, newCost, () => setNewCostInput(""))}
+
+          <div className={plain.list}>
+            <button onClick={() => setView("all")} className={`${plain.row} cursor-pointer`}>
+              <span>{isBn ? "Boɔ a ɛba fam" : "Prices too low"}</span>
+              <span className="flex items-center gap-1 flex-shrink-0">
+                <span className="num font-medium">{tNum(flagged.length)}</span>
+                <ChevronRight size={15} className="text-ink/30" />
+              </span>
+            </button>
+            <button onClick={() => setBasisOpen(true)} className={`${plain.row} cursor-pointer`}>
+              <span className="min-w-0 truncate">{basisText}</span>
+              <span className={`${plain.link} flex items-center gap-0.5 flex-shrink-0`}>
+                {isBn ? "Sesa" : "Change"} <ChevronRight size={15} className="text-ink/30" />
+              </span>
+            </button>
+          </div>
+        </>
       )}
 
       {view === "all" && (
-        <div className="space-y-4">
+        <>
+          <div className={plain.section}>
+            <span>
+              {isBn ? "Mfasoɔ a ɛtaa ba" : "Average profit"} <span className="num text-ink">{pct(avgMargin)}</span>
+            </span>
+            <span className="flex gap-3">
+              {(
+                [
+                  { id: true, label: isBn ? "Ɛba fam" : "Too low" },
+                  { id: false, label: isBn ? "Nyinaa" : "All" },
+                ] as const
+              ).map(f => (
+                <button
+                  key={String(f.id)}
+                  onClick={() => {
+                    setOnlyFlagged(f.id);
+                    setConfirmAll(false);
+                  }}
+                  className={`cursor-pointer ${onlyFlagged === f.id ? "text-ink" : "text-ink/45 hover:text-ink"}`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </span>
+          </div>
+
+          {shownRows.length === 0 ? (
+            <p className="py-8 text-center text-sm font-medium text-em-700">{isBn ? "Boɔ nyinaa yɛ" : "All prices are fine"}</p>
+          ) : (
+            <div className={`${plain.list} -mt-2.5`}>
+              {shownRows.map(r => (
+                <button key={r.p.id} onClick={() => setRowId(r.p.id)} className={`${plain.row} cursor-pointer`}>
+                  <span className="min-w-0">
+                    <span className="block truncate">{cleanProductName(r.p.name)}</span>
+                    <span className={`block truncate num ${plain.sub}`}>
+                      {isBn ? "Seesei" : "Now"} {formatTaka(r.p.sellPrice)} · {isBn ? "Mfasoɔ" : "Profit"}{" "}
+                      <span className={r.below ? "text-ink font-medium" : ""}>{pct(r.marginNow)}</span>
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-1 flex-shrink-0">
+                    <span className="text-right">
+                      <span className={`block num font-medium ${r.below ? "text-ink" : "text-ink/45"}`}>{formatTaka(r.suggested)}</span>
+                      <span className={`block text-[13px] ${r.below ? "text-ink/55" : "text-em-700 font-medium"}`}>
+                        {r.below ? (isBn ? "Boɔ foforɔ" : "New price") : isBn ? "Ɛyɛ" : "Fine"}
+                      </span>
+                    </span>
+                    <ChevronRight size={15} className="text-ink/30" />
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
           {flagged.length > 0 && (
-            <button
-              onClick={applyAll}
-              className={`w-full h-12 rounded-xl text-sm font-bold text-white cursor-pointer ${
-                confirmAll ? "bg-ink hover:bg-ink/90" : "bg-em-700 hover:bg-em-800 active:bg-em-900"
-              }`}
-            >
+            <button onClick={applyAll} className={`${plain.btn} ${confirmAll ? "bg-ink! hover:bg-ink/90!" : ""}`}>
               {confirmAll
                 ? isBn
                   ? "Mia bio na wie"
@@ -311,68 +409,7 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
                   : `Update ${flagged.length} ${flagged.length === 1 ? "price" : "prices"}`}
             </button>
           )}
-
-          <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-            <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-nv-100">
-              <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Nneɛma" : "Items"}</h3>
-              <div className="inline-flex items-center p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
-                {([
-                  { id: true, label: isBn ? "Ɛba fam" : "Too low" },
-                  { id: false, label: isBn ? "Nyinaa" : "All" },
-                ] as const).map(f => (
-                  <button
-                    key={String(f.id)}
-                    onClick={() => {
-                      setOnlyFlagged(f.id);
-                      setConfirmAll(false);
-                    }}
-                    className={`px-3 py-1 rounded-md text-xs whitespace-nowrap cursor-pointer ${
-                      onlyFlagged === f.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {shownRows.length === 0 ? (
-              <div className="p-10 text-center text-sm text-em-700 font-semibold">
-                {isBn ? "Boɔ nyinaa yɛ" : "All prices are fine"}
-              </div>
-            ) : (
-              <div className="divide-y divide-nv-100">
-                {shownRows.map(r => (
-                  <button
-                    key={r.p.id}
-                    onClick={() => setRowId(r.p.id)}
-                    className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer"
-                  >
-                    <ProductThumb
-                      src={r.p.image}
-                      alt={r.p.name}
-                      className="w-11 h-11 rounded-xl object-contain bg-white p-1 border border-nv-200/70 flex-shrink-0"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-semibold text-ink truncate">{cleanProductName(r.p.name)}</div>
-                      <div className="num text-xs text-ink/50 truncate mt-0.5">
-                        {isBn ? "Seesei" : "Now"} {formatTaka(r.p.sellPrice)} · {isBn ? "Mfasoɔ" : "Profit"}{" "}
-                        <span className={r.below ? "text-ink font-semibold" : ""}>{pct(r.marginNow)}</span>
-                      </div>
-                    </div>
-                    <div className="text-right flex-shrink-0">
-                      <div className={`num text-sm font-bold ${r.below ? "text-ink" : "text-ink/45"}`}>{formatTaka(r.suggested)}</div>
-                      <div className={`text-xs ${r.below ? "text-ink/50" : "text-em-700 font-semibold"}`}>
-                        {r.below ? (isBn ? "Boɔ foforɔ" : "New price") : isBn ? "Ɛyɛ" : "Fine"}
-                      </div>
-                    </div>
-                    <ChevronRight size={16} className="text-ink/25 flex-shrink-0" />
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+        </>
       )}
 
       {/* Which profit to keep */}
@@ -494,6 +531,6 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
           </div>
         )}
       </BottomSheet>
-    </div>
+    </PlainPage>
   );
 }

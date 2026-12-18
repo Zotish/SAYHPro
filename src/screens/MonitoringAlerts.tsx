@@ -186,7 +186,7 @@ export default function MonitoringAlerts({ lang, setScreen }: MonitoringAlertsPr
       </div>
 
       {/* Tabs — full width, equal parts */}
-      <div className="grid grid-cols-2 p-0.5 bg-nv-100 border border-nv-200 rounded-lg max-w-3xl">
+      <div className="flex gap-5 border-b border-nv-200 max-w-3xl">
         {([
           { id: "attention", label: isBn ? "Hwɛ" : "To check", n: null },
           { id: "checks", label: isBn ? "Nhwehwɛmu" : "Checks", n: `${tNum(onCount)}/${tNum(rules.length)}` },
@@ -194,8 +194,8 @@ export default function MonitoringAlerts({ lang, setScreen }: MonitoringAlertsPr
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
-            className={`py-1.5 rounded-md text-xs text-center whitespace-nowrap cursor-pointer ${
-              tab === t.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
+            className={`pb-2 -mb-px text-xs whitespace-nowrap border-b-2 cursor-pointer ${
+              tab === t.id ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
             }`}
           >
             {t.label} {t.n && <span className="num text-ink/50">{t.n}</span>}

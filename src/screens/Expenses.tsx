@@ -51,9 +51,11 @@ const isPersonal = (e: Pick<Expense, "type" | "category">) =>
 const field =
   "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
 const label = "block text-xs font-semibold text-ink/70 mb-1.5";
+/** "Paid from" choice for a bill that has not been paid yet. */
+const NOT_PAID = "__not_paid__";
 
 export default function Expenses({ lang }: ExpensesProps) {
-  const { expenses, addExpense, deleteExpense, accounts, sales, settings, updateSettings, checkPersonalLimit, tNum, formatTaka } = useApp();
+  const { expenses, addExpense, deleteExpense, payExpense, accounts, sales, settings, updateSettings, checkPersonalLimit, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [filterType, setFilterType] = useState<"all" | "operational" | "non-operational">("all");
@@ -69,6 +71,8 @@ export default function Expenses({ lang }: ExpensesProps) {
   const [paidFrom, setPaidFrom] = useState(accounts[0]?.name || "Cash");
   const [note, setNote] = useState("");
   const [date, setDate] = useState(todayInputValue());
+  // Account used when an unpaid bill is paid from its sheet
+  const [payFromId, setPayFromId] = useState(accounts[0]?.id || "cash");
 
   // Monthly limit for family & personal spending
   const limit = settings.nonOpExpenseMonthlyThreshold || 2000;
@@ -172,14 +176,17 @@ export default function Expenses({ lang }: ExpensesProps) {
   const saveExpense = () => {
     if (amountNum <= 0) return;
     const cat = activeCategories.find(c => c.id === selectedCat) || activeCategories[0];
+    // A shop bill can be written down before it is paid; family spending is always money already taken
+    const unpaid = formType === "operational" && paidFrom === NOT_PAID;
     addExpense({
       category: cat.id,
       categoryBn: cat.labelBn,
       amount: amountNum,
       date: parseDateInput(date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-      paidFrom,
+      paidFrom: unpaid ? "" : paidFrom === NOT_PAID ? accounts[0]?.name || "Cash" : paidFrom,
       note: note.trim(),
       type: formType,
+      unpaid,
     });
     setShowForm(false);
   };
@@ -279,7 +286,7 @@ export default function Expenses({ lang }: ExpensesProps) {
           <div className="p-3 sm:p-4 space-y-3 border-b border-nv-100">
             <div className="flex items-center justify-between gap-3">
               <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Ka" : "Expenses"}</h3>
-              <div className="inline-flex items-center p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+              <div className="inline-flex items-center gap-4 border-b border-nv-200">
                 {([
                   { id: "all", label: "All", labelBn: "Nyinaa" },
                   { id: "operational", label: "Shop", labelBn: "Dukan" },
@@ -288,8 +295,8 @@ export default function Expenses({ lang }: ExpensesProps) {
                   <button
                     key={f.id}
                     onClick={() => setFilterType(f.id)}
-                    className={`px-3 py-1 rounded-md text-xs transition-colors cursor-pointer ${
-                      filterType === f.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
+                    className={`pb-2 -mb-px text-xs border-b-2 transition-colors cursor-pointer ${
+                      filterType === f.id ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
                     }`}
                   >
                     {isBn ? f.labelBn : f.label}
@@ -342,6 +349,7 @@ export default function Expenses({ lang }: ExpensesProps) {
                           <div className="text-sm font-semibold text-ink truncate">{cat ? (isBn ? cat.labelBn : cat.label) : e.category}</div>
                           <div className="text-xs text-ink/50 truncate mt-0.5">
                             {personal && <span className="font-semibold text-ink">{isBn ? "Ankasa" : "Personal"} · </span>}
+                            {e.unpaid && <span className="font-semibold text-ink">{isBn ? "Wontuaeɛ" : "Not paid"} · </span>}
                             {[e.note, e.paidFrom].filter(Boolean).join(" · ")}
                           </div>
                         </div>
@@ -390,7 +398,7 @@ export default function Expenses({ lang }: ExpensesProps) {
       >
         <div className="space-y-5">
           {/* Shop or personal */}
-          <div className="grid grid-cols-2 gap-1 p-1 bg-nv-100 rounded-xl">
+          <div className="grid grid-cols-2 gap-2">
             {([
               { id: "operational", label: "Shop", labelBn: "Dukan", icon: Store },
               { id: "non-operational", label: "Family & personal", labelBn: "Abusua & wo ho", icon: Users },
@@ -400,9 +408,10 @@ export default function Expenses({ lang }: ExpensesProps) {
                 onClick={() => {
                   setFormType(t.id);
                   setSelectedCat((t.id === "operational" ? operatingCategories : nonOperatingCategories)[0].id);
+                  if (t.id !== "operational" && paidFrom === NOT_PAID) setPaidFrom(accounts[0]?.name || "Cash");
                 }}
-                className={`h-10 rounded-lg text-sm flex items-center justify-center gap-1.5 cursor-pointer ${
-                  formType === t.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink/70 font-medium"
+                className={`h-10 rounded-xl border text-sm flex items-center justify-center gap-1.5 cursor-pointer ${
+                  formType === t.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"
                 }`}
               >
                 <t.icon size={15} /> {isBn ? t.labelBn : t.label}
@@ -481,6 +490,7 @@ export default function Expenses({ lang }: ExpensesProps) {
                     {a.name}
                   </option>
                 ))}
+                {formType === "operational" && <option value={NOT_PAID}>{isBn ? "Wontuaeɛ" : "Not paid yet"}</option>}
               </select>
             </div>
             <div className="min-w-0">
@@ -545,13 +555,40 @@ export default function Expenses({ lang }: ExpensesProps) {
               </div>
               <div>
                 <div className="num text-2xl font-extrabold text-ink">{formatTaka(open.amount)}</div>
-                <div className="text-xs text-ink/55">{isPersonal(open) ? (isBn ? "Abusua & wo ho" : "Family & personal") : isBn ? "Dukan ka" : "Shop cost"}</div>
+                <div className="text-xs text-ink/55">
+                  {isPersonal(open) ? (isBn ? "Abusua & wo ho" : "Family & personal") : isBn ? "Dukan ka" : "Shop cost"}
+                  {open.unpaid ? <span className="font-semibold text-ink"> · {isBn ? "Wontuaeɛ" : "Not paid"}</span> : null}
+                </div>
               </div>
             </div>
             {open.note ? <p className="text-sm text-ink/80 rounded-xl bg-nv-50 border border-nv-200 px-3.5 py-3">{open.note}</p> : null}
-            <p className="text-xs text-ink/45">
-              {isBn ? "Sɛ wopepa a, sika no bɛsan akɔ" : "Deleting puts the money back into"} {open.paidFrom || (isBn ? "akawnt no" : "the account")}.
-            </p>
+            {open.unpaid ? (
+              <div>
+                <label className={label}>{isBn ? "Tua fi" : "Pay from"}</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <select value={payFromId} onChange={e => setPayFromId(e.target.value)} className={`${field} cursor-pointer`}>
+                    {accounts.map(a => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    onClick={() => {
+                      payExpense(open.id, payFromId);
+                      setOpenId(null);
+                    }}
+                    className="h-11 rounded-xl bg-em-50 hover:bg-em-100 border border-em-200 text-em-800 text-sm font-semibold cursor-pointer"
+                  >
+                    {isBn ? "Tua" : "Pay"} <span className="num">{formatTaka(open.amount)}</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-ink/45">
+                {isBn ? "Sɛ wopepa a, sika no bɛsan akɔ" : "Deleting puts the money back into"} {open.paidFrom || (isBn ? "akawnt no" : "the account")}.
+              </p>
+            )}
           </div>
         )}
       </BottomSheet>

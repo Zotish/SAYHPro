@@ -256,17 +256,17 @@ export default function Products({ lang, showAdd = false, setScreen, onBack }: P
 
         {/* View Mode & Status Filter */}
         <div className="flex items-center gap-2">
-          <div className="flex bg-nv-100 p-1 rounded-xl">
+          <div className="flex gap-1.5">
             <button
               onClick={() => setViewMode("table")}
-              className={`p-1.5 rounded-lg transition-fast ${viewMode === "table" ? "bg-white shadow-xs text-ink" : "text-ink"}`}
+              className={`p-1.5 rounded-xl border transition-fast ${viewMode === "table" ? "border-em-600 bg-em-50 text-ink" : "border-nv-200 bg-white text-ink/70"}`}
               title="Table View"
             >
               <List size={16} />
             </button>
             <button
               onClick={() => setViewMode("grid")}
-              className={`p-1.5 rounded-lg transition-fast ${viewMode === "grid" ? "bg-white shadow-xs text-ink" : "text-ink"}`}
+              className={`p-1.5 rounded-xl border transition-fast ${viewMode === "grid" ? "border-em-600 bg-em-50 text-ink" : "border-nv-200 bg-white text-ink/70"}`}
               title="Grid View"
             >
               <Grid size={16} />

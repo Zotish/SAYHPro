@@ -39,8 +39,7 @@ export default function PeriodTabs({ lang, options, value, onChange, customPrese
   return (
     <div className="relative">
       <div
-        className={`${fullWidth ? "grid w-full" : "inline-flex items-center"} p-0.5 bg-nv-100 border border-nv-200 rounded-lg`}
-        style={fullWidth ? { gridTemplateColumns: `repeat(${options.length + 1}, minmax(0, 1fr))` } : undefined}
+        className={`${fullWidth ? "flex w-full justify-between" : "inline-flex items-center"} gap-4 border-b border-nv-200`}
       >
         {options.map(o => (
           <button
@@ -50,8 +49,8 @@ export default function PeriodTabs({ lang, options, value, onChange, customPrese
               setOpen(false);
               onChange(o.days);
             }}
-            className={`${fullWidth ? "py-1.5 text-center" : "py-1"} px-2.5 sm:px-3 rounded-md text-xs whitespace-nowrap transition-colors cursor-pointer ${
-              !isCustom && value === o.days ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
+            className={`pb-2 -mb-px text-xs whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
+              !isCustom && value === o.days ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
             }`}
           >
             {isBn ? o.labelBn : o.label}
@@ -63,8 +62,8 @@ export default function PeriodTabs({ lang, options, value, onChange, customPrese
             setInput(String(value));
             setOpen(prev => !prev);
           }}
-          className={`${fullWidth ? "py-1.5 text-center" : "py-1"} px-2.5 sm:px-3 rounded-md text-xs whitespace-nowrap transition-colors cursor-pointer ${
-            isCustom ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
+          className={`pb-2 -mb-px text-xs whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
+            isCustom ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
           }`}
         >
           {isCustom ? `${value}d` : isBn ? "Pɔtee" : "Custom"}

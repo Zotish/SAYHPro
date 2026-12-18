@@ -160,13 +160,13 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
           </div>
 
           {/* Format */}
-          <div className="flex p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+          <div className="flex gap-5 border-b border-nv-200">
             {(["thermal", "a4"] as const).map(t => (
               <button
                 key={t}
                 onClick={() => setReceiptType(t)}
-                className={`flex-1 py-2 rounded-md text-xs whitespace-nowrap cursor-pointer ${
-                  receiptType === t ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
+                className={`pb-2 -mb-px text-xs whitespace-nowrap border-b-2 cursor-pointer ${
+                  receiptType === t ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
                 }`}
               >
                 {t === "thermal" ? (isBn ? "Tekiti 80mm" : "Receipt 80mm") : isBn ? "Invois A4" : "Invoice A4"}

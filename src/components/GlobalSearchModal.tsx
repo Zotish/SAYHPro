@@ -71,7 +71,7 @@ export default function GlobalSearchModal({ isOpen, onClose, setScreen }: Global
     { id: "expenses", label: "Expenses", labelBn: "Ka", icon: Receipt },
     { id: "purchases", label: "Purchases", labelBn: "Nnoɔma a Wɔatɔ", icon: Truck },
     { id: "customers", label: "Customers", labelBn: "Otɔfoɔ", icon: Users },
-    { id: "cash", label: "Cash & Accounts", labelBn: "Sika & Akawnt", icon: Wallet },
+    { id: "cash", label: "Money", labelBn: "Sika", icon: Wallet },
     { id: "employees", label: "Employees", labelBn: "Adwumayɛfoɔ", icon: UserCheck },
     { id: "targetprofit", label: "Performance Comparison - compare periods, grow by %", labelBn: "Dwumadie Ntoto", icon: Target },
     { id: "advisory", label: "Restock Advisory - what to buy next", labelBn: "Deɛ Ɛsɛ Sɛ Wotɔ", icon: Package },

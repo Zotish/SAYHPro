@@ -1,11 +1,15 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Printer, Download, Check, ChevronRight } from "lucide-react";
+import { Printer, Download, Check, ChevronRight, MoreVertical } from "lucide-react";
 import { useApp, paymentLabel } from "../context/AppContext";
 import { toast } from "../components/Toast";
 import PerformancePanel from "../components/PerformancePanel";
+import FinancialStatements, { type StatementExport } from "../components/FinancialStatements";
+import { useBooks } from "../context/useBooks";
+import { buildProfitAndLoss } from "../utils/financialStatements";
 import { REPORTS_TAB_KEY } from "../components/LimitAlertPopup";
 import BottomSheet from "../components/BottomSheet";
+import PlainPage, { BarRow, plain } from "../components/PlainPage";
 import { shortName } from "../utils/avatar";
 import {
   summarizeCashDiscounts,
@@ -16,6 +20,7 @@ import {
   isNonOperationalExpense,
   lastDaysRange,
   monthRange,
+  saleCost,
   DateRange,
 } from "../utils/erpCalculations";
 
@@ -98,6 +103,87 @@ const initialTaxRecords: TaxMonthRecord[] = [
   },
 ];
 
+/** Three-dot button in the bar: a short menu that picks which report the page shows. */
+function ReportMenu<T extends string>({
+  items,
+  value,
+  onChange,
+  label,
+  shape,
+  size,
+}: {
+  items: Array<{ id: T; label: string }>;
+  value: T;
+  onChange: (id: T) => void;
+  label: string;
+  shape: string;
+  size: number;
+}) {
+  const btn = useRef<HTMLButtonElement>(null);
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+  const close = () => setPos(null);
+  useEffect(() => {
+    if (!pos) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPos(null);
+    };
+    const onResize = () => setPos(null);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [pos]);
+  const toggle = () => {
+    if (pos) return close();
+    const r = btn.current?.getBoundingClientRect();
+    if (r) setPos({ top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right) });
+  };
+  return (
+    <>
+      <button
+        ref={btn}
+        onClick={toggle}
+        aria-label={label}
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded={!!pos}
+        className={`${shape} flex items-center justify-center text-ink hover:bg-nv-100 active:bg-nv-100 cursor-pointer ${pos ? "bg-nv-100" : ""}`}
+      >
+        <MoreVertical size={size} />
+      </button>
+      {pos &&
+        createPortal(
+          <>
+            <div className="fixed inset-0 z-[70]" onClick={close} aria-hidden />
+            <div role="menu" aria-label={label} className="fixed z-[71] w-52 py-1.5 bg-white rounded-xl border border-nv-200 shadow-lg" style={{ top: pos.top, right: pos.right }}>
+              {items.map(it => {
+                const on = it.id === value;
+                return (
+                  <button
+                    key={it.id}
+                    role="menuitemradio"
+                    aria-checked={on}
+                    onClick={() => {
+                      close();
+                      onChange(it.id);
+                    }}
+                    className="w-full h-11 px-4 flex items-center justify-between gap-3 text-[15px] text-ink text-left hover:bg-nv-50 active:bg-nv-100 cursor-pointer"
+                  >
+                    <span className={on ? "font-medium" : ""}>{it.label}</span>
+                    {on ? <Check size={16} className="text-em-700 flex-shrink-0" /> : null}
+                  </button>
+                );
+              })}
+            </div>
+          </>,
+          document.body
+        )}
+    </>
+  );
+}
+
 export default function Reports({ lang, showPL, showTax }: ReportsProps) {
   const { sales, expenses, customers, suppliers, settings, updateSettings, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
@@ -111,7 +197,7 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
       const asked = sessionStorage.getItem(REPORTS_TAB_KEY);
       if (asked) {
         sessionStorage.removeItem(REPORTS_TAB_KEY);
-        if (asked === "discounts" || asked === "comparison") return asked;
+        if (asked === "discounts" || asked === "comparison" || asked === "sales") return asked;
       }
     } catch {
       /* ignore */
@@ -132,22 +218,15 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
   const [taxPayChannel, setTaxPayChannel] = useState("a-challan");
   const [taxChallanInput, setTaxChallanInput] = useState("");
 
-  // Dynamic P&L calculations
+  // Headline figures (all time). Profit comes from the same books as the statements below.
+  const books = useBooks();
+  const allTime = useMemo(() => buildProfitAndLoss(books), [books]);
+  // The statements tab hands over its CSV builder for the Download button
+  const statementExport = useRef<StatementExport | null>(null);
   const totalRevenue = sales.reduce((sum, s) => sum + s.grandTotal, 0);
   // Cost of goods includes free extras — they left the shelf too
-  const totalCOGS = sales.reduce((sum, s) => {
-    return sum + s.items.reduce((cSum, item) => cSum + (item.buyPrice ?? item.price * 0.75) * (item.qty + (item.freeQty || 0)), 0);
-  }, 0);
-  const grossProfit = totalRevenue - totalCOGS;
-  // Family & personal spending is the owner's drawings, not a business cost
-  const operatingExpenseList = expenses.filter(e => !isNonOperationalExpense(e));
-  const drawingsList = expenses.filter(e => isNonOperationalExpense(e));
-  const totalExpenses = operatingExpenseList.reduce((sum, e) => sum + e.amount, 0);
-  const totalDrawings = drawingsList.reduce((sum, e) => sum + e.amount, 0);
-  const netProfit = grossProfit - totalExpenses;
-  const retainedProfit = netProfit - totalDrawings;
-
-  const grossMargin = totalRevenue > 0 ? ((grossProfit / totalRevenue) * 100).toFixed(1) : "0.0";
+  const totalCOGS = sales.reduce((sum, s) => sum + saleCost(s), 0);
+  const netProfit = allTime.netProfit;
   const netMargin = totalRevenue > 0 ? ((netProfit / totalRevenue) * 100).toFixed(1) : "0.0";
 
   // Tax calculations
@@ -156,12 +235,6 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
   const totalInputVatRebate = Math.round(totalCOGS * 0.03); // 3% input credit
   const currentNetVatPayable = Math.max(0, totalSalesVatCollected - totalInputVatRebate);
   const totalTaxPaidThisYear = taxRecords.filter(t => t.status === "paid").reduce((sum, t) => sum + t.netPayable, 0);
-
-  // Expense categories breakdown (operating only)
-  const expenseByCategory = operatingExpenseList.reduce((acc, exp) => {
-    acc[exp.category] = (acc[exp.category] || 0) + exp.amount;
-    return acc;
-  }, {} as Record<string, number>);
 
   // Features 3 & 4: discount ledgers for the selected view
   const discountRange: DateRange | null = useMemo(() => {
@@ -217,7 +290,6 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const handleExportReport = () => {
-    const r2 = (n: number) => Math.round(n * 100) / 100;
     if (activeTab === "sales") {
       downloadCsv("sales", [
         ["Invoice", "Date", "Time", "Customer", "Payment", "Subtotal", "Discount", "Total", "Paid", "Due"],
@@ -245,18 +317,10 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
         ["Period", "Sales", "Output VAT", "Input rebate", "Net payable", "Status", "Reference"],
         ...taxRecords.map(t => [`${t.month} ${t.year}`, t.turnover, t.outputVat, t.inputRebate, t.netPayable, t.status, t.challanNo || ""]),
       ]);
-    } else {
-      downloadCsv("profit-and-loss", [
-        ["Line", "Amount"],
-        ["Sales revenue", r2(totalRevenue)],
-        ["Cost of goods sold (incl. free extras)", -r2(totalCOGS)],
-        ["Gross profit", r2(grossProfit)],
-        ...Object.entries(expenseByCategory).map(([k, v]) => [k, -r2(v)] as Array<string | number>),
-        ["Total operating expenses", -r2(totalExpenses)],
-        ["Net profit", r2(netProfit)],
-        ["Owner drawings (family & personal)", -r2(totalDrawings)],
-        ["Profit kept in the business", r2(retainedProfit)],
-      ]);
+    } else if (statementExport.current) {
+      // Whichever statement is open: Profit & Loss, balance sheet or cash flow
+      const statement = statementExport.current();
+      downloadCsv(statement.name, [["Line", "Amount"], ...statement.rows]);
     }
     toast({ type: "success", title: isBn ? "Wɔde CSV akɔ" : "CSV downloaded" });
   };
@@ -325,7 +389,7 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
   ].sort((a, b) => b.time - a.time);
 
   const TABS = [
-    { id: "pl" as const, label: "P&L", labelBn: "Mfasoɔ" },
+    { id: "pl" as const, label: "Statements", labelBn: "Nkontaa" },
     { id: "comparison" as const, label: "Compare", labelBn: "Toto ho" },
     { id: "sales" as const, label: "Sales", labelBn: "Tɔn" },
     { id: "expenses" as const, label: "Expenses", labelBn: "Ka" },
@@ -349,7 +413,13 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
     </div>
   );
 
-  const actions = (shape: string, size: number) => (
+  // Picking a report from the menu starts it at the top of the page
+  const openReport = (id: (typeof TABS)[number]["id"]) => {
+    setActiveTab(id);
+    document.querySelector("main")?.scrollTo({ top: 0 });
+  };
+
+  const actions = (shape: string, size: number, withMenu = false) => (
     <div className="flex items-center gap-1">
       <button
         onClick={handlePrint}
@@ -367,20 +437,223 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
       >
         <Download size={size} />
       </button>
+      {withMenu && (
+        <ReportMenu
+          items={TABS.map(t => ({ id: t.id, label: isBn ? t.labelBn : t.label }))}
+          value={activeTab === "tax" ? "pl" : activeTab}
+          onChange={openReport}
+          label={isBn ? "Yi amanneɛbɔ" : "Choose report"}
+          shape={shape}
+          size={size}
+        />
+      )}
     </div>
   );
 
+  // ---------------- One VAT return (sheet) ----------------
+  const openReturn = (rec: TaxMonthRecord) => {
+    setTaxChallanInput("");
+    setTaxPayChannel("a-challan");
+    setSelectedTaxMonth(rec);
+  };
+  const taxSheet = (
+      <BottomSheet
+        open={!!selectedTaxMonth}
+        onClose={() => setSelectedTaxMonth(null)}
+        title={selectedTaxMonth ? (isBn ? `${selectedTaxMonth.monthBn} ${selectedTaxMonth.year}` : `${selectedTaxMonth.month} ${selectedTaxMonth.year}`) : ""}
+        footer={
+          selectedTaxMonth?.status === "due" ? (
+            <button
+              onClick={handleTaxPaymentSubmit}
+              className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Check size={18} /> {isBn ? "Kyerɛw sɛ woatua" : "Record payment"} · <span className="num">{formatTaka(selectedTaxMonth.netPayable)}</span>
+            </button>
+          ) : (
+            <button onClick={() => setSelectedTaxMonth(null)} className="w-full h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
+              {isBn ? "To mu" : "Close"}
+            </button>
+          )
+        }
+      >
+        {selectedTaxMonth && (
+          <div className="space-y-4">
+            <div>
+              <div className="text-xs text-ink/55">{isBn ? "VAT a wobɛtua" : "VAT to pay"}</div>
+              <div className="num text-2xl font-bold text-ink mt-0.5">{formatTaka(selectedTaxMonth.netPayable)}</div>
+            </div>
+            <div className="divide-y divide-nv-100 border-y border-nv-100">
+              {line(isBn ? "Tɔn" : "Sales", formatTaka(selectedTaxMonth.turnover), { muted: true })}
+              {line(isBn ? "Output VAT" : "Output VAT", formatTaka(selectedTaxMonth.outputVat), { muted: true })}
+              {line(isBn ? "Input VAT a ɛsan ba" : "Input VAT credit", `−${formatTaka(selectedTaxMonth.inputRebate)}`, { muted: true })}
+            </div>
+
+            {selectedTaxMonth.status === "paid" ? (
+              <div className="rounded-xl bg-nv-50 border border-nv-200 px-3.5 py-3 space-y-1 text-sm">
+                <div className="flex justify-between gap-3">
+                  <span className="text-ink/55">{isBn ? "Wɔatua" : "Paid on"}</span>
+                  <span className="text-ink font-medium">{selectedTaxMonth.paidDate}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-ink/55">{isBn ? "Kwan" : "Via"}</span>
+                  <span className="text-ink font-medium text-right">{selectedTaxMonth.paymentMethod}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-ink/55">{isBn ? "Nɔma" : "Reference"}</span>
+                  <span className="num text-ink font-medium">{selectedTaxMonth.challanNo}</span>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div>
+                  <label className="block text-xs font-semibold text-ink/70 mb-1.5">{isBn ? "Wotuaa wɔ he" : "Paid through"}</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { id: "a-challan", label: "GRA portal" },
+                      { id: "bkash", label: "MTN MoMo" },
+                    ].map(ch => (
+                      <button
+                        key={ch.id}
+                        onClick={() => setTaxPayChannel(ch.id)}
+                        className={`h-9 rounded-xl border text-xs cursor-pointer ${taxPayChannel === ch.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"}`}
+                      >
+                        {ch.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-ink/70 mb-1.5">
+                    {isBn ? "Akatua nɔma" : "Payment reference"} <span className="font-normal text-ink/40">({isBn ? "sɛ ɛwɔ hɔ" : "optional"})</span>
+                  </label>
+                  <input
+                    value={taxChallanInput}
+                    onChange={e => setTaxChallanInput(e.target.value)}
+                    placeholder="e.g. GRA-CHL-9982710"
+                    className="w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
+                  />
+                </div>
+                <p className="text-xs text-ink/45">
+                  {isBn
+                    ? "Tua wɔ GRA anaa MoMo so kan, na afei kyerɛw ha."
+                    : "Pay on the GRA portal or MoMo first, then record it here so your books match."}
+                </p>
+              </>
+            )}
+          </div>
+        )}
+      </BottomSheet>
+  );
+
+  // Tax & VAT: the returns as a chart, what is owed, and the return that is due
+  if (taxOnly) {
+    const months = taxRecords.slice(0, 6).reverse(); // oldest on the left
+    const tallest = Math.max(1, ...months.map(m => m.netPayable));
+    const dueReturns = taxRecords.filter(r => r.status === "due");
+    const monthName = (rec: TaxMonthRecord) => (isBn ? `${rec.monthBn} ${rec.year}` : `${rec.month} ${rec.year}`);
+    return (
+      <PlainPage>
+        {barEl && createPortal(actions("w-10 h-10 rounded-full", 19), barEl)}
+        <div className="hidden lg:flex items-center justify-between gap-3">
+          <h2 className="font-display font-semibold text-lg text-ink">{isBn ? "GRA Tax & VAT" : "Tax & VAT"}</h2>
+          {actions("w-9 h-9 rounded-lg border border-nv-200 bg-white", 17)}
+        </div>
+
+        {/* VAT returns, month by month. Tap a month for its details. */}
+        <div className="flex flex-col gap-2">
+          <div className="flex items-baseline justify-between gap-3">
+            <span className={plain.label}>{isBn ? "Woatua afe yi" : "Paid this year"}</span>
+            <span className={plain.mid}>{formatTaka(totalTaxPaidThisYear)}</span>
+          </div>
+          <div className="flex gap-4 text-[11px] text-ink/55">
+            {months.map(m => (
+              <span key={m.id} className="num flex-1 text-center truncate">
+                {formatTaka(m.netPayable)}
+              </span>
+            ))}
+          </div>
+          <div className="flex items-end gap-4 h-[110px] border-b border-nv-200">
+            {months.map(m => (
+              <button
+                key={m.id}
+                onClick={() => openReturn(m)}
+                aria-label={`${monthName(m)}: ${formatTaka(m.netPayable)}, ${m.status === "paid" ? "paid" : "due"}`}
+                className="flex-1 h-full flex items-end cursor-pointer"
+              >
+                <span className={`block w-full rounded-t-[4px] ${m.status === "paid" ? "bg-em-700" : "bg-em-200"}`} style={{ height: `${Math.max(3, (m.netPayable / tallest) * 100)}%` }} />
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-4 text-[11px] text-ink/55">
+            {months.map(m => (
+              <span key={m.id} className="flex-1 text-center">
+                {(isBn ? m.monthBn : m.month).slice(0, 3)}
+              </span>
+            ))}
+          </div>
+          <div className="flex gap-4 text-[13px] text-ink/55">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-xs bg-em-700" />
+              {isBn ? "Wɔatua" : "Paid"}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-xs bg-em-200" />
+              {isBn ? "Ɛsɛ sɛ wotua" : "Due"}
+            </span>
+          </div>
+        </div>
+
+        {/* What is owed now, and what it is made of */}
+        <div className={plain.section}>
+          <span>{isBn ? "VAT a wobɛtua" : "VAT to pay"}</span>
+          <span className="num text-ink">{formatTaka(currentNetVatPayable)}</span>
+        </div>
+        <div className="flex flex-col gap-3 -mt-2">
+          <BarRow label={<span className="text-ink/55">{isBn ? "VAT a wɔagye" : "Output VAT"}</span>} value={formatTaka(totalSalesVatCollected)} share={100} />
+          <BarRow
+            label={<span className="text-ink/55">{isBn ? "Input VAT a ɛsan ba" : "Input VAT credit"}</span>}
+            value={`−${formatTaka(totalInputVatRebate)}`}
+            share={totalSalesVatCollected > 0 ? (totalInputVatRebate / totalSalesVatCollected) * 100 : 0}
+            light
+          />
+        </div>
+
+        {dueReturns.length > 0 && (
+          <div className={plain.list}>
+            {dueReturns.map(rec => (
+              <div key={rec.id} className={plain.row}>
+                <span className="min-w-0">
+                  <span className="block truncate">{monthName(rec)}</span>
+                  <span className={`block ${plain.sub}`}>
+                    {isBn ? "Ɛsɛ sɛ wotua" : "Due"} <span className="num">{formatTaka(rec.netPayable)}</span>
+                  </span>
+                </span>
+                <button
+                  onClick={() => openReturn(rec)}
+                  className="h-9 px-3.5 rounded-xl bg-em-700 hover:bg-em-800 text-white text-[13px] font-medium cursor-pointer flex-shrink-0"
+                >
+                  {isBn ? "Tua" : "Pay now"}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {taxSheet}
+      </PlainPage>
+    );
+  }
+
   return (
-    <div className="p-3 sm:p-6 space-y-4 sm:space-y-5 pb-6 lg:pb-8">
-      {/* Print / download: in the phone app bar, or a title row on desktop */}
-      {barEl && createPortal(actions("w-10 h-10 rounded-full", 19), barEl)}
+    <PlainPage wide>
+      {/* Print, download and the report menu: in the phone app bar, or a title row on desktop */}
+      {barEl && createPortal(actions("w-10 h-10 rounded-full", 19, true), barEl)}
       <div className="hidden lg:flex items-center justify-between gap-3">
-        <h2 className="font-display font-bold text-lg text-ink">{taxOnly ? (isBn ? "GRA Tax & VAT" : "Tax & VAT") : isBn ? "Amanneɛbɔ" : "Reports"}</h2>
-        {actions("w-9 h-9 rounded-lg border border-nv-200 bg-white", 17)}
+        <h2 className="font-display font-bold text-lg text-ink">{isBn ? "Amanneɛbɔ" : "Reports"}</h2>
+        {actions("w-9 h-9 rounded-lg border border-nv-200 bg-white", 17, true)}
       </div>
 
-      {/* Summary (Reports only) */}
-      {!taxOnly && (
+      {/* Summary */}
       <div className={card}>
         <div className="grid grid-cols-2 divide-x divide-nv-100">
           <div className="p-4 sm:p-5 min-w-0">
@@ -400,75 +673,15 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
         </div>
       </div>
 
-      )}
-
-      {/* Tabs — same width as the cards; all tabs fit in one row */}
-      {!taxOnly && (
-      <div className="p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
-        <div className="flex items-center sm:grid sm:grid-cols-6">
-          {TABS.map(t => (
-            <button
-              key={t.id}
-              onClick={() => setActiveTab(t.id)}
-              className={`flex-auto px-1.5 sm:px-3.5 py-1.5 rounded-md text-[11px] sm:text-xs text-center whitespace-nowrap transition-colors cursor-pointer ${
-                activeTab === t.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
-              }`}
-            >
-              {isBn ? t.labelBn : t.label}
-            </button>
-          ))}
-        </div>
-      </div>
-      )}
-
-      {/* ---------------- Profit & loss ---------------- */}
-      {activeTab === "pl" && (
-        <div className={`${card} px-4 sm:px-6 py-4 sm:py-5 max-w-2xl`}>
-          <div className="flex items-baseline justify-between pb-2">
-            <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Mfasoɔ & Nkogu" : "Profit & loss"}</h3>
-            <span className="text-xs text-ink/45">{isBn ? "Bere nyinaa" : "All time"}</span>
-          </div>
-          <div className="divide-y divide-nv-100">
-            <div>
-              {line(isBn ? "Tɔn" : "Sales", formatTaka(totalRevenue))}
-              {line(isBn ? "Nneɛma ka (COGS)" : "Cost of goods (incl. free extras)", `−${formatTaka(Math.round(totalCOGS))}`, { muted: true })}
-              {line(isBn ? "Mfasoɔ nyinaa" : "Gross profit", `${formatTaka(Math.round(grossProfit))} · ${tNum(grossMargin)}%`, { strong: true })}
-            </div>
-            <div className="pt-1">
-              {Object.entries(expenseByCategory)
-                .sort((a, b) => b[1] - a[1])
-                .map(([cat, amt]) => (
-                  <div key={cat}>{line(cat, `−${formatTaka(amt)}`, { muted: true })}</div>
-                ))}
-              {Object.keys(expenseByCategory).length === 0 && <p className="text-sm text-ink/50 py-2">{isBn ? "Ka biara nni hɔ" : "No shop expenses yet"}</p>}
-              {line(isBn ? "Dukan ka nyinaa" : "Shop expenses", `−${formatTaka(totalExpenses)}`, { strong: true })}
-            </div>
-            <div className="py-2">
-              <div className="flex items-baseline justify-between gap-3 py-1.5">
-                <span className="text-base font-bold text-ink">
-                  {isBn ? "Mfasoɔ pɔtee" : "Net profit"} <span className="text-xs font-medium text-ink/45">{tNum(netMargin)}%</span>
-                </span>
-                <span className={`num text-lg font-bold ${netProfit < 0 ? "text-ink" : "text-em-800"}`}>{formatTaka(Math.round(netProfit))}</span>
-              </div>
-            </div>
-            <div className="pt-1">
-              {line(isBn ? "Wura sika a oyii (abusua)" : "Owner drawings (family & personal)", `−${formatTaka(totalDrawings)}`, { muted: true })}
-              {line(isBn ? "Mfasoɔ a aka dukan mu" : "Profit kept in the business", formatTaka(Math.round(retainedProfit)), {
-                strong: true,
-                tone: retainedProfit < 0 ? "text-ink" : "text-ink",
-              })}
-            </div>
-          </div>
-          <p className="text-xs text-ink/45 mt-3 leading-relaxed">
-            {isBn
-              ? "Abusua ka nyɛ dukan ka — ɛyɛ sika a wura no yi fi dukan mu."
-              : "Family & personal spending isn't a business cost, so it doesn't lower net profit — it's money the owner takes out."}
-          </p>
-        </div>
-      )}
+      {/* ---------------- Financial statements: Profit & loss, balance sheet, cash flow ---------------- */}
+      {activeTab === "pl" && <FinancialStatements lang={lang} exportRef={statementExport} />}
 
       {/* ---------------- Compare (Feature 7) ---------------- */}
-      {activeTab === "comparison" && <PerformancePanel lang={lang} />}
+      {activeTab === "comparison" && (
+        <div className={`${card} px-4 sm:px-6 py-4 sm:py-5 flex flex-col gap-5 max-w-2xl`}>
+          <PerformancePanel lang={lang} />
+        </div>
+      )}
 
       {/* ---------------- Sales ---------------- */}
       {activeTab === "sales" && (
@@ -563,13 +776,13 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
       {activeTab === "discounts" && (
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-3">
-            <div className="inline-flex items-center p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+            <div className="inline-flex items-center gap-4 border-b border-nv-200">
               {(["today", "week", "month", "all"] as const).map(p => (
                 <button
                   key={p}
                   onClick={() => setDiscountPeriod(p)}
-                  className={`px-2.5 sm:px-3 py-1 rounded-md text-xs whitespace-nowrap cursor-pointer ${
-                    discountPeriod === p ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
+                  className={`pb-2 -mb-px text-xs whitespace-nowrap border-b-2 cursor-pointer ${
+                    discountPeriod === p ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
                   }`}
                 >
                   {p === "today" ? (isBn ? "Ɛnnɛ" : "Today") : p === "week" ? (isBn ? "Nna 7" : "7 days") : p === "month" ? (isBn ? "Bosome" : "Month") : isBn ? "Nyinaa" : "All"}
@@ -681,61 +894,6 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
       )}
 
       {/* ---------------- Tax ---------------- */}
-      {activeTab === "tax" && (
-        <div className="space-y-4">
-          <div className={`${card} overflow-hidden`}>
-            <div className="grid grid-cols-2 divide-x divide-nv-100">
-              <div className="p-4 sm:p-5 min-w-0">
-                <div className="text-[13px] font-medium text-ink/60">{isBn ? "VAT a wobɛtua" : "VAT to pay"}</div>
-                <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(currentNetVatPayable)}</div>
-              </div>
-              <div className="p-4 sm:p-5 min-w-0">
-                <div className="text-[13px] font-medium text-ink/60">{isBn ? "Woatua afe yi" : "Paid this year"}</div>
-                <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(totalTaxPaidThisYear)}</div>
-              </div>
-            </div>
-            <div className="px-4 sm:px-5 py-1 border-t border-nv-100 divide-y divide-nv-100">
-              {line(isBn ? "Tɔn a takisi wɔ so" : "Taxable sales", formatTaka(totalRevenue), { muted: true })}
-              {line(isBn ? "VAT a wɔagye" : "Output VAT", formatTaka(totalSalesVatCollected), { muted: true })}
-              {line(isBn ? "Input VAT a ɛsan ba" : "Input VAT credit", `−${formatTaka(totalInputVatRebate)}`, { muted: true })}
-            </div>
-          </div>
-
-          <div className={`${card} overflow-hidden`}>
-            {listHeader(isBn ? "GRA VAT bosome biara" : "Monthly returns")}
-            <div className="divide-y divide-nv-100">
-              {taxRecords.map(rec => (
-                <button
-                  key={rec.id}
-                  onClick={() => {
-                    setTaxChallanInput("");
-                    setTaxPayChannel("a-challan");
-                    setSelectedTaxMonth(rec);
-                  }}
-                  className="w-full px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-left hover:bg-nv-50 cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-ink">{isBn ? `${rec.monthBn} ${rec.year}` : `${rec.month} ${rec.year}`}</div>
-                    <div className="text-xs text-ink/50 truncate mt-0.5">
-                      {rec.status === "paid" ? `${isBn ? "Wɔatua" : "Paid"} ${rec.paidDate || ""}` : isBn ? "Ɛsɛ sɛ wotua" : "Due"}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <div className="text-right">
-                      <div className="num text-sm font-bold text-ink">{formatTaka(rec.netPayable)}</div>
-                      <div className={`text-xs mt-0.5 ${rec.status === "paid" ? "text-em-700" : "text-ink font-semibold"}`}>
-                        {rec.status === "paid" ? (isBn ? "Wɔatua" : "Paid") : isBn ? "Tua" : "Pay now"}
-                      </div>
-                    </div>
-                    <ChevronRight size={16} className="text-ink/25" />
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* ---------------- Discount limits ---------------- */}
       <BottomSheet
         open={showDiscountThresholdModal}
@@ -780,94 +938,6 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
           ))}
         </div>
       </BottomSheet>
-
-      {/* ---------------- One VAT return ---------------- */}
-      <BottomSheet
-        open={!!selectedTaxMonth}
-        onClose={() => setSelectedTaxMonth(null)}
-        title={selectedTaxMonth ? (isBn ? `${selectedTaxMonth.monthBn} ${selectedTaxMonth.year}` : `${selectedTaxMonth.month} ${selectedTaxMonth.year}`) : ""}
-        footer={
-          selectedTaxMonth?.status === "due" ? (
-            <button
-              onClick={handleTaxPaymentSubmit}
-              className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Check size={18} /> {isBn ? "Kyerɛw sɛ woatua" : "Record payment"} · <span className="num">{formatTaka(selectedTaxMonth.netPayable)}</span>
-            </button>
-          ) : (
-            <button onClick={() => setSelectedTaxMonth(null)} className="w-full h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
-              {isBn ? "To mu" : "Close"}
-            </button>
-          )
-        }
-      >
-        {selectedTaxMonth && (
-          <div className="space-y-4">
-            <div>
-              <div className="text-xs text-ink/55">{isBn ? "VAT a wobɛtua" : "VAT to pay"}</div>
-              <div className="num text-2xl font-bold text-ink mt-0.5">{formatTaka(selectedTaxMonth.netPayable)}</div>
-            </div>
-            <div className="divide-y divide-nv-100 border-y border-nv-100">
-              {line(isBn ? "Tɔn" : "Sales", formatTaka(selectedTaxMonth.turnover), { muted: true })}
-              {line(isBn ? "Output VAT" : "Output VAT", formatTaka(selectedTaxMonth.outputVat), { muted: true })}
-              {line(isBn ? "Input VAT a ɛsan ba" : "Input VAT credit", `−${formatTaka(selectedTaxMonth.inputRebate)}`, { muted: true })}
-            </div>
-
-            {selectedTaxMonth.status === "paid" ? (
-              <div className="rounded-xl bg-nv-50 border border-nv-200 px-3.5 py-3 space-y-1 text-sm">
-                <div className="flex justify-between gap-3">
-                  <span className="text-ink/55">{isBn ? "Wɔatua" : "Paid on"}</span>
-                  <span className="text-ink font-medium">{selectedTaxMonth.paidDate}</span>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <span className="text-ink/55">{isBn ? "Kwan" : "Via"}</span>
-                  <span className="text-ink font-medium text-right">{selectedTaxMonth.paymentMethod}</span>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <span className="text-ink/55">{isBn ? "Nɔma" : "Reference"}</span>
-                  <span className="num text-ink font-medium">{selectedTaxMonth.challanNo}</span>
-                </div>
-              </div>
-            ) : (
-              <>
-                <div>
-                  <label className="block text-xs font-semibold text-ink/70 mb-1.5">{isBn ? "Wotuaa wɔ he" : "Paid through"}</label>
-                  <div className="grid grid-cols-2 gap-1 p-1 bg-nv-100 rounded-xl">
-                    {[
-                      { id: "a-challan", label: "GRA portal" },
-                      { id: "bkash", label: "MTN MoMo" },
-                    ].map(ch => (
-                      <button
-                        key={ch.id}
-                        onClick={() => setTaxPayChannel(ch.id)}
-                        className={`h-9 rounded-lg text-xs cursor-pointer ${taxPayChannel === ch.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink/70 font-medium"}`}
-                      >
-                        {ch.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-ink/70 mb-1.5">
-                    {isBn ? "Akatua nɔma" : "Payment reference"} <span className="font-normal text-ink/40">({isBn ? "sɛ ɛwɔ hɔ" : "optional"})</span>
-                  </label>
-                  <input
-                    value={taxChallanInput}
-                    onChange={e => setTaxChallanInput(e.target.value)}
-                    placeholder="e.g. GRA-CHL-9982710"
-                    className="w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
-                  />
-                </div>
-                <p className="text-xs text-ink/45">
-                  {isBn
-                    ? "Tua wɔ GRA anaa MoMo so kan, na afei kyerɛw ha."
-                    : "Pay on the GRA portal or MoMo first, then record it here so your books match."}
-                </p>
-              </>
-            )}
-          </div>
-        )}
-      </BottomSheet>
-    </div>
+    </PlainPage>
   );
 }

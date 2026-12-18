@@ -71,7 +71,7 @@ export default function Reselling({ lang }: ResellingProps) {
 
       {/* Filters — on the page, not boxed inside the list */}
       <div className="space-y-2.5">
-        <div className="grid grid-cols-2 p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+        <div className="flex gap-5 border-b border-nv-200">
           {([
             { id: "all", en: "All items", bn: "Nyinaa", n: resellProducts.length },
             { id: "mine", en: "My store", bn: "Me dukan", n: mine.length },
@@ -79,7 +79,7 @@ export default function Reselling({ lang }: ResellingProps) {
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`py-1.5 rounded-md text-xs cursor-pointer ${tab === t.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"}`}
+              className={`pb-2 -mb-px text-xs border-b-2 cursor-pointer ${tab === t.id ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"}`}
             >
               {isBn ? t.bn : t.en} <span className="num text-ink/50">{tNum(t.n)}</span>
             </button>

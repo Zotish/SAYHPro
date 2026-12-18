@@ -97,7 +97,7 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
         <div className="p-3 sm:p-4 space-y-3 border-b border-nv-100">
           <div className="flex items-center justify-between gap-3">
             <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Atɔfoɔ" : "Customers"}</h3>
-            <div className="inline-flex items-center p-0.5 bg-nv-100 border border-nv-200 rounded-lg">
+            <div className="inline-flex items-center gap-4 border-b border-nv-200">
               {([
                 { id: "all", label: "All", labelBn: "Nyinaa" },
                 { id: "owe", label: "Owe you", labelBn: "Wɔde ka" },
@@ -106,8 +106,8 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
                 <button
                   key={f.id}
                   onClick={() => setFilter(f.id)}
-                  className={`px-3 py-1 rounded-md text-xs transition-colors cursor-pointer ${
-                    filter === f.id ? "bg-white text-ink font-semibold shadow-xs" : "text-ink font-medium"
+                  className={`pb-2 -mb-px text-xs border-b-2 transition-colors cursor-pointer ${
+                    filter === f.id ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
                   }`}
                 >
                   {isBn ? f.labelBn : f.label}

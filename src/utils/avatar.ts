@@ -23,3 +23,14 @@ export const initialsOf = (name: string) =>
 
 /** Drops the bracketed brand note: "Wilmar Africa Ltd (Frytol)" → "Wilmar Africa Ltd" */
 export const shortName = (name: string) => name.replace(/\s*\(.*?\)\s*/g, " ").trim();
+
+/**
+ * The name a shop owner actually says, without the legal tail:
+ * "Cocoa Processing Co. (CPC)" → "Cocoa Processing", "Unilever Ghana PLC" → "Unilever Ghana".
+ * Only for tight places like the home screen; lists and papers keep the full name.
+ */
+export const tradingName = (name: string) => {
+  const short = shortName(name);
+  const trimmed = short.replace(/[\s,]+(?:co|company|ltd|limited|plc|inc)\.?$/i, "").trim();
+  return trimmed.length >= 3 ? trimmed : short;
+};

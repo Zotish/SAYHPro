@@ -1,0 +1,68 @@
+{
+ "clock": "Fri Dec 18 2026 18:40:04",
+ "todayLine": "Today | Week | Month | Custom | Income | ₵2,518 | Expense | ₵15 | Profit | ₵479.50 | Sat | Sun | Mon | Tue | Wed | Thu | Today",
+ "weekLine": "Today | Week | Month | Custom | Income | ₵12,426 | Expense | ₵220 | Profit | ₵2,347.50 | Sat | Sun | Mon | Tue | Wed | Thu | Today",
+ "monthLine": "Today | Week | Month | Custom | Income | ₵32,663 | Expense | ₵4,250 | Profit | ₵2,214.50 | Dec 1 | Dec 16 | Dec 31",
+ "byHour": [
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  388,
+  52,
+  578,
+  131,
+  0,
+  151,
+  260,
+  0,
+  684,
+  210,
+  64,
+  0,
+  0,
+  0,
+  0,
+  0
+ ],
+ "week": [
+  {
+   "day": "Sat",
+   "total": 1244
+  },
+  {
+   "day": "Sun",
+   "total": 2546
+  },
+  {
+   "day": "Mon",
+   "total": 1040
+  },
+  {
+   "day": "Tue",
+   "total": 1328
+  },
+  {
+   "day": "Wed",
+   "total": 1566
+  },
+  {
+   "day": "Thu",
+   "total": 2184
+  },
+  {
+   "day": "Fri",
+   "total": 2518
+  }
+ ],
+ "today": {
+  "count": 12,
+  "last": "6:26 PM",
+  "income": 2518
+ },
+ "rows": "Cash drawer | ₵4,850 | MoMo | ₵12,770 | Bank | ₵57,323 | Collect | Akosua Frimpong | ₵480 · since Nov 15 | Buy | Key Soap Bar | 0 left | Pay | Cocoa Processing Co. | ₵1,200 · today"
+}

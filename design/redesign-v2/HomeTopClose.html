@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home top close-up</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="base.css">
+<style>
+.board.cl { width: 1240px; height: auto; }
+.board.cl .grid { grid-template-columns: repeat(3, 362px); column-gap: 38px; row-gap: 40px; }
+.part { position: relative; width: 362px; height: 237px; overflow: hidden; }
+.part img { width: 362px; display: block; }
+.part::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 16px; background: linear-gradient(rgba(255,255,255,0), #FFFFFF); }
+</style>
+</head>
+<body>
+<div class="board cl">
+<h1>Home · top part, close-up</h1>
+<div class="grid">
+<div><div class="cap">Now</div><div class="part"><img src="png/parts/hometop-0.png" alt="Home top today"></div></div>
+<div><div class="cap"><b>1</b> · Clean</div><div class="part"><img src="png/parts/hometop-1.png" alt="Option 1"></div></div>
+<div><div class="cap"><b>2</b> · Profit first</div><div class="part"><img src="png/parts/hometop-2.png" alt="Option 2"></div></div>
+<div><div class="cap"><b>3</b> · Week chart</div><div class="part"><img src="png/parts/hometop-3.png" alt="Option 3"></div></div>
+<div><div class="cap"><b>4</b> · Compact</div><div class="part"><img src="png/parts/hometop-4.png" alt="Option 4"></div></div>
+<div><div class="cap"><b>5</b> · Money split</div><div class="part"><img src="png/parts/hometop-5.png" alt="Option 5"></div></div>
+</div>
+</div>
+</body>
+</html>

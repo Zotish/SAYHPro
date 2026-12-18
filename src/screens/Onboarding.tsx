@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, Check } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight } from "lucide-react";
 import { BUSINESS_TYPES, useApp } from "../context/AppContext";
 
 interface OnboardingProps {
@@ -56,6 +56,74 @@ export default function Onboarding({ lang, setLang, onComplete, phone: verifiedP
     business: { en: "Your business", bn: "Wo adwuma" },
     done: { en: "You're all set", bn: "Woawie" },
   };
+
+  // After phone sign-up: one quiet screen. The shop name is the big field, the rest are rows.
+  if (verifiedPhone) {
+    const bare = "bg-transparent text-ink focus:outline-hidden focus:shadow-none! rounded-none";
+    const rowInput = `w-full min-w-0 text-right text-[15px] placeholder:text-ink/35 ${bare}`;
+    return (
+      <div className="min-h-[100dvh] bg-white sm:bg-nv-50 sm:flex sm:items-center sm:justify-center sm:p-6">
+        <form
+          noValidate
+          onSubmit={e => {
+            e.preventDefault();
+            if (canContinue) finish();
+          }}
+          className="w-full sm:max-w-[380px] sm:min-h-[660px] flex flex-col px-5 pt-[18px] pb-7 sm:bg-white sm:rounded-3xl sm:border sm:border-nv-200 sm:shadow-sm sm:px-7 sm:pt-6"
+        >
+          <div className="flex items-center min-h-10">
+            <h1 className="font-display text-lg font-semibold text-ink">{isBn ? titles.shop.bn : titles.shop.en}</h1>
+          </div>
+
+          <div className="mt-9">
+            <label htmlFor="shop-name" className="block text-[13px] text-ink/55">
+              {isBn ? "Dukan din" : "Shop name"}
+            </label>
+            <input
+              id="shop-name"
+              value={shopName}
+              onChange={e => setShopName(e.target.value)}
+              placeholder="Kofi Provisions"
+              autoFocus
+              autoComplete="organization"
+              className={`w-full text-[28px]! leading-9 font-medium tracking-tight pt-2.5 pb-3 border-b-2 border-ink focus:border-ink! placeholder:text-ink/20 ${bare}`}
+            />
+          </div>
+
+          <div className="mt-5 border-t border-nv-100">
+            <label className="flex items-center justify-between gap-4 py-3 border-b border-nv-100 cursor-text">
+              <span className="text-[15px] text-ink/55 flex-shrink-0">{isBn ? "Wo din" : "Your name"}</span>
+              <span className="flex items-center gap-1 flex-1 min-w-0">
+                <input value={ownerName} onChange={e => setOwnerName(e.target.value)} placeholder="Kofi Boateng" autoComplete="name" className={rowInput} />
+                <ChevronRight size={16} className="text-ink/30 flex-shrink-0" />
+              </span>
+            </label>
+            <label className="flex items-center justify-between gap-4 py-3 border-b border-nv-100 cursor-text">
+              <span className="text-[15px] text-ink/55 flex-shrink-0">{isBn ? "Beaeɛ" : "Address"}</span>
+              <span className="flex items-center gap-1 flex-1 min-w-0">
+                <input
+                  value={address}
+                  onChange={e => setAddress(e.target.value)}
+                  placeholder={isBn ? "Sɛ wopɛ" : "Optional"}
+                  autoComplete="street-address"
+                  className={rowInput}
+                />
+                <ChevronRight size={16} className="text-ink/30 flex-shrink-0" />
+              </span>
+            </label>
+          </div>
+
+          <button
+            type="submit"
+            disabled={!canContinue}
+            className="w-full h-12 mt-5 rounded-xl bg-em-700 hover:bg-em-800 text-white text-[15px] font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {isBn ? "Bue me dukan" : "Open my shop"}
+          </button>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-nv-50 flex flex-col items-center justify-center p-4 sm:p-6">
