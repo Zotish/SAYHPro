@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Purchase payment</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="base.css">
+<style>
+.board { width: 1240px; height: auto; }
+.grid { grid-template-columns: repeat(3, 360px); row-gap: 36px; }
+.phone { position: relative; }
+.bhdr { height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 16px; border-bottom: 1px solid #F1F2F4; font-size: 17px; font-weight: 600; }
+.brow { display: flex; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid #F1F2F4; font-size: 15px; }
+.sheet { padding: 10px 0 0; }
+.shd { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid #F1F2F4; }
+.shd h2 { margin: 0; font-size: 17px; font-weight: 600; flex: 1; }
+.x { width: 34px; height: 34px; border-radius: 50%; background: #F3F4F6; display: grid; place-items: center; color: #374151; font-size: 15px; }
+.sb { padding: 14px 20px; display: flex; flex-direction: column; gap: 14px; }
+.sf { padding: 12px 20px 18px; border-top: 1px solid #F1F2F4; }
+.who3 { text-align: center; }
+.who3 .n1 { font-size: 16px; font-weight: 600; }
+.who3 .n2 { font-size: 12.5px; color: #6B7280; margin-top: 3px; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.tbl th { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: #9CA3AF; font-weight: 600; text-align: right; padding: 0 0 7px; }
+.tbl th:first-child { text-align: left; }
+.tbl td { padding: 9px 0; border-top: 1px solid #F1F2F4; text-align: right; font-variant-numeric: tabular-nums; }
+.tbl td:first-child { text-align: left; }
+.tbl .qty { color: #6B7280; font-size: 13px; }
+.add { display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid #F1F2F4; padding-top: 10px; font-size: 13px; }
+.add a { color: #15803D; font-weight: 500; font-size: 14px; text-decoration: none; }
+.add span { color: #9CA3AF; }
+.pay { display: flex; flex-direction: column; gap: 12px; }
+.totline { display: flex; justify-content: space-between; align-items: baseline; border-top: 2px solid #111827; padding-top: 10px; }
+.totline b { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.opt { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px solid #F1F2F4; font-size: 15px; }
+.opt:first-of-type { border-top: 1px solid #F1F2F4; }
+.dot { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid #D1D5DB; flex: none; }
+.dot.on { border: 5px solid #15803D; }
+.opt .mon { margin-left: auto; font-variant-numeric: tabular-nums; color: #6B7280; font-size: 14px; }
+.opt.sel .mon { color: #111827; font-weight: 500; }
+.opt .inp { margin-left: auto; min-width: 96px; height: 34px; border: 1px solid #15803D; border-radius: 10px; display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 0 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.inp .cur { color: #9CA3AF; font-weight: 400; }
+.say { font-size: 16px; line-height: 1.7; }
+.say u { text-decoration: none; border-bottom: 1.5px dotted #9CA3AF; font-weight: 600; padding-bottom: 1px; }
+.say .cur2 { font-variant-numeric: tabular-nums; }
+.rowline { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid #F1F2F4; font-size: 15px; }
+.rowline .k { color: #6B7280; font-size: 14px; }
+.rowline .v { font-weight: 500; font-variant-numeric: tabular-nums; }
+.rowline .ch { color: #9CA3AF; margin-left: 4px; }
+.owe { display: flex; justify-content: space-between; font-size: 14px; }
+.owe .v { font-weight: 600; font-variant-numeric: tabular-nums; }
+.big2 { text-align: center; padding: 2px 0 0; }
+.big2 .k2 { font-size: 13px; color: #6B7280; }
+.big2 .v2 { font-size: 36px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; border-bottom: 2px solid #15803D; display: inline-block; padding: 0 10px 4px; margin-top: 2px; }
+.big2 .s2 { font-size: 13px; color: #6B7280; margin-top: 8px; }
+.quick { display: flex; gap: 8px; }
+.quick span { flex: 1; text-align: center; border: 1px solid #E5E7EB; border-radius: 10px; padding: 8px 0; font-size: 13px; color: #374151; }
+.wtabs { display: flex; justify-content: space-between; border-bottom: 1px solid #E5E7EB; font-size: 14px; }
+.wtabs span { padding-bottom: 9px; color: #6B7280; }
+.wtabs .on { color: #111827; font-weight: 500; border-bottom: 2px solid #111827; margin-bottom: -1px; }
+.led { display: flex; flex-direction: column; }
+.led .l { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; font-size: 15px; }
+.led .l + .l { border-top: 1px solid #F1F2F4; }
+.led .l .k { color: #6B7280; display: flex; align-items: center; gap: 6px; }
+.led .l .k b { color: #111827; font-weight: 500; }
+.led .l .v { font-variant-numeric: tabular-nums; font-weight: 500; }
+.led .l.sum { border-top: 1px solid #111827; margin-top: 2px; padding-top: 11px; }
+.led .l.sum .v { font-size: 17px; font-weight: 600; }
+.mini { font-size: 12.5px; color: #6B7280; }
+.pill { border: 1px solid #E5E7EB; border-radius: 999px; padding: 4px 10px; font-size: 13px; font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="board">
+<h1>New purchase · the payment part, five ways <span style="font-size:15px;font-weight:400;color:#6B7280">— all shown part paid: ₵500 of ₵810</span></h1>
+<div class="grid">
+<div>
+<div class="cap"><b>A</b> · three lines, each with its money</div>
+<div class="phone">
+  <div>
+    <div class="bhdr">← Purchases</div>
+    <div class="brow"><span>Wilmar Africa Ltd</span><span>₵10,950</span></div>
+  </div>
+  <div class="dim"></div>
+  <div class="sheet">
+    <div class="grab"></div>
+    <div class="shd"><h2>New purchase</h2><span class="x">✕</span></div>
+    <div class="sb">
+      <div class="who3"><div class="n1">Wilmar Africa Ltd (Frytol) <span style="color:#9CA3AF;font-weight:400">⌄</span></div><div class="n2">19 Dec 2026 · no invoice no.</div></div>
+      <table class="tbl">
+        <tr><th>Item</th><th>Qty</th><th>Amount</th></tr>
+        <tr><td>Frytol Cooking Oil 5L</td><td class="qty">6 × ₵110</td><td>₵660</td></tr>
+        <tr><td>Potato Bulk Regular</td><td class="qty">10 × ₵15</td><td>₵150</td></tr>
+      </table>
+      <div class="add"><a>+ Add item</a><span>In stock after: 30 · 60</span></div>
+      <div class="pay">
+        <div class="totline"><span>Total</span><b>₵810</b></div>
+        <div>
+          <div class="opt"><span class="dot"></span>Paid in full<span class="mon">₵810</span></div>
+          <div class="opt sel"><span class="dot on"></span>Part paid<span class="inp"><span class="cur">₵</span>500</span></div>
+          <div class="opt"><span class="dot"></span>On credit<span class="mon">₵810 owed</span></div>
+        </div>
+        <div class="rowline" style="border-top:0;padding-top:0"><span class="k">From</span><span class="v">Cash Drawer · ₵6,384.75<span class="ch">⌄</span></span></div>
+        <div class="owe"><span style="color:#6B7280">You'll owe Wilmar</span><span class="v">₵310</span></div>
+      </div>
+    </div>
+    <div class="sf"><button class="btn">✓ Save purchase · ₵810</button></div>
+  </div>
+</div>
+</div>
+<div>
+<div class="cap"><b>B</b> · one sentence</div>
+<div class="phone">
+  <div>
+    <div class="bhdr">← Purchases</div>
+    <div class="brow"><span>Wilmar Africa Ltd</span><span>₵10,950</span></div>
+  </div>
+  <div class="dim"></div>
+  <div class="sheet">
+    <div class="grab"></div>
+    <div class="shd"><h2>New purchase</h2><span class="x">✕</span></div>
+    <div class="sb">
+      <div class="who3"><div class="n1">Wilmar Africa Ltd (Frytol) <span style="color:#9CA3AF;font-weight:400">⌄</span></div><div class="n2">19 Dec 2026 · no invoice no.</div></div>
+      <table class="tbl">
+        <tr><th>Item</th><th>Qty</th><th>Amount</th></tr>
+        <tr><td>Frytol Cooking Oil 5L</td><td class="qty">6 × ₵110</td><td>₵660</td></tr>
+        <tr><td>Potato Bulk Regular</td><td class="qty">10 × ₵15</td><td>₵150</td></tr>
+      </table>
+      <div class="add"><a>+ Add item</a><span>In stock after: 30 · 60</span></div>
+      <div class="pay">
+        <div class="totline"><span>Total</span><b>₵810</b></div>
+        <div class="say">Paid <u>part</u> — <u class="cur2">₵500</u><br>from <u>Cash Drawer</u> <span class="mini">· ₵6,384.75</span></div>
+        <div class="owe"><span style="color:#6B7280">You'll owe Wilmar</span><span class="v">₵310</span></div>
+      </div>
+    </div>
+    <div class="sf"><button class="btn">✓ Save purchase · ₵810</button></div>
+  </div>
+</div>
+</div>
+<div>
+<div class="cap"><b>C</b> · the amount leads</div>
+<div class="phone">
+  <div>
+    <div class="bhdr">← Purchases</div>
+    <div class="brow"><span>Wilmar Africa Ltd</span><span>₵10,950</span></div>
+  </div>
+  <div class="dim"></div>
+  <div class="sheet">
+    <div class="grab"></div>
+    <div class="shd"><h2>New purchase</h2><span class="x">✕</span></div>
+    <div class="sb">
+      <div class="who3"><div class="n1">Wilmar Africa Ltd (Frytol) <span style="color:#9CA3AF;font-weight:400">⌄</span></div><div class="n2">19 Dec 2026 · no invoice no.</div></div>
+      <table class="tbl">
+        <tr><th>Item</th><th>Qty</th><th>Amount</th></tr>
+        <tr><td>Frytol Cooking Oil 5L</td><td class="qty">6 × ₵110</td><td>₵660</td></tr>
+        <tr><td>Potato Bulk Regular</td><td class="qty">10 × ₵15</td><td>₵150</td></tr>
+      </table>
+      <div class="add"><a>+ Add item</a><span>In stock after: 30 · 60</span></div>
+      <div class="pay">
+        <div class="totline"><span>Total</span><b>₵810</b></div>
+        <div class="big2"><div class="k2">Paying now</div><div class="v2">₵500</div><div class="s2">of ₵810 · part paid</div></div>
+        <div class="quick"><span>All ₵810</span><span>Nothing now</span></div>
+        <div class="rowline"><span class="k">From</span><span class="v">Cash Drawer · ₵6,384.75<span class="ch">⌄</span></span></div>
+        <div class="owe"><span style="color:#6B7280">You'll owe Wilmar</span><span class="v">₵310</span></div>
+      </div>
+    </div>
+    <div class="sf"><button class="btn">✓ Save purchase · ₵810</button></div>
+  </div>
+</div>
+</div>
+<div>
+<div class="cap"><b>D</b> · plain tabs, like the rest of the app</div>
+<div class="phone">
+  <div>
+    <div class="bhdr">← Purchases</div>
+    <div class="brow"><span>Wilmar Africa Ltd</span><span>₵10,950</span></div>
+  </div>
+  <div class="dim"></div>
+  <div class="sheet">
+    <div class="grab"></div>
+    <div class="shd"><h2>New purchase</h2><span class="x">✕</span></div>
+    <div class="sb">
+      <div class="who3"><div class="n1">Wilmar Africa Ltd (Frytol) <span style="color:#9CA3AF;font-weight:400">⌄</span></div><div class="n2">19 Dec 2026 · no invoice no.</div></div>
+      <table class="tbl">
+        <tr><th>Item</th><th>Qty</th><th>Amount</th></tr>
+        <tr><td>Frytol Cooking Oil 5L</td><td class="qty">6 × ₵110</td><td>₵660</td></tr>
+        <tr><td>Potato Bulk Regular</td><td class="qty">10 × ₵15</td><td>₵150</td></tr>
+      </table>
+      <div class="add"><a>+ Add item</a><span>In stock after: 30 · 60</span></div>
+      <div class="pay">
+        <div class="totline"><span>Total</span><b>₵810</b></div>
+        <div class="wtabs"><span>Paid in full</span><span class="on">Part paid</span><span>On credit</span></div>
+        <div class="rowline" style="border-top:0"><span class="k">Paid now</span><span class="inp" style="min-width:104px"><span class="cur">₵</span>500</span></div>
+        <div class="rowline"><span class="k">From</span><span class="v">Cash Drawer · ₵6,384.75<span class="ch">⌄</span></span></div>
+        <div class="owe"><span style="color:#6B7280">You'll owe Wilmar</span><span class="v">₵310</span></div>
+      </div>
+    </div>
+    <div class="sf"><button class="btn">✓ Save purchase · ₵810</button></div>
+  </div>
+</div>
+</div>
+<div>
+<div class="cap"><b>E</b> · a small statement</div>
+<div class="phone">
+  <div>
+    <div class="bhdr">← Purchases</div>
+    <div class="brow"><span>Wilmar Africa Ltd</span><span>₵10,950</span></div>
+  </div>
+  <div class="dim"></div>
+  <div class="sheet">
+    <div class="grab"></div>
+    <div class="shd"><h2>New purchase</h2><span class="x">✕</span></div>
+    <div class="sb">
+      <div class="who3"><div class="n1">Wilmar Africa Ltd (Frytol) <span style="color:#9CA3AF;font-weight:400">⌄</span></div><div class="n2">19 Dec 2026 · no invoice no.</div></div>
+      <table class="tbl">
+        <tr><th>Item</th><th>Qty</th><th>Amount</th></tr>
+        <tr><td>Frytol Cooking Oil 5L</td><td class="qty">6 × ₵110</td><td>₵660</td></tr>
+        <tr><td>Potato Bulk Regular</td><td class="qty">10 × ₵15</td><td>₵150</td></tr>
+      </table>
+      <div class="add"><a>+ Add item</a><span>In stock after: 30 · 60</span></div>
+      <div class="pay">
+        <div class="led">
+          <div class="l"><span class="k">Total</span><span class="v">₵810</span></div>
+          <div class="l"><span class="k">Paid now <span class="pill">Part paid ⌄</span></span><span class="v" style="border-bottom:1.5px solid #15803D;padding-bottom:1px">₵500</span></div>
+          <div class="l sum"><span class="k"><b>Still owing Wilmar</b></span><span class="v">₵310</span></div>
+        </div>
+        <div class="rowline"><span class="k">Paid from</span><span class="v">Cash Drawer · ₵6,384.75<span class="ch">⌄</span></span></div>
+      </div>
+    </div>
+    <div class="sf"><button class="btn">✓ Save purchase · ₵810</button></div>
+  </div>
+</div>
+</div>
+
+</div>
+</div>
+</body>
+</html>

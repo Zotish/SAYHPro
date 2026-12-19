@@ -6,7 +6,7 @@ import { priceForMargin, productMarginHistory, todayInputValue, parseDateInput }
 import BottomSheet from "../components/BottomSheet";
 import PlainPage, { Seg, plain } from "../components/PlainPage";
 import ProductThumb from "../components/ProductThumb";
-import { initialsOf, shortName } from "../utils/avatar";
+import { initialsOf, shortName, tradingName } from "../utils/avatar";
 import { PREFILL_PURCHASE_KEY } from "./BuyAdvisory";
 
 interface PurchasesProps {
@@ -334,22 +334,14 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
         size="lg"
         title={isBn ? "Ntɔdeɛ foforɔ" : "New purchase"}
         footer={
-          <div className="flex gap-2">
-            <button
-              onClick={() => setShowForm(false)}
-              className="h-12 px-5 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer"
-            >
-              {isBn ? "Gyae" : "Cancel"}
-            </button>
-            <button
-              onClick={savePurchase}
-              disabled={!canSave}
-              className="flex-1 h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-            >
-              <Check size={18} />
-              {isBn ? "Kora" : "Save purchase"} · <span className="num">{formatTaka(subtotal)}</span>
-            </button>
-          </div>
+          <button
+            onClick={savePurchase}
+            disabled={!canSave}
+            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+          >
+            <Check size={18} />
+            {isBn ? "Kora" : "Save purchase"} · <span className="num">{formatTaka(subtotal)}</span>
+          </button>
         }
       >
         <div className="space-y-4">
@@ -420,7 +412,7 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
                   </button>
 
                   {open && (
-                    <div className="space-y-3 pb-3">
+                    <div className="space-y-2 pb-3">
                       <div className="flex items-center gap-2.5">
                         <ProductThumb
                           src={p?.image}
@@ -428,20 +420,42 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
                           className="w-10 h-10 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
                           sizeClass="text-xl"
                         />
-                        <select
-                          value={l.product}
-                          onChange={e => {
-                            const next = productByName(e.target.value);
-                            updateLine(idx, { product: e.target.value, cost: next ? next.buyPrice : l.cost });
-                          }}
-                          className="flex-1 min-w-0 h-10 px-2 bg-transparent text-sm font-semibold text-ink rounded-lg hover:bg-nv-50 focus:outline-hidden cursor-pointer truncate"
-                        >
-                          {goods.map(g => (
-                            <option key={g.id} value={g.name}>
-                              {g.name}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="flex items-center h-10 w-[124px] flex-shrink-0 bg-nv-50 border border-nv-200 rounded-xl overflow-hidden">
+                          <button
+                            onClick={() => updateLine(idx, { qty: Math.max(1, l.qty - 1) })}
+                            aria-label="Less"
+                            className="w-9 h-full flex items-center justify-center text-ink active:bg-nv-200 cursor-pointer flex-shrink-0"
+                          >
+                            <Minus size={15} />
+                          </button>
+                          <input
+                            type="number"
+                            min="1"
+                            value={l.qty}
+                            onChange={e => updateLine(idx, { qty: Math.max(0, Number(e.target.value) || 0) })}
+                            aria-label={isBn ? "Dodoɔ" : "Quantity"}
+                            className="num w-full min-w-0 bg-transparent text-center font-bold text-ink outline-none"
+                          />
+                          <button
+                            onClick={() => updateLine(idx, { qty: l.qty + 1 })}
+                            aria-label="More"
+                            className="w-9 h-full flex items-center justify-center text-ink active:bg-nv-200 cursor-pointer flex-shrink-0"
+                          >
+                            <Plus size={15} />
+                          </button>
+                        </div>
+                        <div className="relative flex-1 min-w-0">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={l.cost}
+                            onChange={e => updateLine(idx, { cost: Math.max(0, Number(e.target.value) || 0) })}
+                            aria-label={isBn ? "Boɔ baako" : "Cost each"}
+                            className="num w-full h-10 pl-7 pr-3 bg-nv-50 border border-nv-200 rounded-xl font-bold text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
+                          />
+                        </div>
                         {lines.length > 1 && (
                           <button
                             onClick={() => {
@@ -456,65 +470,31 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
                         )}
                       </div>
 
-                      <div className="grid grid-cols-[1fr_1fr] gap-2.5 items-end">
-                        <div className="min-w-0">
-                          <span className="block text-[11px] font-medium text-ink/55 mb-1">
-                            {isBn ? "Dodoɔ" : "Quantity"}
-                            {p?.packSize && p.packSize > 1 && l.qty >= p.packSize ? (
-                              <span className="text-ink/40">
-                                {" "}
-                                · {tNum(Math.round((l.qty / p.packSize) * 10) / 10)}{" "}
-                                {p.packLabel ? (l.qty / p.packSize > 1 && !/[sx]$/i.test(p.packLabel) ? `${p.packLabel}s` : p.packLabel) : "packs"}
-                              </span>
-                            ) : null}
+                      <div className="flex items-baseline justify-between gap-3 text-xs">
+                        <span className="relative font-medium text-em-700">
+                          {isBn ? "Sesa adeɛ no" : "Change item"}
+                          <select
+                            value={l.product}
+                            onChange={e => {
+                              const next = productByName(e.target.value);
+                              updateLine(idx, { product: e.target.value, cost: next ? next.buyPrice : l.cost });
+                            }}
+                            aria-label={isBn ? "Sesa adeɛ no" : "Change item"}
+                            className="absolute -inset-y-2.5 -inset-x-2 opacity-0 cursor-pointer"
+                          >
+                            {goods.map(g => (
+                              <option key={g.id} value={g.name}>
+                                {g.name}
+                              </option>
+                            ))}
+                          </select>
+                        </span>
+                        {costChanged && p && (
+                          <span className="text-ink/55">
+                            {isBn ? "Kane" : "Was"} {formatTaka(p.buyPrice)} {isBn ? "baako" : "each"}
                           </span>
-                          <div className="flex items-center h-10 bg-nv-50 border border-nv-200 rounded-xl overflow-hidden">
-                            <button
-                              onClick={() => updateLine(idx, { qty: Math.max(1, l.qty - 1) })}
-                              aria-label="Less"
-                              className="w-9 h-full flex items-center justify-center text-ink active:bg-nv-200 cursor-pointer flex-shrink-0"
-                            >
-                              <Minus size={15} />
-                            </button>
-                            <input
-                              type="number"
-                              min="1"
-                              value={l.qty}
-                              onChange={e => updateLine(idx, { qty: Math.max(0, Number(e.target.value) || 0) })}
-                              className="num w-full min-w-0 bg-transparent text-center font-bold text-ink outline-none"
-                            />
-                            <button
-                              onClick={() => updateLine(idx, { qty: l.qty + 1 })}
-                              aria-label="More"
-                              className="w-9 h-full flex items-center justify-center text-ink active:bg-nv-200 cursor-pointer flex-shrink-0"
-                            >
-                              <Plus size={15} />
-                            </button>
-                          </div>
-                        </div>
-                        <div className="min-w-0">
-                          <span className="block text-[11px] font-medium text-ink/55 mb-1">{isBn ? "Boɔ baako" : "Cost each"}</span>
-                          <div className="relative">
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={l.cost}
-                              onChange={e => updateLine(idx, { cost: Math.max(0, Number(e.target.value) || 0) })}
-                              className="num w-full h-10 pl-7 pr-3 bg-nv-50 border border-nv-200 rounded-xl font-bold text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
-                            />
-                          </div>
-                        </div>
+                        )}
                       </div>
-
-                      {p && (
-                        <div className="text-xs text-ink/55">
-                          {costChanged
-                            ? `${isBn ? "Kane" : "Was"} ${formatTaka(p.buyPrice)} ${isBn ? "baako" : "each"}`
-                            : `${isBn ? "Wɔ akorae" : "In stock"} ${tNum(Math.round(p.stock * 10) / 10)}`}
-                        </div>
-                      )}
                     </div>
                   )}
                 </div>
@@ -546,44 +526,66 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
               <span className="num text-xl font-semibold text-ink">{formatTaka(subtotal)}</span>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            {/* Each way of paying, with what it means in money */}
+            <div className="border-t border-nv-100" role="radiogroup" aria-label={isBn ? "Akatua" : "Payment"}>
               {([
                 { id: "full", label: "Paid in full", labelBn: "Wɔatua nyinaa" },
                 { id: "part", label: "Part paid", labelBn: "Wɔatua fa" },
                 { id: "credit", label: "On credit", labelBn: "Bosea" },
-              ] as const).map(o => (
-                <button
-                  key={o.id}
-                  onClick={() => setPayMode(o.id)}
-                  className={`h-9 rounded-xl border text-xs whitespace-nowrap cursor-pointer ${
-                    payMode === o.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"
-                  }`}
-                >
-                  {isBn ? o.labelBn : o.label}
-                </button>
-              ))}
+              ] as const).map(o => {
+                const on = payMode === o.id;
+                return (
+                  <div
+                    key={o.id}
+                    role="radio"
+                    aria-checked={on}
+                    tabIndex={0}
+                    onClick={() => setPayMode(o.id)}
+                    onKeyDown={e => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setPayMode(o.id);
+                      }
+                    }}
+                    className="flex items-center gap-2.5 py-2.5 border-b border-nv-100 text-sm cursor-pointer"
+                  >
+                    <span
+                      className={`w-[18px] h-[18px] rounded-full flex-shrink-0 ${on ? "border-[5px] border-em-700" : "border-[1.5px] border-nv-300"}`}
+                      aria-hidden
+                    />
+                    <span className="flex-1 min-w-0 truncate text-ink">{isBn ? o.labelBn : o.label}</span>
+                    {o.id === "part" && on ? (
+                      <div className="relative flex-shrink-0" onClick={e => e.stopPropagation()}>
+                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[13px] text-ink/45">₵</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={partAmount}
+                          onChange={e => setPartAmount(e.target.value)}
+                          placeholder="0"
+                          aria-label={isBn ? "Sika a wotua seesei" : "Amount paid now"}
+                          className="num h-9 w-[108px] rounded-[10px] border border-em-600 bg-white pl-6 pr-2.5 text-right font-semibold text-ink focus:outline-hidden"
+                        />
+                      </div>
+                    ) : (
+                      <span className={`num flex-shrink-0 text-[13px] ${on ? "text-ink font-medium" : "text-ink/55"}`}>
+                        {o.id === "full"
+                          ? formatTaka(subtotal)
+                          : o.id === "credit"
+                          ? `${formatTaka(subtotal)} ${isBn ? "aka" : "owed"}`
+                          : partAmount
+                          ? formatTaka(Math.max(0, Number(partAmount) || 0))
+                          : ""}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
-            {payMode === "part" && (
-              <div>
-                <label className={label}>{isBn ? "Sika a wotua seesei" : "Amount paid now"}</label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={partAmount}
-                    onChange={e => setPartAmount(e.target.value)}
-                    placeholder="0"
-                    className={`${field} num pl-7 font-bold`}
-                  />
-                </div>
-              </div>
-            )}
-
             {payMode !== "credit" && (
-              <div className="flex items-center justify-between gap-3 border-t border-nv-100 pt-2.5 text-sm">
+              <div className="flex items-center justify-between gap-3 pt-0.5 text-sm">
                 <span className="text-ink/55">{isBn ? "Tua fi" : "From"}</span>
                 <div className="relative flex min-w-0 items-center">
                   <select
@@ -603,9 +605,11 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
             )}
 
             {subtotal > 0 && payMode !== "full" && (
-              <div className="flex items-center justify-between rounded-xl bg-em-50 border border-em-100 px-3.5 py-2.5 text-sm">
-                <span className="text-ink">{isBn ? "Wobɛka agorɔfoɔ no" : "You'll owe the supplier"}</span>
-                <span className="num font-bold text-ink">{formatTaka(subtotal - paidNow)}</span>
+              <div className="flex items-baseline justify-between gap-3 text-sm">
+                <span className="min-w-0 truncate text-ink/55">
+                  {isBn ? "Wobɛka" : "You'll owe"} {tradingName(supplierName)}
+                </span>
+                <span className="num flex-shrink-0 font-semibold text-ink">{formatTaka(subtotal - paidNow)}</span>
               </div>
             )}
           </div>
