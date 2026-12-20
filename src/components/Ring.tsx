@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
-/** A piece is green when it comes first, blue when it can wait. Charts use these two colours only. */
-export type RingTone = "dark" | "light";
+/** How dark a piece is drawn. What comes first is darkest. */
+export type RingTone = "dark" | "mid" | "light";
 
 export interface RingPart {
   /** How much of the ring the piece takes, in any unit: pieces are measured against each other. */
@@ -11,7 +11,8 @@ export interface RingPart {
 
 const STROKE: Record<RingTone, string> = {
   dark: "stroke-em-700",
-  light: "stroke-chart-alt",
+  mid: "stroke-em-300",
+  light: "stroke-em-200",
 };
 
 interface RingProps {

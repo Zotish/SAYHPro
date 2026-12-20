@@ -162,6 +162,8 @@ interface Bar {
   value: number;
   /** The same hour, day or week one period earlier, drawn light behind the bar. */
   before: number;
+  /** Part of the chosen period (dark). The rest is there for comparison (light). */
+  inPeriod: boolean;
   /** Label under the bar. A long chart labels only its first, middle and last bar. */
   tick?: string;
   /** What the bar stands for, shown when it is tapped. */
@@ -208,6 +210,7 @@ function salesBars(
       key: `h${h}`,
       value: byHour[h],
       before: byHourBefore[h],
+      inPeriod: true,
       // Morning, noon and evening are enough to place an hour
       tick: h > 0 && h % 6 === 0 ? hourLabel(h) : undefined,
       full: hourRange(h),
@@ -238,6 +241,7 @@ function salesBars(
         key: `m${day}`,
         value: at(k),
         before: monthAgo.getDate() === day ? at(daysAgo(monthAgo.getTime())) : 0,
+        inPeriod: true,
         tick: day === 1 || day === mid || day === last ? shortDate(date) : undefined,
         full: k === 0 ? todayWord : shortDate(date),
       };
@@ -262,7 +266,7 @@ function salesBars(
             : span <= 7 || i === 0 || i === mid || i === span - 1
               ? shortDate(dayAgo(k))
               : undefined;
-      return { key: `d${k}`, value: at(k), before: at(k + span), tick, full: dayLabel(k) };
+      return { key: `d${k}`, value: at(k), before: at(k + span), inPeriod: true, tick, full: dayLabel(k) };
     });
   }
 
@@ -284,6 +288,7 @@ function salesBars(
         key: `w${w}`,
         value,
         before,
+        inPeriod: true,
         tick: to === 0 ? todayWord : i === 0 || i === mid || i === weeks - 1 ? shortDate(dayAgo(from)) : undefined,
         full: `${shortDate(dayAgo(from))} – ${to === 0 ? todayWord : shortDate(dayAgo(to))}`,
       };
@@ -298,7 +303,7 @@ function salesBars(
     let bar = months[months.length - 1];
     if (!bar || bar.key !== key) {
       // Months of a long custom period are shown on their own, with nothing behind them
-      bar = { key, value: 0, before: 0, full: d.toLocaleDateString("en-US", { month: "short", year: "numeric" }) };
+      bar = { key, value: 0, before: 0, inPeriod: true, full: d.toLocaleDateString("en-US", { month: "short", year: "numeric" }) };
       months.push(bar);
     }
     bar.value += at(k);
@@ -649,12 +654,11 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
     },
   ];
 
-  // ---------- The money ring: the cash at hand in green, MoMo and Bank in blue ----------
-  // The ring keeps a gap between pieces, so MoMo and Bank still read as two.
+  // ---------- The money ring: the darker the piece, the nearer to hand ----------
   const moneyRows = [
     { id: "cash", name: isBn ? "Sika Pɔtee" : "Cash drawer", amount: money.cash, tone: "dark" as const, key: "bg-em-700" },
-    { id: "momo", name: "MoMo", amount: money.momo, tone: "light" as const, key: "bg-chart-alt" },
-    { id: "bank", name: "Bank", amount: money.bank, tone: "light" as const, key: "bg-chart-alt" },
+    { id: "momo", name: "MoMo", amount: money.momo, tone: "mid" as const, key: "bg-em-300" },
+    { id: "bank", name: "Bank", amount: money.bank, tone: "light" as const, key: "bg-em-200" },
   ];
   const moneyTotalText = formatTaka(money.cash + money.momo + money.bank);
   // The total is written inside the ring for as long as it fits there
@@ -785,8 +789,7 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
               }}
             >
               {bars.map((b, i) => {
-                // Two colours only: this period in green, the one before in blue. A tapped
-                // bar keeps its colour; its amounts appear right under it.
+                const dark = picked !== null ? picked === i : b.inPeriod;
                 const shape = hourly ? "inset-x-0 rounded-t-[2px]" : "inset-x-0 mx-auto max-w-4 rounded-t-[4px]";
                 const height = (v: number) => `${Math.max(6, (v / tallest) * 100)}%`;
                 return (
@@ -798,12 +801,15 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
                     aria-pressed={picked === i}
                     className="relative h-full cursor-pointer"
                   >
-                    {/* The period before stands behind */}
+                    {/* The period before stands behind, in the lightest green */}
                     {b.before > 0 && (
-                      <span className={`absolute bottom-0 bg-chart-alt ${shape}`} style={{ height: height(b.before) }} />
+                      <span className={`absolute bottom-0 bg-em-200 ${shape}`} style={{ height: height(b.before) }} />
                     )}
                     {b.value > 0 && (
-                      <span className={`absolute bottom-0 bg-em-700 ${shape}`} style={{ height: height(b.value) }} />
+                      <span
+                        className={`absolute bottom-0 transition-colors ${shape} ${dark ? "bg-em-700" : "bg-em-300"}`}
+                        style={{ height: height(b.value) }}
+                      />
                     )}
                   </button>
                 );
@@ -841,7 +847,7 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
               <span className="min-w-0 truncate">
                 {hasBefore && (
                   <>
-                    <span className="inline-block w-[7px] h-[7px] rounded-[2px] bg-chart-alt mr-[5px]" aria-hidden />
+                    <span className="inline-block w-[7px] h-[7px] rounded-[2px] bg-em-200 mr-[5px]" aria-hidden />
                     {beforeWord}
                     {pickedBar && pickedBar.before > 0 && (
                       <>
