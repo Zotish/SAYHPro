@@ -47,6 +47,10 @@
   --color-em-900: #14532D;
   --color-em-950: #052E16;
 
+  /* --- Charts: the one colour beside em-700. It marks what is compared
+     against (yesterday, the week before) and what can wait. --- */
+  --color-chart-alt: #8FB8DE;
+
   /* --- Accent: amber, anchored on #D97706 --- */
   --color-ac-50: #FFFBEB;
   --color-ac-100: #FEF3C7;
