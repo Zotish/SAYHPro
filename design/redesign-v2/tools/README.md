@@ -30,3 +30,10 @@ The demo data is deterministic for a given day, so step 1 gives the same figures
 The dark part of each job's graph is what comes first: debts older than 30 days (the same line as the credit-aging alert), items the restock advice calls urgent, and bills that are late or due today.
 
 `snap.mjs` and the render scripts carry the Mac path to Chrome and port 8443 at the top. On another machine, change those two lines locally before running them.
+
+## Settings, new directions
+
+`SettingsNew.html` shows Settings as it is today next to three new directions: A icon list, B switches on the page, C receipt preview. It is written by hand with the demo shop's own values. The header and tab bar in every phone are cut from today's screenshot, so only the page between them changes.
+
+1. `node tools/snap.mjs "$PWD/now" tools/scn-settings.mjs`: retakes `now/settings-new.jpg` (as an iPhone, so "Install app" shows) and prints the shop's values.
+2. `node tools/render.mjs "$PWD" SettingsNew`: renders to `png/` and reports anything cut off.

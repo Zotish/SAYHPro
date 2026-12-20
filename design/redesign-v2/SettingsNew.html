@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings, new directions</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="base.css">
+<style>
+/* The header and the tab bar are today's, cut from the screenshot: only the page between them changes */
+.hdimg { flex: none; height: 56px; background: url(now/settings-new.jpg) top / 360px auto no-repeat; }
+.navimg { flex: none; height: 65px; background: url(now/settings-new.jpg) bottom / 360px auto no-repeat; }
+.chev { flex: none; color: #9CA3AF; }
+.me { display: flex; align-items: center; gap: 12px; }
+.me > span:not(.avatar) { flex: 1; min-width: 0; }
+.me .nm { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.me .ow { font-size: 13px; color: #6B7280; margin-top: 2px; }
+.grp { display: flex; flex-direction: column; gap: 6px; }
+.grp > .label { font-weight: 500; }
+.row { min-height: 48px; padding: 0; gap: 12px; }
+.row .t { flex: none; white-space: nowrap; }
+.row .v { flex: 1; min-width: 0; text-align: right; font-size: 13px; color: #6B7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row.two { padding: 10px 0; }
+.row.two .tt { flex: 1; min-width: 0; }
+.ic { width: 20px; height: 20px; flex: none; color: #15803D; }
+.out { display: flex; align-items: center; gap: 12px; font-size: 15px; color: #6B7280; }
+.out .ic { color: #6B7280; }
+.sw { position: relative; width: 40px; height: 24px; flex: none; margin-left: auto; border-radius: 12px; background: #D1D5DB; }
+.sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #FFFFFF; }
+.sw.on { background: #15803D; }
+.sw.on::after { left: 19px; }
+.seg.lang { width: 150px; flex: none; margin-left: auto; padding: 2px; }
+.seg.lang span { padding: 4px 0; }
+.rc { border: 1px solid #E5E7EB; border-radius: 14px; padding: 18px 16px 16px; text-align: center; }
+.rc .shop { font-size: 16px; font-weight: 500; }
+.rc .ln { font-size: 13px; color: #6B7280; margin-top: 4px; }
+.rc .cut { border-top: 1px dashed #D1D5DB; margin: 14px 0 12px; }
+.rc .msg { font-size: 13px; color: #374151; }
+</style>
+</head>
+<body>
+<div class="board">
+<h1>Settings · three new directions</h1>
+<div class="grid">
+
+<div>
+<div class="cap">Now</div>
+<div class="phone now"><img src="now/settings-new.jpg" alt="Settings today"></div>
+</div>
+
+<!-- A: today's rows, with an icon each and two groups -->
+<div>
+<div class="cap"><b>A</b> · Icon list</div>
+<div class="phone">
+<div class="hdimg" role="img" aria-label="Back, Settings"></div>
+<div class="body">
+<div class="me"><span class="avatar">K</span><span><div class="nm">Kofi Provisions &amp; Retail Mart</div><div class="ow">Kofi Boateng</div></span><svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+<div class="grp"><div class="label">Your shop</div><div class="list">
+<div class="row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5 5.5 4h13L20 9.5"/><path d="M4 9.5h16"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-5h4v5"/></svg><span class="t">Shop</span><span class="v">Supermarket &amp; Provisions</span><svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+<div class="row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg><span class="t">Receipts &amp; tax</span><span class="v">VAT off</span><svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+</div></div>
+<div class="grp"><div class="label">This phone</div><div class="list">
+<div class="row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18"/></svg><span class="t">App</span><span class="v">English</span><svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+<div class="row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.5"/><path d="M4.5 5.5v13c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5v-13"/><path d="M4.5 12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5"/></svg><span class="t">Data</span><span class="v">Backup</span><svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+<div class="row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2"/><path d="M12 7v7M9.5 11.5 12 14l2.5-2.5"/></svg><span class="t">Install app</span><span class="v"></span><svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+</div></div>
+<div class="out"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/></svg>Sign out</div>
+</div>
+<div class="navimg" role="img" aria-label="Home, Sell, Stock, Dues, More"></div>
+</div>
+</div>
+
+<!-- B: everything that is a choice is changed right here, without opening a sheet -->
+<div>
+<div class="cap"><b>B</b> · Switches on the page</div>
+<div class="phone">
+<div class="hdimg" role="img" aria-label="Back, Settings"></div>
+<div class="body">
+<div class="me"><span class="avatar">K</span><span><div class="nm">Kofi Provisions &amp; Retail Mart</div><div class="ow">Kofi Boateng · Supermarket</div></span><svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+<div class="grp"><div class="label">App</div><div class="list">
+<div class="row"><span class="t">Language</span><div class="seg lang"><span class="on">English</span><span>Twi</span></div></div>
+<div class="row"><span class="t">Low-stock alerts</span><span class="sw on" role="switch" aria-checked="true" aria-label="Low-stock alerts"></span></div>
+<div class="row"><span class="t">Sale sound</span><span class="sw on" role="switch" aria-checked="true" aria-label="Sale sound"></span></div>
+</div></div>
+<div class="grp"><div class="label">Receipts</div><div class="list">
+<div class="row"><span class="t">VAT registered</span><span class="sw" role="switch" aria-checked="false" aria-label="VAT registered"></span></div>
+<div class="row two"><span class="tt"><div>Receipt message</div><div class="sub">Thank you for shopping with us! Medaase!</div></span><svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+</div></div>
+<div class="grp"><div class="label">Data</div><div class="list">
+<div class="row"><span class="t">Backup</span><span class="v">Download</span><svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+<div class="row"><span class="t">Install app</span><span class="v"></span><svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+</div></div>
+<div class="out">Sign out</div>
+</div>
+<div class="navimg" role="img" aria-label="Home, Sell, Stock, Dues, More"></div>
+</div>
+</div>
+
+<!-- C: the shop is shown the way customers see it, at the top of a receipt -->
+<div>
+<div class="cap"><b>C</b> · Receipt preview</div>
+<div class="phone">
+<div class="hdimg" role="img" aria-label="Back, Settings"></div>
+<div class="body">
+<div class="grp"><div class="section"><span>On your receipts</span><a>Edit</a></div>
+<div class="rc">
+<div class="shop">Kofi Provisions &amp; Retail Mart</div>
+<div class="ln">Plot 14, Oxford Street, Osu, Accra</div>
+<div class="ln num">+233 24 412 3456</div>
+<div class="cut"></div>
+<div class="msg">Thank you for shopping with us! Medaase!</div>
+</div></div>
+<div class="list">
+<div class="row"><span class="t">Owner</span><span class="v">Kofi Boateng</span><svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+<div class="row"><span class="t">App</span><span class="v">English</span><svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+<div class="row"><span class="t">Tax</span><span class="v">VAT off</span><svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+<div class="row"><span class="t">Data</span><span class="v">Backup</span><svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+<div class="row"><span class="t">Install app</span><span class="v"></span><svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></div>
+</div>
+<div class="out">Sign out</div>
+</div>
+<div class="navimg" role="img" aria-label="Home, Sell, Stock, Dues, More"></div>
+</div>
+</div>
+
+</div>
+</div>
+</body>
+</html>
