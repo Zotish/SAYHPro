@@ -1,0 +1,237 @@
+{
+ "clock": "Sun Dec 20 2026 11:52:05",
+ "todayLine": "Today | Week | Month | Custom | Sales | ₵1,149 | Expense | ₵35 | Profit | ₵180.50 | Sales | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | Time",
+ "rows": "Cash drawer | ₵4,850 | MoMo | ₵12,770 | Bank | ₵56,004 | Collect | 6 customers | oldest 35d | ₵3,580 | Buy | 5 items | left | ₵14,955 | Pay | 3 bills | 2d late | ₵4,640 | Shop | 11:49 AM | sales | 5",
+ "nowMinute": 712,
+ "today": {
+  "byHour": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   388,
+   52,
+   578,
+   131,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "sales": [
+   {
+    "minute": 516,
+    "time": "8:36 AM",
+    "total": 388
+   },
+   {
+    "minute": 577,
+    "time": "9:37 AM",
+    "total": 52
+   },
+   {
+    "minute": 639,
+    "time": "10:39 AM",
+    "total": 405
+   },
+   {
+    "minute": 657,
+    "time": "10:57 AM",
+    "total": 173
+   },
+   {
+    "minute": 709,
+    "time": "11:49 AM",
+    "total": 131
+   }
+  ]
+ },
+ "yesterday": {
+  "byHour": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   430,
+   0,
+   228,
+   114,
+   447,
+   9,
+   0,
+   461,
+   97,
+   313,
+   25,
+   60,
+   0,
+   0,
+   0,
+   0
+  ],
+  "sales": [
+   {
+    "minute": 484,
+    "time": "8:04 AM",
+    "total": 430
+   },
+   {
+    "minute": 603,
+    "time": "10:03 AM",
+    "total": 108
+   },
+   {
+    "minute": 656,
+    "time": "10:56 AM",
+    "total": 120
+   },
+   {
+    "minute": 692,
+    "time": "11:32 AM",
+    "total": 114
+   },
+   {
+    "minute": 753,
+    "time": "12:33 PM",
+    "total": 447
+   },
+   {
+    "minute": 819,
+    "time": "1:39 PM",
+    "total": 9
+   },
+   {
+    "minute": 919,
+    "time": "3:19 PM",
+    "total": 461
+   },
+   {
+    "minute": 986,
+    "time": "4:26 PM",
+    "total": 97
+   },
+   {
+    "minute": 1038,
+    "time": "5:18 PM",
+    "total": 313
+   },
+   {
+    "minute": 1089,
+    "time": "6:09 PM",
+    "total": 25
+   },
+   {
+    "minute": 1159,
+    "time": "7:19 PM",
+    "total": 60
+   }
+  ]
+ },
+ "money": {
+  "cash": 4850,
+  "momo": 12770,
+  "bank": 56004
+ },
+ "owing": [
+  {
+   "name": "Kwame Mensah",
+   "due": 850,
+   "dueSince": "Dec 10"
+  },
+  {
+   "name": "Abena Osei",
+   "due": 1200,
+   "dueSince": "Nov 28"
+  },
+  {
+   "name": "Kofi Boateng",
+   "due": 320,
+   "dueSince": "Dec 12"
+  },
+  {
+   "name": "Ama Serwaa",
+   "due": 580,
+   "dueSince": "Dec 5"
+  },
+  {
+   "name": "Yaw Addo",
+   "due": 150,
+   "dueSince": "Dec 13"
+  },
+  {
+   "name": "Akosua Frimpong",
+   "due": 480,
+   "dueSince": "Nov 15"
+  }
+ ],
+ "low": [
+  {
+   "name": "Frytol Cooking Oil 5L",
+   "stock": 24,
+   "daysLeft": 6,
+   "tier": "soon",
+   "budget": 7920
+  },
+  {
+   "name": "Ideal Evaporated Milk 160g",
+   "stock": 8,
+   "daysLeft": 3,
+   "tier": "urgent",
+   "budget": 912
+  },
+  {
+   "name": "Key Soap Laundry Bar",
+   "stock": 0,
+   "daysLeft": 0,
+   "tier": "urgent",
+   "budget": 1188
+  },
+  {
+   "name": "Annapurna Iodized Salt 1kg",
+   "stock": 3,
+   "daysLeft": 1,
+   "tier": "urgent",
+   "budget": 600
+  },
+  {
+   "name": "Gino Jasmine Rice 5kg",
+   "stock": 22,
+   "daysLeft": 7,
+   "tier": "soon",
+   "budget": 4335
+  }
+ ],
+ "bills": [
+  {
+   "name": "Wilmar Africa Ltd (Frytol)",
+   "due": 2140,
+   "nextPayment": "Dec 20"
+  },
+  {
+   "name": "Unilever Ghana PLC",
+   "due": 1300,
+   "nextPayment": "Dec 22"
+  },
+  {
+   "name": "Cocoa Processing Co. (CPC)",
+   "due": 1200,
+   "nextPayment": "Dec 18"
+  }
+ ]
+}

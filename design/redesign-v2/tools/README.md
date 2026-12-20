@@ -18,3 +18,15 @@ Run the commands from `design/redesign-v2`. `render.mjs` works for any board in 
 3. `node tools/render-bc.mjs "$PWD" HomeBC` — renders to `png/` and reports gaps, wrapped labels and anything that runs under the tab bar.
 
 The demo data is deterministic for a given day, so step 1 gives the same figures on every run.
+
+## Home at a glance board
+
+`HomeGlance.html` shows Home as it is today next to three ways to draw the middle of the page as graphs. The header, period tabs, three figures, six icons and tab bar are the same in all of them. It is generated too:
+
+1. `node tools/snap.mjs "$PWD/now" tools/scn-glance.mjs` — the demo shop at 11:52 AM. Writes `now/home-glance.jpg` and the app's real figures to `now/glance-figures.json`: sales by the hour for today and yesterday, the money, and every debt, low item and bill.
+2. `node tools/make_glance.mjs "$PWD"` — writes `HomeGlance.html` from those figures. It stops if a graph would not add up to the amount the app shows.
+3. `node tools/render.mjs "$PWD" HomeGlance` — renders to `png/` and reports anything cut off.
+
+The dark part of each job's graph is what comes first: debts older than 30 days (the same line as the credit-aging alert), items the restock advice calls urgent, and bills that are late or due today.
+
+`snap.mjs` and the render scripts carry the Mac path to Chrome and port 8443 at the top. On another machine, change those two lines locally before running them.
