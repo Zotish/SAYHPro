@@ -14,6 +14,8 @@ import { useApp } from "../context/AppContext";
 import MobileMoreSheet from "../components/MobileMoreSheet";
 import BottomSheet from "../components/BottomSheet";
 import DateRangeCalendar, { dayStart, daysInRange, dayText } from "../components/DateRangeCalendar";
+import Ring from "../components/Ring";
+import type { RingPart } from "../components/Ring";
 import { initialsOf } from "../utils/avatar";
 import { REPORTS_TAB_KEY } from "../components/LimitAlertPopup";
 import { unreadMessages } from "./Messaging";
@@ -53,11 +55,24 @@ const PERIODS: Array<{ id: Period; label: string; labelBn: string }> = [
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// The page is laid out for a 760px-tall phone. On a taller one the chart and
-// the rows take part of the extra height, so the room is used, not left as gaps.
+// The page is laid out for a 760px-tall phone. On a taller one the chart takes
+// the extra height, so the room is used, not left as gaps.
 const CHART_MIN = 36;
-const CHART_MAX = 150;
-const ROW_HEIGHT = "clamp(37px, calc(7vh - 16.2px), 46px)";
+const CHART_MAX = 190;
+
+// A debt older than this comes first: the same line as the credit-aging alert.
+const OLD_DEBT_DAYS = 30;
+
+// A ring has one piece per customer, item or bill while they can be told
+// apart. Past that it shows the share that comes first, and the rest.
+const MAX_RING_PIECES = 12;
+const ringPieces = (count: number, first: number): RingPart[] =>
+  count <= MAX_RING_PIECES
+    ? Array.from({ length: count }, (_, i) => ({ share: 1, tone: i < first ? "dark" : "light" }))
+    : [
+        { share: first, tone: "dark" },
+        { share: count - first, tone: "light" },
+      ];
 
 const sameDay = (date: string, stamp: number) => {
   const d1 = new Date(date);
@@ -145,6 +160,8 @@ const dayWithoutYear = (text: string | undefined, now: number, past: boolean) =>
 interface Bar {
   key: string;
   value: number;
+  /** The same hour, day or week one period earlier, drawn light behind the bar. */
+  before: number;
   /** Part of the chosen period (dark). The rest is there for comparison (light). */
   inPeriod: boolean;
   /** Label under the bar. A long chart labels only its first, middle and last bar. */
@@ -157,6 +174,8 @@ interface Bar {
  * Sales for the chosen period, oldest first: a bar an hour for a single day, a
  * bar a day up to a month, a bar a week up to four months, a bar a calendar
  * month beyond that. The dark bars always add up to the period's income.
+ * Each bar also carries the period before it: yesterday's same hour, the same
+ * day a week or a month earlier, the same stretch of a custom period.
  */
 function salesBars(
   sales: Array<{ date: string; grandTotal: number; createdAt?: string; time?: string }>,
@@ -174,20 +193,26 @@ function salesBars(
   // One single day: a bar an hour, midnight to midnight, side by side.
   if (isOneDay(period, custom)) {
     const theDay = period === "day" ? today0 : custom.from;
+    const that = new Date(theDay);
+    const dayBefore = new Date(that.getFullYear(), that.getMonth(), that.getDate() - 1).getTime();
     const byHour = new Array<number>(24).fill(0);
+    const byHourBefore = new Array<number>(24).fill(0);
     for (const s of sales) {
       const d = new Date(s.date);
       if (isNaN(d.getTime())) continue;
-      if (new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() !== theDay) continue;
+      const day = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      if (day !== theDay && day !== dayBefore) continue;
       const when = saleTime(s);
       if (when === null) continue;
-      byHour[new Date(when).getHours()] += s.grandTotal;
+      (day === theDay ? byHour : byHourBefore)[new Date(when).getHours()] += s.grandTotal;
     }
     return Array.from({ length: 24 }, (_, h) => ({
       key: `h${h}`,
       value: byHour[h],
+      before: byHourBefore[h],
       inPeriod: true,
-      tick: String(h),
+      // Morning, noon and evening are enough to place an hour
+      tick: h > 0 && h % 6 === 0 ? hourLabel(h) : undefined,
       full: hourRange(h),
     }));
   }
@@ -210,9 +235,12 @@ function salesBars(
       const day = i + 1;
       const k = t.getDate() - day;
       const date = new Date(t.getFullYear(), t.getMonth(), day);
+      // The same day of last month, when last month has one (no Feb 30)
+      const monthAgo = new Date(t.getFullYear(), t.getMonth() - 1, day);
       return {
         key: `m${day}`,
         value: at(k),
+        before: monthAgo.getDate() === day ? at(daysAgo(monthAgo.getTime())) : 0,
         inPeriod: true,
         tick: day === 1 || day === mid || day === last ? shortDate(date) : undefined,
         full: k === 0 ? todayWord : shortDate(date),
@@ -238,7 +266,7 @@ function salesBars(
             : span <= 7 || i === 0 || i === mid || i === span - 1
               ? shortDate(dayAgo(k))
               : undefined;
-      return { key: `d${k}`, value: at(k), inPeriod: true, tick, full: dayLabel(k) };
+      return { key: `d${k}`, value: at(k), before: at(k + span), inPeriod: true, tick, full: dayLabel(k) };
     });
   }
 
@@ -251,10 +279,15 @@ function salesBars(
       const to = kNew + w * 7;
       const from = Math.min(kOld, to + 6);
       let value = 0;
-      for (let k = to; k <= from; k++) value += at(k);
+      let before = 0;
+      for (let k = to; k <= from; k++) {
+        value += at(k);
+        before += at(k + span);
+      }
       return {
         key: `w${w}`,
         value,
+        before,
         inPeriod: true,
         tick: to === 0 ? todayWord : i === 0 || i === mid || i === weeks - 1 ? shortDate(dayAgo(from)) : undefined,
         full: `${shortDate(dayAgo(from))} – ${to === 0 ? todayWord : shortDate(dayAgo(to))}`,
@@ -269,7 +302,8 @@ function salesBars(
     const key = `${d.getFullYear()}-${d.getMonth()}`;
     let bar = months[months.length - 1];
     if (!bar || bar.key !== key) {
-      bar = { key, value: 0, inPeriod: true, full: d.toLocaleDateString("en-US", { month: "short", year: "numeric" }) };
+      // Months of a long custom period are shown on their own, with nothing behind them
+      bar = { key, value: 0, before: 0, inPeriod: true, full: d.toLocaleDateString("en-US", { month: "short", year: "numeric" }) };
       months.push(bar);
     }
     bar.value += at(k);
@@ -288,21 +322,46 @@ const figureSize = (...texts: string[]) => {
 };
 
 /**
- * One job to do today: what to do, how many of them, how pressing it is, and
- * what the whole lot comes to. The number comes last in every row, so they all
- * end on one line.
+ * One job to do today, as a ring: a piece per customer, item or bill, the ones
+ * that come first drawn dark, and how many there are in the middle. Under it:
+ * what to do, what the whole lot comes to, and how many come first.
  */
-function TodayRow({ verb, name, note, amount, onClick }: { verb: string; name: string; note?: string; amount?: string; onClick: () => void }) {
+function JobRing({
+  verb,
+  count,
+  pieces,
+  amount,
+  note,
+  marked,
+  size,
+  onClick,
+}: {
+  verb: string;
+  /** How many customers, items or bills there are, as written in the middle. */
+  count: string;
+  pieces: RingPart[];
+  amount: string;
+  note: string;
+  /** The note counts the dark pieces, so it carries their colour. */
+  marked: boolean;
+  /** Text size of the amount, the same for the three rings. */
+  size: string;
+  onClick: () => void;
+}) {
   return (
     <button
       onClick={onClick}
-      className="w-full h-[37px] flex items-center gap-1 text-left cursor-pointer active:bg-nv-50 transition-colors"
-      style={{ height: ROW_HEIGHT }}
+      className="min-w-0 flex flex-col items-center text-center rounded-xl cursor-pointer active:bg-nv-50 transition-colors"
     >
-      <span className="w-[56px] flex-shrink-0 text-sm font-semibold text-em-700">{verb}</span>
-      <span className="flex-1 min-w-0 truncate text-sm text-ink">{name}</span>
-      <span className="w-[66px] flex-shrink-0 text-[13px] text-ink/55 whitespace-nowrap">{note}</span>
-      <span className="min-w-[68px] flex-shrink-0 num font-medium text-sm text-ink text-right whitespace-nowrap">{amount}</span>
+      <Ring size={64} stroke={6} gap={5} parts={pieces}>
+        <span className="num text-lg font-medium text-ink">{count}</span>
+      </Ring>
+      <span className="mt-2 max-w-full truncate text-[13px] leading-4 font-semibold text-em-700">{verb}</span>
+      <span className={`mt-px max-w-full truncate num font-medium leading-5 text-ink ${size}`}>{amount || "\u00A0"}</span>
+      <span className="mt-[3px] max-w-full truncate text-xs leading-[14px] text-ink/55">
+        {marked && <span className="inline-block w-[7px] h-[7px] rounded-[2px] bg-em-700 mr-[5px]" aria-hidden />}
+        {note || "\u00A0"}
+      </span>
     </button>
   );
 }
@@ -369,13 +428,25 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
     () => salesBars(sales, period, custom, now, todayWord),
     [sales, period, custom, today, todayWord]
   );
-  const tallest = Math.max(0, ...bars.map(b => b.value));
+  // One scale for the bars and for what stands behind them
+  const tallest = Math.max(0, ...bars.map(b => Math.max(b.value, b.before)));
   const dense = bars.length > 7;
   // 24 thin bars touching each other, instead of a few wide ones with gaps
   const hourly = isOneDay(period, custom);
   // The Custom tab carries the length of the picked window once it is chosen
   const customDays = daysInRange(custom.from, custom.to);
   const pickedBar = picked !== null ? bars[picked] ?? null : null;
+  // The light bars: the same stretch of time, one step back
+  const hasBefore = bars.some(b => b.before > 0);
+  const beforeWord = hourly
+    ? period === "day"
+      ? isBn ? "Ɛnnora" : "Yesterday"
+      : isBn ? "Da a atwam" : "Day before"
+    : period === "week"
+      ? isBn ? "Dapɛn a atwam" : "Week before"
+      : period === "month"
+        ? isBn ? "Bosome a atwam" : "Last month"
+        : isBn ? `Nna ${tNum(customDays)} a atwam` : `${tNum(customDays)} days before`;
 
   const choosePeriod = (id: Period) => {
     if (id === "custom") {
@@ -420,17 +491,23 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
     };
     const oldest = [...owing].sort((a, b) => (since(a) === since(b) ? b.due - a.due : since(a) - since(b)))[0] ?? null;
     if (!oldest) return null;
-    const from = since(oldest);
     const t = new Date(now);
     const today0 = new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime();
-    const days = isFinite(from) ? Math.max(0, Math.round((today0 - dayStart(from)) / DAY_MS)) : NaN;
-    return { ...oldest, days, owedInAll, owingCount: owing.length };
+    /** How many days a customer has owed. Unknown when no date was kept. */
+    const age = (c: (typeof owing)[number]) => {
+      const from = since(c);
+      return isFinite(from) ? Math.max(0, Math.round((today0 - dayStart(from)) / DAY_MS)) : NaN;
+    };
+    // A debt with no date is not counted as old (NaN > 30 is false)
+    const old = owing.filter(c => age(c) > OLD_DEBT_DAYS).length;
+    return { ...oldest, days: age(oldest), owedInAll, owingCount: owing.length, old };
   })();
 
   // Buy: what runs out first (same order as the Restock Advisory screen)
   const advice = useMemo(() => calculateRestockAdvisory({ products, sales }), [products, sales]);
   const lowStock = advice.filter(a => a.tier === "urgent" || a.tier === "soon");
   const restockCost = lowStock.reduce((sum, a) => sum + (a.budget || 0), 0);
+  const urgentCount = lowStock.filter(a => a.tier === "urgent").length;
   const buy =
     lowStock
       .sort(
@@ -472,7 +549,9 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
     }
     const first = list.sort((a, b) => (a.time === b.time ? b.amount - a.amount : a.time - b.time))[0] ?? null;
     if (!first) return null;
-    return { ...first, owedInAll: list.reduce((sum, x) => sum + x.amount, 0), billCount: list.length };
+    // Late, or due today
+    const dueNow = list.filter(x => isFinite(x.time) && Math.round((x.time - today0) / DAY_MS) <= 0).length;
+    return { ...first, owedInAll: list.reduce((sum, x) => sum + x.amount, 0), billCount: list.length, dueNow };
   })();
 
   // Shop: how the counter has gone today
@@ -517,13 +596,74 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
   const expenseText = formatTaka(expense);
   const profitText = formatTaka(Math.abs(profit));
   const figure = `num font-medium leading-5 mt-[3px] truncate ${figureSize(incomeText, expenseText, profitText)}`;
-  const cashText = formatTaka(money.cash);
-  const momoText = formatTaka(money.momo);
-  const bankText = formatTaka(money.bank);
-  const moneyFigure = `num font-medium leading-5 text-ink mt-[3px] truncate ${figureSize(cashText, momoText, bankText)}`;
   const cell = "min-w-0 text-left";
   const cellNext = `${cell} border-l border-nv-100 pl-3.5`;
   const label = "text-[13px] leading-4 text-ink/55 truncate";
+
+  // ---------- The three rings: collect, buy, pay ----------
+  // Under each ring: how many come first or, when none do, its most pressing fact
+  const collectText = formatTaka(collect ? collect.owedInAll : 0);
+  const buyText = restockCost > 0 ? formatTaka(restockCost) : buy ? "" : formatTaka(0);
+  const payText = formatTaka(pay ? pay.owedInAll : 0);
+  const jobFigure = figureSize(collectText, buyText, payText);
+  const jobs = [
+    {
+      id: "collect",
+      verb: isBn ? "Gye" : "Collect",
+      count: collect ? collect.owingCount : 0,
+      first: collect ? collect.old : 0,
+      amount: collectText,
+      note: !collect
+        ? ""
+        : collect.old > 0
+          ? isBn
+            ? `${tNum(collect.old)} boro nna ${tNum(OLD_DEBT_DAYS)}`
+            : `${tNum(collect.old)} over ${tNum(OLD_DEBT_DAYS)}d`
+          : isNaN(collect.days)
+            ? ""
+            : `${isBn ? "" : "oldest "}${tNum(collect.days)}d`,
+      open: () => setScreen("dues"),
+    },
+    {
+      id: "buy",
+      verb: isBn ? "Tɔ" : "Buy",
+      count: lowStock.length,
+      first: urgentCount,
+      amount: buyText,
+      note: !buy
+        ? ""
+        : urgentCount > 0
+          ? isBn
+            ? `${tNum(urgentCount)} seesei`
+            : `${tNum(urgentCount)} urgent`
+          : buy.daysLeft === null
+            ? ""
+            : isBn
+              ? `aka ${tNum(buy.daysLeft)}d`
+              : `${tNum(buy.daysLeft)}d left`,
+      open: () => setScreen("advisory"),
+    },
+    {
+      id: "pay",
+      verb: isBn ? "Tua" : "Pay",
+      count: pay ? pay.billCount : 0,
+      first: pay ? pay.dueNow : 0,
+      amount: payText,
+      note: !pay ? "" : pay.dueNow > 0 ? (isBn ? `${tNum(pay.dueNow)} seesei` : `${tNum(pay.dueNow)} due now`) : pay.label,
+      open: pay ? pay.open : () => setScreen("suppliers"),
+    },
+  ];
+
+  // ---------- The money ring: the darker the piece, the nearer to hand ----------
+  const moneyRows = [
+    { id: "cash", name: isBn ? "Sika Pɔtee" : "Cash drawer", amount: money.cash, tone: "dark" as const, key: "bg-em-700" },
+    { id: "momo", name: "MoMo", amount: money.momo, tone: "mid" as const, key: "bg-em-300" },
+    { id: "bank", name: "Bank", amount: money.bank, tone: "light" as const, key: "bg-em-200" },
+  ];
+  const moneyTotalText = formatTaka(money.cash + money.momo + money.bank);
+  // The total is written inside the ring for as long as it fits there
+  const moneyTotalSize =
+    moneyTotalText.length > 9 ? null : moneyTotalText.length > 8 ? "text-[10px]" : moneyTotalText.length > 7 ? "text-[11px]" : "text-xs";
 
   // Where the tapped bar's amount sits under the chart: under the bar, kept inside the chart
   const readoutAt = (i: number): CSSProperties => {
@@ -593,8 +733,10 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
       </header>
 
       <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pt-3 pb-2 bg-white flex flex-col justify-between gap-4">
-        {/* ---------- Sales: period, figures, chart ---------- */}
-        <section className="flex-1 min-h-0 flex flex-col gap-2.5">
+        {/* ---------- Sales: period, figures, chart ----------
+            It grows on a tall phone but never shrinks below its content, so on
+            a short one the page scrolls instead of the rings covering the chart. */}
+        <section className="flex-1 flex flex-col gap-2.5">
           <div className="flex-shrink-0 flex justify-between -mx-4 px-4 border-b border-nv-200 text-sm" role="tablist">
             {PERIODS.map(p => (
               <button
@@ -638,57 +780,47 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
 
           <div className="flex-1 min-h-0 flex flex-col">
             <div
-              className="flex-1 min-h-0 flex items-stretch gap-1"
-              style={{ minHeight: CHART_MIN, maxHeight: CHART_MAX }}
-            >
-            <span
-              className="w-3 flex-shrink-0 flex items-center justify-center text-[10px] leading-none text-ink/40 select-none"
-              style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}
-              aria-hidden
-            >
-              {isBn ? "Tɔn" : "Sales"}
-            </span>
-            <div
-              className="relative grid items-end border-b border-nv-200 flex-1 min-w-0 h-full"
+              className="relative grid border-b border-nv-200 flex-1 min-h-0"
               style={{
+                minHeight: CHART_MIN,
+                maxHeight: CHART_MAX,
                 gridTemplateColumns: `repeat(${bars.length}, minmax(0, 1fr))`,
                 columnGap: hourly ? 1 : dense ? 2 : 0,
               }}
             >
               {bars.map((b, i) => {
                 const dark = picked !== null ? picked === i : b.inPeriod;
+                const shape = hourly ? "inset-x-0 rounded-t-[2px]" : "inset-x-0 mx-auto max-w-4 rounded-t-[4px]";
+                const height = (v: number) => `${Math.max(6, (v / tallest) * 100)}%`;
                 return (
                   <button
                     key={b.key}
                     type="button"
                     onClick={() => setPicked(p => (p === i ? null : i))}
-                    aria-label={`${b.full}: ${formatTaka(b.value)}`}
+                    aria-label={`${b.full}: ${formatTaka(b.value)}${b.before > 0 ? `, ${beforeWord} ${formatTaka(b.before)}` : ""}`}
                     aria-pressed={picked === i}
-                    className="h-full flex items-end justify-center cursor-pointer"
+                    className="relative h-full cursor-pointer"
                   >
-                    <span
-                      className={`block w-full transition-colors ${
-                        hourly ? "rounded-t-[2px]" : "max-w-4 rounded-t-[4px]"
-                      } ${dark ? "bg-em-700" : "bg-em-200"}`}
-                      style={{ height: b.value > 0 && tallest > 0 ? `${Math.max(6, (b.value / tallest) * 100)}%` : 0 }}
-                    />
+                    {/* The period before stands behind, in the lightest green */}
+                    {b.before > 0 && (
+                      <span className={`absolute bottom-0 bg-em-200 ${shape}`} style={{ height: height(b.before) }} />
+                    )}
+                    {b.value > 0 && (
+                      <span
+                        className={`absolute bottom-0 transition-colors ${shape} ${dark ? "bg-em-700" : "bg-em-300"}`}
+                        style={{ height: height(b.value) }}
+                      />
+                    )}
                   </button>
                 );
               })}
             </div>
-            </div>
-            <div className="flex-shrink-0 flex gap-1 mt-[5px]">
-            <span className="w-3 flex-shrink-0" aria-hidden />
-            <div
-              className={`relative flex-1 min-w-0 h-[13px] leading-[13px] text-ink/55 ${
-                hourly ? "text-[9px] min-[340px]:text-[10px]" : "text-[11px]"
-              }`}
-            >
+            <div className="flex-shrink-0 relative h-[13px] mt-[5px] text-[11px] leading-[13px] text-ink/55">
               {pickedBar ? (
-                <span className="absolute top-0 whitespace-nowrap text-[11px] text-ink font-medium" style={readoutAt(picked as number)}>
+                <span className="absolute top-0 whitespace-nowrap text-ink font-medium" style={readoutAt(picked as number)}>
                   {pickedBar.full} · <span className="num">{formatTaka(pickedBar.value)}</span>
                 </span>
-              ) : dense && !hourly ? (
+              ) : dense ? (
                 bars.map((b, i) =>
                   b.tick ? (
                     <span
@@ -701,13 +833,7 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
                   ) : null
                 )
               ) : (
-                <div
-                  className="grid text-center"
-                  style={{
-                    gridTemplateColumns: `repeat(${bars.length}, minmax(0, 1fr))`,
-                    columnGap: hourly ? 1 : 0,
-                  }}
-                >
+                <div className="grid text-center" style={{ gridTemplateColumns: `repeat(${bars.length}, minmax(0, 1fr))` }}>
                   {bars.map(b => (
                     <span key={b.key} className={b.tick === todayWord ? "text-ink font-medium" : ""}>
                       {b.tick}
@@ -716,89 +842,71 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
                 </div>
               )}
             </div>
-            </div>
-            <div className="flex-shrink-0 mt-[2px] text-right text-[10px] leading-[12px] text-ink/40 select-none" aria-hidden>
-              {isBn ? "Bere" : "Time"}
+            {/* Under the chart: what the light bars are, and how the counter has gone today */}
+            <div className="flex-shrink-0 h-[14px] mt-1.5 flex justify-between gap-3 text-xs leading-[14px] text-ink/55 whitespace-nowrap">
+              <span className="min-w-0 truncate">
+                {hasBefore && (
+                  <>
+                    <span className="inline-block w-[7px] h-[7px] rounded-[2px] bg-em-200 mr-[5px]" aria-hidden />
+                    {beforeWord}
+                    {pickedBar && pickedBar.before > 0 && (
+                      <>
+                        {" · "}
+                        <span className="num">{formatTaka(pickedBar.before)}</span>
+                      </>
+                    )}
+                  </>
+                )}
+              </span>
+              {shop && (
+                <button type="button" onClick={openSales} className="flex-shrink-0 cursor-pointer">
+                  {isBn
+                    ? `Tɔn ${tNum(shop.count)}${shop.last ? ` · ${shop.last}` : ""}`
+                    : `${tNum(shop.count)} ${shop.count === 1 ? "sale" : "sales"}${shop.last ? ` · last ${shop.last}` : ""}`}
+                </button>
+              )}
             </div>
           </div>
         </section>
 
-        {/* ---------- Today: money on hand, then who to collect from, what to buy, whom to pay ---------- */}
-        <section className="flex-shrink-0 border-t border-nv-100 pt-2">
+        {/* ---------- Today: who to collect from, what to buy, whom to pay, then the money on hand ---------- */}
+        <section className="flex-shrink-0 border-t border-nv-100 pt-3">
+          <div className="grid grid-cols-3">
+            {jobs.map(j => (
+              <JobRing
+                key={j.id}
+                verb={j.verb}
+                count={tNum(j.count)}
+                pieces={ringPieces(j.count, j.first)}
+                amount={j.amount}
+                note={j.note}
+                marked={j.first > 0}
+                size={jobFigure}
+                onClick={j.open}
+              />
+            ))}
+          </div>
+
           <button
             onClick={() => setScreen("cash")}
             aria-label={isBn ? "Sika" : "Money"}
-            className="w-full flex justify-between gap-3 cursor-pointer"
+            className="w-full mt-4 pt-3.5 border-t border-nv-100 flex items-center gap-5 text-left cursor-pointer"
           >
-            <span className={cell}>
-              <span className={`block ${label}`}>{isBn ? "Sika Pɔtee" : "Cash drawer"}</span>
-              <span className={`block ${moneyFigure}`}>{cashText}</span>
-            </span>
-            <span className={cell}>
-              <span className={`block ${label}`}>MoMo</span>
-              <span className={`block ${moneyFigure}`}>{momoText}</span>
-            </span>
-            <span className={cell}>
-              <span className={`block ${label}`}>Bank</span>
-              <span className={`block ${moneyFigure}`}>{bankText}</span>
+            <Ring size={84} stroke={8} gap={2} parts={moneyRows.map(m => ({ share: m.amount, tone: m.tone }))}>
+              {moneyTotalSize && <span className={`num font-medium text-ink ${moneyTotalSize}`}>{moneyTotalText}</span>}
+            </Ring>
+            <span className="flex-1 min-w-0 flex flex-col gap-2">
+              {moneyRows.map(m => (
+                <span key={m.id} className="flex items-baseline justify-between gap-3">
+                  <span className={`${label} flex items-center`}>
+                    <span className={`w-2 h-2 rounded-[2px] mr-1.5 flex-shrink-0 ${m.key}`} aria-hidden />
+                    <span className="truncate">{m.name}</span>
+                  </span>
+                  <span className="num font-medium text-[15px] leading-5 text-ink whitespace-nowrap">{formatTaka(m.amount)}</span>
+                </span>
+              ))}
             </span>
           </button>
-
-          <div className="mt-2.5 border-b border-nv-100">
-            {collect && (
-              <TodayRow
-                verb={isBn ? "Gye" : "Collect"}
-                name={
-                  isBn
-                    ? `Atɔfoɔ ${tNum(collect.owingCount)}`
-                    : `${tNum(collect.owingCount)} ${collect.owingCount === 1 ? "customer" : "customers"}`
-                }
-                note={isNaN(collect.days) ? undefined : `${isBn ? "" : "oldest "}${tNum(collect.days)}d`}
-                amount={formatTaka(collect.owedInAll)}
-                onClick={() => setScreen("dues")}
-              />
-            )}
-            {buy && (
-              <TodayRow
-                verb={isBn ? "Tɔ" : "Buy"}
-                name={
-                  isBn
-                    ? `Nnoɔma ${tNum(lowStock.length)}`
-                    : `${tNum(lowStock.length)} ${lowStock.length === 1 ? "item" : "items"}`
-                }
-                note={isBn ? "aka" : "left"}
-                amount={restockCost > 0 ? formatTaka(restockCost) : undefined}
-                onClick={() => setScreen("advisory")}
-              />
-            )}
-            {pay && (
-              <TodayRow
-                verb={isBn ? "Tua" : "Pay"}
-                name={
-                  isBn
-                    ? `Ka ${tNum(pay.billCount)}`
-                    : `${tNum(pay.billCount)} ${pay.billCount === 1 ? "bill" : "bills"}`
-                }
-                note={pay.label || undefined}
-                amount={formatTaka(pay.owedInAll)}
-                onClick={pay.open}
-              />
-            )}
-            {shop && (
-              <TodayRow
-                verb={isBn ? "Dukan" : "Shop"}
-                name={shop.last || ""}
-                note={isBn ? "Tɔn" : shop.count === 1 ? "sale" : "sales"}
-                amount={tNum(shop.count)}
-                onClick={openSales}
-              />
-            )}
-            {!collect && !buy && !pay && !shop && (
-              <div className="h-[37px] flex items-center text-[13px] text-ink/55" style={{ height: ROW_HEIGHT }}>
-                {isBn ? "Biribiara nhia ɛnnɛ" : "Nothing to collect, buy or pay today"}
-              </div>
-            )}
-          </div>
         </section>
 
         {/* ---------- Services ---------- */}
