@@ -74,6 +74,10 @@ export default function RestockSheet({ isOpen, onClose, lang }: RestockSheetProp
   // The stock bar is dragged to set how many came; while a drag lasts its scale stays put
   const barRef = useRef<HTMLDivElement>(null);
   const [dragScale, setDragScale] = useState<number | null>(null);
+  // The number shown above the line while the bar is touched, and a moment after
+  const [showValue, setShowValue] = useState(false);
+  const hideValueTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(hideValueTimer.current), []);
 
   const goods = useMemo(() => products.filter(p => p.type !== "service"), [products]);
   const product = goods.find(p => p.id === productId) || null;
@@ -197,12 +201,13 @@ export default function RestockSheet({ isOpen, onClose, lang }: RestockSheetProp
     : [];
 
   // The bar is the stock after this: dark for what is there now, light for what comes in.
-  // Dragging it sets how many came, in whole packs when the item has them. It reaches ten packs
-  // (or 50 units), twice the restock suggestion, or whatever was typed, if that is more.
+  // Dragging the line sets how many came, one at a time. It reaches five packs (or 50 units)
+  // or twice the restock suggestion, so a slow drag moves one by one; a bigger number typed
+  // under Other stretches it.
   const now = product ? Math.max(0, product.stock) : 0;
-  const step = pack || 1;
+  const pageStep = pack || 10;
   const reach = pack
-    ? Math.max(10, Math.ceil((2 * suggestion) / pack)) * pack
+    ? Math.max(5, Math.ceil((2 * suggestion) / pack)) * pack
     : Math.max(50, Math.ceil((2 * Math.max(suggestion, product?.min || 0)) / 10) * 10);
   const scale = dragScale ?? Math.max(now + Math.max(reach, amount), 1);
   const maxQty = Math.max(0, scale - now);
@@ -214,27 +219,35 @@ export default function RestockSheet({ isOpen, onClose, lang }: RestockSheetProp
     setQty(String(Math.min(maxQty, Math.max(0, n))));
     setCustomQty(false);
   };
-  /** The amount at a point on the bar, rounded to a whole step. */
+  /** The amount at a point on the bar, one unit at a time. */
   const dragTo = (clientX: number, s: number) => {
     const r = barRef.current?.getBoundingClientRect();
     if (!r || r.width <= 0) return;
     const units = ((clientX - r.left) / r.width) * s - now;
-    setQty(String(Math.min(s - now, Math.max(0, Math.round(units / step) * step))));
+    setQty(String(Math.min(s - now, Math.max(0, Math.round(units)))));
     setCustomQty(false);
   };
+  /** Shows the number by the line, then hides it a moment later. */
+  const showValueFor = (ms: number) => {
+    window.clearTimeout(hideValueTimer.current);
+    setShowValue(true);
+    hideValueTimer.current = window.setTimeout(() => setShowValue(false), ms);
+  };
   const onBarKey = (e: React.KeyboardEvent) => {
-    const by: Record<string, number> = { ArrowRight: step, ArrowUp: step, ArrowLeft: -step, ArrowDown: -step, PageUp: 5 * step, PageDown: -5 * step };
+    // Arrows move one at a time, Page Up and Page Down a whole pack (or ten)
+    const by: Record<string, number> = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: pageStep, PageDown: -pageStep };
     if (e.key in by) {
       // From the latest amount, so quick key repeats add up
       setQty(prev => {
         const current = Math.max(0, Math.floor(Number(prev) || 0));
-        return String(Math.min(maxQty, Math.max(0, Math.round((current + by[e.key]) / step) * step)));
+        return String(Math.min(maxQty, Math.max(0, current + by[e.key])));
       });
       setCustomQty(false);
     } else if (e.key === "Home") setAmount(0);
     else if (e.key === "End") setAmount(maxQty);
     else return;
     e.preventDefault();
+    showValueFor(1500);
   };
 
   const confirm = () => {
@@ -481,27 +494,51 @@ export default function RestockSheet({ isOpen, onClose, lang }: RestockSheetProp
                   aria-valuenow={Math.min(amount, maxQty)}
                   aria-valuetext={countText(amount)}
                   onPointerDown={e => {
-                    e.currentTarget.setPointerCapture(e.pointerId);
+                    try {
+                      // Keeps the drag going when the finger slides off the bar
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      /* a pointer the browser no longer tracks: the drag still works while over the bar */
+                    }
+                    window.clearTimeout(hideValueTimer.current);
+                    setShowValue(true);
                     setDragScale(scale);
                     dragTo(e.clientX, scale);
                   }}
                   onPointerMove={e => {
                     if (dragScale !== null) dragTo(e.clientX, dragScale);
                   }}
-                  onPointerUp={() => setDragScale(null)}
-                  onPointerCancel={() => setDragScale(null)}
+                  onPointerUp={() => {
+                    setDragScale(null);
+                    showValueFor(1500);
+                  }}
+                  onPointerCancel={() => {
+                    setDragScale(null);
+                    showValueFor(1500);
+                  }}
                   onKeyDown={onBarKey}
-                  className="group relative h-10 touch-none select-none cursor-pointer outline-none"
+                  className="group relative h-10 mt-5 touch-none select-none cursor-pointer outline-none"
                 >
                   <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-3 rounded-full bg-nv-100 overflow-hidden" aria-hidden>
                     <div className="absolute inset-y-0 left-0 bg-em-300" style={{ width: `${endAt}%` }} />
                     <div className="absolute inset-y-0 left-0 bg-em-700" style={{ width: `${nowAt}%` }} />
                   </div>
+                  {/* The handle: a line where what comes in ends */}
                   <span
-                    className="absolute top-1/2 w-6 h-6 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white border-2 border-em-700 shadow-sm group-focus-visible:ring-4 group-focus-visible:ring-em-200"
+                    className="absolute top-1/2 w-1 h-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-em-700 group-focus-visible:ring-4 group-focus-visible:ring-em-200"
                     style={{ left: `${endAt}%` }}
                     aria-hidden
                   />
+                  {/* How many came, above the line while the bar is touched */}
+                  {showValue && (
+                    <span
+                      className="num absolute -top-4 -translate-x-1/2 px-2 py-0.5 rounded-md bg-ink text-white text-xs leading-4 font-medium whitespace-nowrap pointer-events-none"
+                      style={{ left: `clamp(18px, ${endAt}%, calc(100% - 18px))` }}
+                      aria-hidden
+                    >
+                      {fmt(amount)}
+                    </span>
+                  )}
                 </div>
               </div>
 
