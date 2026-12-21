@@ -897,12 +897,15 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
             </Ring>
             <span className="flex-1 min-w-0 flex flex-col gap-2">
               {moneyRows.map(m => (
-                <span key={m.id} className="flex items-baseline justify-between gap-3">
-                  <span className={`${label} flex items-center`}>
+                <span key={m.id} className="flex items-baseline gap-3">
+                  <span className={`${label} flex min-w-0 flex-1 items-center`}>
                     <span className={`w-2 h-2 rounded-[2px] mr-1.5 flex-shrink-0 ${m.key}`} aria-hidden />
                     <span className="truncate">{m.name}</span>
                   </span>
-                  <span className="num font-medium text-[15px] leading-5 text-ink whitespace-nowrap">{formatTaka(m.amount)}</span>
+                  {/* Every amount opens at the same place, so a longer one grows to the right */}
+                  <span className="num min-w-[108px] flex-shrink-0 text-left font-medium text-[15px] leading-5 text-ink whitespace-nowrap">
+                    {formatTaka(m.amount)}
+                  </span>
                 </span>
               ))}
             </span>
