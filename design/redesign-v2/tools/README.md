@@ -37,3 +37,10 @@ The dark part of each job's graph is what comes first: debts older than 30 days 
 
 1. `node tools/snap.mjs "$PWD/now" tools/scn-settings.mjs`: retakes `now/settings-new.jpg` (as an iPhone, so "Install app" shows) and prints the shop's values.
 2. `node tools/render.mjs "$PWD" SettingsNew`: renders to `png/` and reports anything cut off.
+
+## New product
+
+`NewProduct.html` shows the New Product form as it is today next to three directions: A plain lines, B profit shown as you type, C two steps. All three use the bottom sheet the Restock and New purchase sheets already use. It is written by hand; the example is the demo shop's own Shito Pepper Sauce 350g.
+
+1. `node tools/snap.mjs "$PWD/now" tools/scn-newproduct.mjs`: retakes `now/new-product.jpg` and `now/stock-behind.jpg` and prints the demo products.
+2. `node tools/render.mjs "$PWD" NewProduct`: renders to `png/` and reports anything cut off.
