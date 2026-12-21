@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ChevronRight, Check } from "lucide-react";
+import type { ComponentType, ReactNode } from "react";
+import { ChevronRight, Check, Store, ReceiptText, Globe, Database, LogOut } from "lucide-react";
 import { BUSINESS_TYPES, GHANA_TAX_RATES, useApp } from "../context/AppContext";
 import { toast } from "../components/Toast";
 import BottomSheet from "../components/BottomSheet";
@@ -33,13 +34,41 @@ function Toggle({ on, onChange, label: aria }: { on: boolean; onChange: (v: bool
   );
 }
 
-function Row({ title, value, onClick, quiet }: { title: string; value?: string; onClick: () => void; quiet?: boolean }) {
+/** The icon a row may start with, drawn in the page's one green. */
+type RowIcon = ComponentType<{ size?: number; strokeWidth?: number }>;
+
+/** A phone with an arrow down into it: put the app on this phone. Drawn like the lucide icons beside it. */
+function InstallIcon({ size = 24, strokeWidth = 2 }: { size?: number; strokeWidth?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <rect x="6.5" y="2.5" width="11" height="19" rx="2" />
+      <path d="M12 7v7M9.5 11.5 12 14l2.5-2.5" />
+    </svg>
+  );
+}
+
+function Row({ title, value, onClick, quiet, icon: Icon }: { title: string; value?: string; onClick: () => void; quiet?: boolean; icon?: RowIcon }) {
   return (
     <button onClick={onClick} className="w-full min-h-12 py-3 flex items-center gap-3 border-b border-nv-100 text-left cursor-pointer">
+      {Icon && (
+        <span className="flex-shrink-0 text-em-700" aria-hidden>
+          <Icon size={20} strokeWidth={1.8} />
+        </span>
+      )}
       <span className="text-[15px] text-ink whitespace-nowrap flex-shrink-0">{title}</span>
       <span className="flex-1 min-w-0 text-[13px] text-ink/55 truncate text-right">{value || ""}</span>
       {!quiet && <ChevronRight size={15} className="text-ink/30 flex-shrink-0" />}
     </button>
+  );
+}
+
+/** A few rows under a short name of their own. */
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-1.5">
+      <h2 className={plain.section}>{title}</h2>
+      <div className={plain.list}>{children}</div>
+    </section>
   );
 }
 
@@ -150,20 +179,33 @@ export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
         <ChevronRight size={15} className="text-ink/30 flex-shrink-0" />
       </button>
 
-      <div className={plain.list}>
-        <Row title={isBn ? "Dukan" : "Shop"} value={businessTypeText} onClick={openShop} />
-        <Row title="App" value={lang === "bn" ? "Twi" : "English"} onClick={() => setSheet("app")} />
+      {/* What belongs to the shop: it prints on every receipt */}
+      <Group title={isBn ? "Wo dukan" : "Your shop"}>
+        <Row icon={Store} title={isBn ? "Dukan" : "Shop"} value={businessTypeText} onClick={openShop} />
         <Row
+          icon={ReceiptText}
           title={isBn ? "Rasiid & takisi" : "Receipts & tax"}
           value={settings.vatRegistered ? (isBn ? "VAT wɔ so" : "VAT on") : isBn ? "VAT nni so" : "VAT off"}
           onClick={() => setSheet("tax")}
         />
-        <Row title={isBn ? "Nsɛm" : "Data"} value="Backup" onClick={() => setSheet("data")} />
-        {installMode && <Row title={isBn ? "Fa app no hyɛ so" : "Install app"} onClick={() => window.dispatchEvent(new Event(OPEN_INSTALL_EVENT))} />}
-      </div>
+      </Group>
+
+      {/* What belongs to this phone: language, sounds, the backup file, the app itself */}
+      <Group title={isBn ? "Saa fon yi" : "This phone"}>
+        <Row icon={Globe} title="App" value={lang === "bn" ? "Twi" : "English"} onClick={() => setSheet("app")} />
+        <Row icon={Database} title={isBn ? "Nsɛm" : "Data"} value="Backup" onClick={() => setSheet("data")} />
+        {installMode && (
+          <Row
+            icon={InstallIcon}
+            title={isBn ? "Fa app no hyɛ so" : "Install app"}
+            onClick={() => window.dispatchEvent(new Event(OPEN_INSTALL_EVENT))}
+          />
+        )}
+      </Group>
 
       {onLogout && (
-        <button onClick={onLogout} className="self-start text-[15px] text-ink/55 hover:text-ink cursor-pointer">
+        <button onClick={onLogout} className="self-start flex items-center gap-3 text-[15px] text-ink/55 hover:text-ink cursor-pointer">
+          <LogOut size={20} strokeWidth={1.8} className="flex-shrink-0" aria-hidden />
           {isBn ? "Pue" : "Sign out"}
         </button>
       )}

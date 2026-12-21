@@ -30,3 +30,24 @@ The demo data is deterministic for a given day, so step 1 gives the same figures
 The dark part of each job's graph is what comes first: debts older than 30 days (the same line as the credit-aging alert), items the restock advice calls urgent, and bills that are late or due today.
 
 `snap.mjs` and the render scripts carry the Mac path to Chrome and port 8443 at the top. On another machine, change those two lines locally before running them.
+
+## Settings, new directions
+
+`SettingsNew.html` shows Settings as it is today next to three new directions: A icon list, B switches on the page, C receipt preview. It is written by hand with the demo shop's own values. The header and tab bar in every phone are cut from today's screenshot, so only the page between them changes.
+
+1. `node tools/snap.mjs "$PWD/now" tools/scn-settings.mjs`: retakes `now/settings-new.jpg` (as an iPhone, so "Install app" shows) and prints the shop's values.
+2. `node tools/render.mjs "$PWD" SettingsNew`: renders to `png/` and reports anything cut off.
+
+## New product
+
+`NewProduct.html` shows the New Product form as it is today next to three directions: A plain lines, B profit shown as you type, C two steps. All three use the bottom sheet the Restock and New purchase sheets already use. It is written by hand; the example is the demo shop's own Shito Pepper Sauce 350g.
+
+1. `node tools/snap.mjs "$PWD/now" tools/scn-newproduct.mjs`: retakes `now/new-product.jpg` and `now/stock-behind.jpg` and prints the demo products.
+2. `node tools/render.mjs "$PWD" NewProduct`: renders to `png/` and reports anything cut off.
+
+## Restock
+
+`Restock.html` shows what pressing Restock does today (it opens New Product, and the real Restock sheet records only a count) next to three ways to record a delivery: A one item on one sheet, B stock level first, C the delivery note. All three add what a paid delivery needs and the sheet lacks today: the cost, the supplier and how it was paid. It is written by hand; every figure is the demo shop's own (Ideal Milk 160g from Nestlé Ghana Ltd).
+
+1. `node tools/snap.mjs "$PWD/now" tools/scn-restock.mjs`: retakes `now/restock-today.jpg` and prints the low-stock advice, suppliers, past purchases and accounts.
+2. `node tools/render.mjs "$PWD" Restock`: renders to `png/` and reports anything cut off.

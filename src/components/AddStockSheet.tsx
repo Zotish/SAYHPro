@@ -348,43 +348,32 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
             </div>
 
             {scan.status === "live" && (
-              <>
-                {/* Camera controls */}
-                <div className="grid grid-cols-3 items-center">
-                  <button
-                    onClick={() => fileRef.current?.click()}
-                    className="justify-self-start flex flex-col items-center gap-1 text-ink cursor-pointer"
-                  >
-                    <span className="w-12 h-12 rounded-full bg-nv-100 hover:bg-nv-200 flex items-center justify-center">
-                      <ImageUp size={20} />
-                    </span>
-                    <span className="text-[11px] font-medium text-ink/70">{isBn ? "Mfoni" : "Upload"}</span>
-                  </button>
-                  <button
-                    onClick={capture}
-                    disabled={cameraState !== "on"}
-                    aria-label={isBn ? "Twa mfoni" : "Capture"}
-                    className="justify-self-center w-[72px] h-[72px] rounded-full border-4 border-em-200 bg-em-700 hover:bg-em-800 active:scale-95 disabled:bg-nv-300 disabled:border-nv-200 text-white flex items-center justify-center shadow-lg shadow-em-700/25 transition-transform cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <Camera size={26} />
-                  </button>
-                  <button onClick={() => setStep("list")} className="justify-self-end flex flex-col items-center gap-1 text-ink cursor-pointer">
-                    <span className="w-12 h-12 rounded-full bg-nv-100 hover:bg-nv-200 flex items-center justify-center">
-                      <Search size={20} />
-                    </span>
-                    <span className="text-[11px] font-medium text-ink/70">{isBn ? "Hwehwɛ" : "Search"}</span>
-                  </button>
-                </div>
-
-                <div className="flex items-start gap-2.5 p-3 rounded-xl bg-nv-50 border border-nv-200">
-                  <ScanBarcode size={16} className="text-ink/60 flex-shrink-0 mt-0.5" />
-                  <p className="text-xs text-ink/65 leading-relaxed">
-                    {isBn
-                      ? "Barcode no yɛ ntɛm sen biara. Sɛ biribiara nni hɔ a, twa adeɛ no anim mfoni — AI bɛkenkan ne din."
-                      : "A barcode is fastest. No barcode? Capture the front of the pack — AI reads the brand name and finds it in your items."}
-                  </p>
-                </div>
-              </>
+              /* Camera controls */
+              <div className="grid grid-cols-3 items-center">
+                <button
+                  onClick={() => fileRef.current?.click()}
+                  className="justify-self-start flex flex-col items-center gap-1 text-ink cursor-pointer"
+                >
+                  <span className="w-12 h-12 rounded-full bg-nv-100 hover:bg-nv-200 flex items-center justify-center">
+                    <ImageUp size={20} />
+                  </span>
+                  <span className="text-[11px] font-medium text-ink/70">{isBn ? "Mfoni" : "Upload"}</span>
+                </button>
+                <button
+                  onClick={capture}
+                  disabled={cameraState !== "on"}
+                  aria-label={isBn ? "Twa mfoni" : "Capture"}
+                  className="justify-self-center w-[72px] h-[72px] rounded-full border-4 border-em-200 bg-em-700 hover:bg-em-800 active:scale-95 disabled:bg-nv-300 disabled:border-nv-200 text-white flex items-center justify-center shadow-lg shadow-em-700/25 transition-transform cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <Camera size={26} />
+                </button>
+                <button onClick={() => setStep("list")} className="justify-self-end flex flex-col items-center gap-1 text-ink cursor-pointer">
+                  <span className="w-12 h-12 rounded-full bg-nv-100 hover:bg-nv-200 flex items-center justify-center">
+                    <Search size={20} />
+                  </span>
+                  <span className="text-[11px] font-medium text-ink/70">{isBn ? "Hwehwɛ" : "Search"}</span>
+                </button>
+              </div>
             )}
 
             {scan.status === "matches" && (
