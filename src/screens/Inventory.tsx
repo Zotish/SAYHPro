@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Search, Download, AlertTriangle, X, RotateCcw, Plus, Minus, ArrowRight, Sparkles, ChevronRight, PackagePlus } from "lucide-react";
 import { useApp, Product } from "../context/AppContext";
 import AddStockSheet from "../components/AddStockSheet";
+import RestockSheet from "../components/RestockSheet";
 import ProductThumb from "../components/ProductThumb";
 import DonutBreakdown from "../components/DonutBreakdown";
 import { toast } from "../components/Toast";
@@ -21,10 +22,13 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
   const [adjustQty, setAdjustQty] = useState("");
   const [adjustReason, setAdjustReason] = useState("");
 
-  // Restock — add quantity to an existing product (AddStockSheet). A delivery is
-  // recorded as a purchase; a return or a count fix only moves the stock.
+  // Restock — add quantity to an existing product (AddStockSheet).
+  // Reuses adjustStock rather than duplicating the adjustment logic.
   // undefined = closed, null = open on the item picker, number = open for that item
   const [addStockFor, setAddStockFor] = useState<number | null | undefined>(undefined);
+
+  // The Restock button's sheet: pick the item, see the stock level, save a delivery as a purchase (no camera)
+  const [restockOpen, setRestockOpen] = useState(false);
 
   // New Product — goods with stock, or a service (tailoring, repairs…) with no stock
   const emptyItem = { type: "goods" as "goods" | "service", name: "", category: "", buyPrice: "", sellPrice: "", stock: "", min: "5", unit: "pcs", packSize: "" };
@@ -124,15 +128,14 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
     <div className="p-3 sm:p-6 space-y-3 sm:space-y-5 pb-6 lg:pb-8">
       {/* Actions — the phone app bar (Layout) carries back + title. */}
       <div className="flex items-center gap-2 sm:justify-end">
-        {/* Restock is the main job here, so it is the green button; each button opens its own sheet */}
         <button
-          onClick={() => setAddStockFor(null)}
+          onClick={() => setRestockOpen(true)}
           className="flex-1 sm:flex-none h-11 sm:h-9 px-4 flex items-center justify-center gap-1.5 bg-em-700 hover:bg-em-800 active:bg-em-900 text-white rounded-xl text-sm font-bold shadow-xs transition-fast cursor-pointer whitespace-nowrap sm:order-3"
         >
           <PackagePlus size={17} /> {isBn ? "San fa ka ho" : "Restock"}
         </button>
         <button
-          onClick={() => setNewItem({ ...emptyItem })}
+          onClick={() => setAddStockFor(null)}
           className="flex-1 sm:flex-none h-11 sm:h-9 px-4 flex items-center justify-center gap-1.5 bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink rounded-xl text-sm font-semibold transition-fast cursor-pointer whitespace-nowrap sm:order-2"
         >
           <Plus size={16} /> {isBn ? "Adeɛ foforɔ" : "New Product"}
@@ -564,6 +567,9 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
           </form>
         </div>
       )}
+
+      {/* Restock — opened by the green Restock button */}
+      <RestockSheet isOpen={restockOpen} onClose={() => setRestockOpen(false)} lang={lang} />
 
       {/* Add stock — pick an item (search / barcode), enter quantity, confirm */}
       <AddStockSheet
