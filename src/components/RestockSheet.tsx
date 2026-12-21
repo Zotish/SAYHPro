@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { X, Search, ChevronRight, ArrowLeft, Minus, Plus } from "lucide-react";
 import { useApp, Product } from "../context/AppContext";
-import { calculateRestockAdvisory, productSalesRate } from "../utils/erpCalculations";
+import { calculateRestockAdvisory } from "../utils/erpCalculations";
 import ProductThumb from "./ProductThumb";
 
 interface RestockSheetProps {
@@ -12,10 +12,10 @@ interface RestockSheetProps {
 
 type Reason = "purchase" | "return" | "correction";
 
-const REASONS: Array<{ id: Reason; label: string; labelBn: string; note: string; after: string; added: string; addedBn: string }> = [
-  { id: "purchase", label: "Delivery", labelBn: "Nneɛma foforɔ", note: "Stock received", after: "After this delivery", added: "coming", addedBn: "reba" },
-  { id: "return", label: "Return", labelBn: "Wɔde asan aba", note: "Customer return", after: "After this return", added: "returned", addedBn: "asan aba" },
-  { id: "correction", label: "Count fix", labelBn: "Akontaa nsiesie", note: "Stock count correction", after: "After the count fix", added: "added", addedBn: "aka ho" },
+const REASONS: Array<{ id: Reason; label: string; labelBn: string; note: string }> = [
+  { id: "purchase", label: "Delivery", labelBn: "Nneɛma foforɔ", note: "Stock received" },
+  { id: "return", label: "Return", labelBn: "Wɔde asan aba", note: "Customer return" },
+  { id: "correction", label: "Count fix", labelBn: "Akontaa nsiesie", note: "Stock count correction" },
 ];
 
 /** A delivery not paid for yet: owed to the supplier. Any other value is the account it was paid from. */
@@ -71,6 +71,9 @@ export default function RestockSheet({ isOpen, onClose, lang }: RestockSheetProp
   const [editingMoney, setEditingMoney] = useState(false);
   // What Add was missing when it opened the money details
   const [moneyNeed, setMoneyNeed] = useState<"cost" | "supplier" | null>(null);
+  // The stock bar is dragged to set how many came; while a drag lasts its scale stays put
+  const barRef = useRef<HTMLDivElement>(null);
+  const [dragScale, setDragScale] = useState<number | null>(null);
 
   const goods = useMemo(() => products.filter(p => p.type !== "service"), [products]);
   const product = goods.find(p => p.id === productId) || null;
@@ -126,9 +129,6 @@ export default function RestockSheet({ isOpen, onClose, lang }: RestockSheetProp
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [isOpen, onClose]);
-
-  // How fast the item sells, for how long the stock lasts
-  const ratePerDay = useMemo(() => (product ? productSalesRate(product, sales, 30).ratePerDay : 0), [product, sales]);
 
   if (!isOpen) return null;
 
@@ -196,13 +196,46 @@ export default function RestockSheet({ isOpen, onClose, lang }: RestockSheetProp
       : quickAmounts([10, 20, 50], suggestion)
     : [];
 
-  // The bar: what is there now, what comes in, and the minimum, on one scale
-  const scale = product ? Math.max(after, product.min, 1) : 1;
-  const minAt = product && product.min > 0 ? (product.min / scale) * 100 : null;
-  // "min 20" sits at its mark when there is room; near either end it joins the "now" label instead
-  const minAtMark = minAt !== null && minAt >= 16 && minAt <= 70;
-  const lastsDays = ratePerDay > 0 ? Math.round(after / ratePerDay) : null;
+  // The bar is the stock after this: dark for what is there now, light for what comes in.
+  // Dragging it sets how many came, in whole packs when the item has them. It reaches ten packs
+  // (or 50 units), twice the restock suggestion, or whatever was typed, if that is more.
+  const now = product ? Math.max(0, product.stock) : 0;
+  const step = pack || 1;
+  const reach = pack
+    ? Math.max(10, Math.ceil((2 * suggestion) / pack)) * pack
+    : Math.max(50, Math.ceil((2 * Math.max(suggestion, product?.min || 0)) / 10) * 10);
+  const scale = dragScale ?? Math.max(now + Math.max(reach, amount), 1);
+  const maxQty = Math.max(0, scale - now);
+  const nowAt = (now / scale) * 100;
+  const endAt = (Math.min(scale, now + amount) / scale) * 100;
   const afterWord = product ? unitWord(product.unit, after) : "";
+
+  const setAmount = (n: number) => {
+    setQty(String(Math.min(maxQty, Math.max(0, n))));
+    setCustomQty(false);
+  };
+  /** The amount at a point on the bar, rounded to a whole step. */
+  const dragTo = (clientX: number, s: number) => {
+    const r = barRef.current?.getBoundingClientRect();
+    if (!r || r.width <= 0) return;
+    const units = ((clientX - r.left) / r.width) * s - now;
+    setQty(String(Math.min(s - now, Math.max(0, Math.round(units / step) * step))));
+    setCustomQty(false);
+  };
+  const onBarKey = (e: React.KeyboardEvent) => {
+    const by: Record<string, number> = { ArrowRight: step, ArrowUp: step, ArrowLeft: -step, ArrowDown: -step, PageUp: 5 * step, PageDown: -5 * step };
+    if (e.key in by) {
+      // From the latest amount, so quick key repeats add up
+      setQty(prev => {
+        const current = Math.max(0, Math.floor(Number(prev) || 0));
+        return String(Math.min(maxQty, Math.max(0, Math.round((current + by[e.key]) / step) * step)));
+      });
+      setCustomQty(false);
+    } else if (e.key === "Home") setAmount(0);
+    else if (e.key === "End") setAmount(maxQty);
+    else return;
+    e.preventDefault();
+  };
 
   const confirm = () => {
     if (!product || amount <= 0) return;
@@ -420,49 +453,55 @@ export default function RestockSheet({ isOpen, onClose, lang }: RestockSheetProp
                   className="w-10 h-10 rounded-[10px] object-contain bg-white p-1 border border-nv-200 flex-shrink-0"
                   sizeClass="text-xl"
                 />
-                <div className="flex-1 min-w-0">
-                  <div className="text-[15px] font-medium text-ink truncate">{isBn ? product.nameBn : product.name}</div>
-                  <div className="text-[13px] text-ink/55 truncate mt-0.5">
-                    {product.category}
-                    {pack ? (isBn ? ` · ${tNum(pack)} wɔ ${packWord(1)} mu` : ` · ${tNum(pack)} in a ${packWord(1)}`) : ""}
-                  </div>
-                </div>
+                <div className="flex-1 min-w-0 text-[15px] font-medium text-ink truncate">{isBn ? product.nameBn : product.name}</div>
                 <button type="button" onClick={back} className="text-[13px] font-medium text-em-700 hover:text-em-800 cursor-pointer flex-shrink-0">
                   {isBn ? "Sesa" : "Change"}
                 </button>
               </div>
 
-              {/* The stock after this, as one bar: now, what comes in, and the minimum */}
-              <div className="space-y-2">
-                <div className="flex items-baseline justify-between gap-3 text-[13px] text-ink/55">
-                  <span className="truncate">{isBn ? "Akyire yi" : why.after}</span>
-                  {lastsDays !== null && <span className="num whitespace-nowrap">{lastsText(lastsDays)}</span>}
-                </div>
-                <div className="num text-[22px] leading-7 font-medium text-ink">
-                  {fmt(after)}
-                  {afterWord ? ` ${afterWord}` : isBn ? "" : " in stock"}
-                </div>
-                <div className="relative h-3 flex gap-0.5" aria-hidden>
-                  {product.stock > 0 && <span className="block h-full rounded-[3px] bg-em-700" style={{ flex: product.stock }} />}
-                  {amount > 0 && <span className="block h-full rounded-[3px] bg-em-300" style={{ flex: amount }} />}
-                  {scale > after && <span className="block h-full rounded-[3px] bg-nv-100" style={{ flex: scale - after }} />}
-                  {minAt !== null && <span className="absolute -top-1 -bottom-1 w-0.5 rounded-full bg-ink" style={{ left: `calc(${minAt}% - 1px)` }} />}
-                </div>
-                <div className="relative h-4 text-xs leading-4 text-ink/55 whitespace-nowrap">
-                  <span className="num absolute left-0 top-0">
-                    {fmt(product.stock)} {isBn ? "seesei" : "now"}
-                    {minAt !== null && !minAtMark ? ` · min ${fmt(product.min)}` : ""}
+              {/* The stock after this, and the bar you drag to set how many came */}
+              <div className="space-y-1.5">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="num text-[22px] leading-7 font-medium text-ink truncate">
+                    {fmt(after)}
+                    {afterWord ? ` ${afterWord}` : ""}
                   </span>
-                  {minAtMark && (
-                    <span className="num absolute top-0" style={{ left: `calc(${minAt}% + 6px)` }}>
-                      min {fmt(product.min)}
-                    </span>
-                  )}
-                  {amount > 0 && (
-                    <span className="num absolute right-0 top-0">
-                      +{fmt(amount)} {isBn ? why.addedBn : why.added}
-                    </span>
-                  )}
+                  <span className="num text-[13px] text-ink/55 whitespace-nowrap">
+                    {fmt(now)}
+                    {amount > 0 ? ` + ${fmt(amount)}` : ""}
+                  </span>
+                </div>
+                <div
+                  ref={barRef}
+                  role="slider"
+                  tabIndex={0}
+                  aria-label={isBn ? "Dodoɔ a aba" : "How many came"}
+                  aria-valuemin={0}
+                  aria-valuemax={maxQty}
+                  aria-valuenow={Math.min(amount, maxQty)}
+                  aria-valuetext={countText(amount)}
+                  onPointerDown={e => {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    setDragScale(scale);
+                    dragTo(e.clientX, scale);
+                  }}
+                  onPointerMove={e => {
+                    if (dragScale !== null) dragTo(e.clientX, dragScale);
+                  }}
+                  onPointerUp={() => setDragScale(null)}
+                  onPointerCancel={() => setDragScale(null)}
+                  onKeyDown={onBarKey}
+                  className="group relative h-10 touch-none select-none cursor-pointer outline-none"
+                >
+                  <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-3 rounded-full bg-nv-100 overflow-hidden" aria-hidden>
+                    <div className="absolute inset-y-0 left-0 bg-em-300" style={{ width: `${endAt}%` }} />
+                    <div className="absolute inset-y-0 left-0 bg-em-700" style={{ width: `${nowAt}%` }} />
+                  </div>
+                  <span
+                    className="absolute top-1/2 w-6 h-6 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white border-2 border-em-700 shadow-sm group-focus-visible:ring-4 group-focus-visible:ring-em-200"
+                    style={{ left: `${endAt}%` }}
+                    aria-hidden
+                  />
                 </div>
               </div>
 
@@ -551,8 +590,8 @@ export default function RestockSheet({ isOpen, onClose, lang }: RestockSheetProp
                       {costEach > 0 ? (isBn ? `${formatTaka(costEach)} biara` : `${formatTaka(costEach)} each`) : isBn ? "Ka boɔ no" : "Add the cost"}
                       {" · "}
                       {payFrom === CREDIT || !payAccount
-                        ? isBn ? "bosea" : "on credit"
-                        : isBn ? `firii ${accountName(payAccount)}` : `paid from ${accountName(payAccount)}`}
+                        ? isBn ? "Bosea" : "On credit"
+                        : accountName(payAccount)}
                     </span>
                   </span>
                   <ChevronRight size={15} className="text-ink/30 flex-shrink-0" />
