@@ -44,3 +44,10 @@ The dark part of each job's graph is what comes first: debts older than 30 days 
 
 1. `node tools/snap.mjs "$PWD/now" tools/scn-newproduct.mjs`: retakes `now/new-product.jpg` and `now/stock-behind.jpg` and prints the demo products.
 2. `node tools/render.mjs "$PWD" NewProduct`: renders to `png/` and reports anything cut off.
+
+## Restock
+
+`Restock.html` shows what pressing Restock does today (it opens New Product, and the real Restock sheet records only a count) next to three ways to record a delivery: A one item on one sheet, B stock level first, C the delivery note. All three add what a paid delivery needs and the sheet lacks today: the cost, the supplier and how it was paid. It is written by hand; every figure is the demo shop's own (Ideal Milk 160g from Nestlé Ghana Ltd).
+
+1. `node tools/snap.mjs "$PWD/now" tools/scn-restock.mjs`: retakes `now/restock-today.jpg` and prints the low-stock advice, suppliers, past purchases and accounts.
+2. `node tools/render.mjs "$PWD" Restock`: renders to `png/` and reports anything cut off.
