@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  X, Search, ChevronRight, ArrowLeft, ArrowRight, Minus, Plus, PackageCheck, Camera, ImageUp,
+  X, Search, ChevronRight, ChevronDown, ArrowLeft, Minus, Plus, Camera, ImageUp,
   RotateCcw, Sparkles, ScanBarcode, CameraOff, Loader2, Check,
 } from "lucide-react";
-import { useApp, Product } from "../context/AppContext";
+import { useApp, Product, cleanProductName } from "../context/AppContext";
 import ProductThumb from "./ProductThumb";
 import {
   barcodeDetectorAvailable, detectBarcode, matchBarcode, matchProductsFromText, readLabelText, warmUpLabelReader, ProductMatch,
 } from "../utils/productRecognition";
+import { calculateRestockAdvisory, normalizeItemName, productSalesRate } from "../utils/erpCalculations";
+import { shortName } from "../utils/avatar";
 
 interface AddStockSheetProps {
   isOpen: boolean;
@@ -19,17 +21,44 @@ interface AddStockSheetProps {
 
 type Reason = "purchase" | "return" | "correction";
 type Step = "camera" | "list";
+type PayMode = "full" | "part" | "credit";
 type ScanState =
   | { status: "live" }
   | { status: "reading"; photo: string; pct: number }
   | { status: "matches"; photo: string; matches: ProductMatch<Product>[] }
   | { status: "none"; photo: string; message?: string };
 
-const REASONS: Array<{ id: Reason; label: string; labelBn: string; note: string }> = [
-  { id: "purchase", label: "New delivery", labelBn: "Nneɛma foforɔ", note: "Stock received" },
-  { id: "return", label: "Customer return", labelBn: "Wɔde asan aba", note: "Customer return" },
-  { id: "correction", label: "Count fix", labelBn: "Akontaa nsiesie", note: "Stock count correction" },
+/** `added` names the units that come in, under the stock bar: "+96 coming". */
+const REASONS: Array<{ id: Reason; label: string; labelBn: string; note: string; after: string; added: string }> = [
+  { id: "purchase", label: "Delivery", labelBn: "Nneɛma foforɔ", note: "Stock received", after: "After this delivery", added: "coming" },
+  { id: "return", label: "Return", labelBn: "Wɔde asan aba", note: "Customer return", after: "After the return", added: "back" },
+  { id: "correction", label: "Count fix", labelBn: "Akontaa nsiesie", note: "Stock count correction", after: "After the count fix", added: "found" },
 ];
+
+const PAY_MODES: Array<{ id: PayMode; label: string; labelBn: string }> = [
+  { id: "full", label: "Paid in full", labelBn: "Wɔatua nyinaa" },
+  { id: "part", label: "Part paid", labelBn: "Wɔatua fa" },
+  { id: "credit", label: "On credit", labelBn: "Bosea" },
+];
+
+/** "carton" → "cartons", "box" → "boxes", "battery" → "batteries" */
+const plural = (word: string) =>
+  /(s|x|z|ch|sh)$/i.test(word) ? `${word}es` : /[^aeiou]y$/i.test(word) ? `${word.slice(0, -1)}ies` : `${word}s`;
+
+/** Units that are written the same for one and for many. */
+const SHORT_UNITS = new Set(["pcs", "pc", "kg", "g", "l", "ml", "ltr"]);
+
+/**
+ * What the stock is counted in, for a number: "160g Tin" → "tins", "5kg Bag" → "bags".
+ * Null when the unit is only a size ("1kg", "5L"): the number then says "in stock".
+ */
+const unitWord = (unit: string | undefined, n: number) => {
+  const words = (unit || "").trim().split(/\s+/).filter(w => /^[a-z]+$/i.test(w));
+  const last = words[words.length - 1]?.toLowerCase();
+  if (!last) return null;
+  if (SHORT_UNITS.has(last)) return last;
+  return n === 1 ? last : plural(last);
+};
 
 const STATUS_DOT: Record<string, string> = {
   "in-stock": "bg-em-600",
@@ -54,12 +83,16 @@ function toCanvas(source: HTMLVideoElement | HTMLImageElement): HTMLCanvasElemen
 /**
  * Add stock to an item you already sell. Opens on the camera: a barcode is
  * picked up live, or capture/upload a photo and the label text is read (AI
- * OCR) and matched to your items. You confirm the match, enter how many
- * arrived, and see the new stock level before saving. Search by name is
- * always one tap away.
+ * OCR) and matched to your items. Search by name is always one tap away.
+ *
+ * Then the stock level comes first: one bar for what is on the shelf, what
+ * comes in and the minimum, with carton picks for how many. A delivery is
+ * saved as a purchase, so the cost, the supplier and how it was paid go into
+ * the books; they start as the item's last purchase and change in one tap.
+ * A customer return or a count fix only moves the stock.
  */
 export default function AddStockSheet({ isOpen, onClose, lang, initialProductId = null }: AddStockSheetProps) {
-  const { products, adjustStock, tNum } = useApp();
+  const { products, sales, purchases, suppliers, accounts, adjustStock, addPurchase, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [step, setStep] = useState<Step>("camera");
@@ -70,20 +103,63 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
   const [query, setQuery] = useState("");
   const [qty, setQty] = useState("");
   const [reason, setReason] = useState<Reason>("purchase");
+  /** The exact-amount box under the carton picks is open */
+  const [exact, setExact] = useState(false);
+  // What a delivery cost and how it was paid
+  const [cost, setCost] = useState("");
+  const [supplierName, setSupplierName] = useState("");
+  const [payMode, setPayMode] = useState<PayMode>("full");
+  const [partAmount, setPartAmount] = useState("");
+  const [accountId, setAccountId] = useState("cash");
+  /** The payment details are open in place of the stock level */
+  const [editingMoney, setEditingMoney] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const qtyRef = useRef<HTMLInputElement>(null);
   const liveBarcode = useMemo(() => barcodeDetectorAvailable(), []);
 
   const goods = useMemo(() => products.filter(p => p.type !== "service"), [products]);
   const product = goods.find(p => p.id === productId) || null;
 
   const defaultQty = (p: Product) => (p.packSize && p.packSize > 1 ? p.packSize : Math.max(10, p.min || 10));
+  /** What the restock advice would order now (whole cartons), else one carton or ten. */
+  const suggestedQty = (p: Product) => {
+    const advice = calculateRestockAdvisory({ products: [p], sales })[0];
+    return advice && (advice.tier === "urgent" || advice.tier === "soon") && advice.suggestedQty > 0 ? advice.suggestedQty : defaultQty(p);
+  };
+  /**
+   * Who this item came from last time, so a delivery starts with the same supplier.
+   * Names are compared the way the app shows them ("Ideal Evaporated Milk 160g" is
+   * "Ideal Milk 160g"), whatever the case or punctuation.
+   */
+  const sameItem = (a: string, b: string) => normalizeItemName(cleanProductName(a)) === normalizeItemName(cleanProductName(b));
+  const lastSupplierFor = (p: Product) => {
+    let last: { supplier: string; at: number } | null = null;
+    for (const order of purchases) {
+      if (!order.items.some(i => sameItem(i.product, p.name))) continue;
+      const at = Date.parse(order.createdAt || order.date) || 0;
+      if (!last || at > last.at) last = { supplier: order.supplier, at };
+    }
+    return last?.supplier || "";
+  };
+  /** A new item on the sheet starts from its last delivery: amount, cost, supplier, paid from the cash drawer. */
+  const startWith = (p: Product) => {
+    setQty(String(suggestedQty(p)));
+    setExact(false);
+    // Money reads as money: 9.5 starts as "9.50"
+    setCost(p.buyPrice > 0 ? (Number.isInteger(p.buyPrice) ? String(p.buyPrice) : p.buyPrice.toFixed(2)) : "");
+    setSupplierName(lastSupplierFor(p));
+    setPayMode("full");
+    setPartAmount("");
+    setAccountId((accounts.find(a => a.id === "cash") || accounts[0])?.id || "cash");
+    setEditingMoney(false);
+  };
   const choose = (p: Product, via: "barcode" | "label" | null) => {
     setProductId(p.id);
     setFoundVia(via);
-    setQty(String(defaultQty(p)));
+    startWith(p);
   };
 
   // Reset every time the sheet opens
@@ -97,7 +173,12 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
     setProductId(initialProductId);
     if (initialProductId == null) warmUpLabelReader();
     const p = goods.find(x => x.id === initialProductId);
-    setQty(p ? String(defaultQty(p)) : "");
+    if (p) startWith(p);
+    else {
+      setQty("");
+      setExact(false);
+      setEditingMoney(false);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialProductId]);
 
@@ -213,16 +294,50 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
   const amount = Math.max(0, Math.floor(Number(qty) || 0));
   const after = product ? product.stock + amount : 0;
   const fmt = (n: number) => tNum(Math.round(n * 10) / 10);
+  const r = REASONS.find(x => x.id === reason)!;
+  const isDelivery = reason === "purchase";
+
+  // How long the shelf lasts at the item's selling rate (the same rule as the restock advice)
+  const ratePerDay = useMemo(() => (product ? productSalesRate(product, sales).ratePerDay : 0), [product, sales]);
+  const lastsDays = ratePerDay > 0 ? Math.round(after / ratePerDay) : null;
+  const suggestion = useMemo(() => (product ? suggestedQty(product) : 0), [product, sales]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- The delivery's money ----
+  const costEach = Math.max(0, Number(cost) || 0);
+  const total = Math.round(amount * costEach * 100) / 100;
+  const paidNow = payMode === "full" ? total : payMode === "credit" ? 0 : Math.min(total, Math.max(0, Number(partAmount) || 0));
+  const owed = Math.round((total - paidNow) * 100) / 100;
+  const supplier = supplierName.trim();
+  const account = accounts.find(a => a.id === accountId);
+  /** Everything a purchase needs is filled in */
+  const moneyReady = costEach > 0 && !!supplier && (payMode !== "part" || paidNow > 0);
 
   const confirm = () => {
     if (!product || amount <= 0) return;
-    const r = REASONS.find(x => x.id === reason)!;
-    adjustStock(product.id, amount, foundVia ? `${r.note} (scanned)` : r.note);
+    if (!isDelivery) {
+      adjustStock(product.id, amount, foundVia ? `${r.note} (scanned)` : r.note);
+      onClose();
+      return;
+    }
+    // A delivery missing its cost or supplier opens the payment details instead of saving half of it
+    if (!moneyReady) {
+      setEditingMoney(true);
+      return;
+    }
+    addPurchase({
+      supplier,
+      date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+      items: [{ product: product.name, qty: amount, cost: costEach }],
+      paid: paidNow,
+      paymentMethod: accountId,
+    });
     onClose();
   };
 
   const back = () => {
-    if (product) {
+    if (editingMoney) {
+      setEditingMoney(false);
+    } else if (product) {
       setProductId(null);
       setFoundVia(null);
       if (step === "camera") setScan({ status: "live" });
@@ -234,13 +349,23 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
 
   if (!isOpen) return null;
 
-  const quick = product
-    ? product.packSize && product.packSize > 1
-      ? [1, 2, 5].map(n => ({ value: n * product.packSize!, label: `${n} ${product.packLabel || (isBn ? "bɔkiso" : "pack")}${n > 1 && product.packLabel ? "s" : ""}` }))
-      : [5, 10, 20, 50].map(n => ({ value: n, label: `${n}` }))
-    : [];
+  // Quick amounts: whole cartons (one, two or the suggested number, five), else single units
+  const pack = product?.packSize && product.packSize > 1 ? product.packSize : 0;
+  const packWord = (n: number) => {
+    if (isBn) return product?.packLabel || "bɔkiso";
+    const word = (product?.packLabel || "pack").toLowerCase();
+    return n === 1 ? word : plural(word);
+  };
+  const packCounts = (() => {
+    const suggested = pack && suggestion % pack === 0 ? suggestion / pack : 0;
+    return [...new Set([1, suggested > 1 && suggested !== 5 ? suggested : 2, 5])].sort((a, b) => a - b);
+  })();
+  const quick = product ? (pack ? packCounts.map(n => ({ value: n * pack, label: `${tNum(n)} ${packWord(n)}` })) : [5, 10, 20, 50].map(n => ({ value: n, label: tNum(n) }))) : [];
+  const onQuick = !exact && quick.some(c => c.value === amount);
+  /** "2 cartons" when the amount is whole cartons, else the number */
+  const amountText = pack && amount > 0 && amount % pack === 0 ? `${tNum(amount / pack)} ${packWord(amount / pack)}` : tNum(amount);
 
-  const showBack = (product && !initialProductId) || (!product && step === "list");
+  const showBack = editingMoney || (product && !initialProductId) || (!product && step === "list");
 
   return (
     <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-4 bg-black/50 backdrop-blur-xs" onClick={onClose}>
@@ -268,7 +393,9 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
             </button>
           )}
           <div className="flex-1 min-w-0">
-            <h2 className="font-display font-bold text-base text-ink">{isBn ? "San fa ka ho" : "Restock"}</h2>
+            <h2 className="font-display font-bold text-base text-ink">
+              {editingMoney ? (isBn ? "Akatua" : "Payment") : isBn ? "San fa ka ho" : "Restock"}
+            </h2>
           </div>
           <button
             onClick={onClose}
@@ -503,143 +630,422 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
               )}
             </div>
           </>
-        ) : (
-          /* ---------- Quantity ---------- */
+        ) : editingMoney ? (
+          /* ---------- What the delivery cost, who from, and how it was paid ---------- */
           <>
             <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-5">
               <div className="flex items-center gap-3">
                 <ProductThumb
                   src={product.image}
                   alt={product.name}
-                  className="w-14 h-14 rounded-2xl object-contain bg-nv-50 p-1.5 border border-nv-200/70 flex-shrink-0"
-                  sizeClass="text-3xl"
+                  className="w-10 h-10 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
+                  sizeClass="text-xl"
                 />
                 <div className="flex-1 min-w-0">
-                  <div className="font-bold text-[15px] text-ink truncate">{isBn ? product.nameBn : product.name}</div>
-                  <div className="text-xs text-ink/55 truncate">
+                  <div className="text-[15px] font-medium text-ink truncate">{isBn ? product.nameBn : product.name}</div>
+                  <div className="num text-[13px] text-ink/55 truncate">
+                    {amountText}
+                    {pack && amount % pack === 0 ? ` · ${tNum(amount)}` : ""}
+                  </div>
+                </div>
+              </div>
+
+              {/* Cost each, and what the delivery comes to */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <label htmlFor="restock-cost" className="text-[15px] text-ink">
+                    {isBn ? "Boɔ baako" : "Cost each"}
+                  </label>
+                  <div className="relative w-32 flex-shrink-0">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
+                    <input
+                      id="restock-cost"
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="any"
+                      value={cost}
+                      onChange={e => setCost(e.target.value)}
+                      placeholder="0"
+                      className={`num w-full h-11 pl-7 pr-3 bg-nv-50 border rounded-xl text-right font-medium text-ink focus:bg-white focus:border-em-600 focus:outline-hidden ${
+                        costEach > 0 ? "border-nv-200" : "border-em-600"
+                      }`}
+                    />
+                  </div>
+                </div>
+                {costEach > 0 && product.buyPrice > 0 && Math.abs(costEach - product.buyPrice) >= 0.01 && (
+                  <div className="text-right text-[13px] text-ink/55">
+                    {isBn ? "Kane" : "Was"} <span className="num">{formatTaka(product.buyPrice)}</span> {isBn ? "baako" : "each"}
+                  </div>
+                )}
+                <div className="flex items-baseline justify-between gap-3 border-t-2 border-ink pt-2.5">
+                  <span className="text-sm text-ink">{isBn ? "Ne nyinaa" : "Total"}</span>
+                  <span className="num text-xl font-medium text-ink">{formatTaka(total)}</span>
+                </div>
+              </div>
+
+              {/* Who it came from: last time's supplier, or any name (a new one is added to Suppliers) */}
+              <div>
+                <label htmlFor="restock-supplier" className="block text-[13px] text-ink/55 mb-1.5">
+                  {isBn ? "Agorɔfoɔ" : "Supplier"}
+                </label>
+                <input
+                  id="restock-supplier"
+                  list="restock-suppliers"
+                  value={supplierName}
+                  onChange={e => setSupplierName(e.target.value)}
+                  placeholder={isBn ? "Agorɔfoɔ din" : "Who you bought from"}
+                  className={`w-full h-11 px-3 bg-nv-50 border rounded-xl text-[15px] text-ink focus:bg-white focus:border-em-600 focus:outline-hidden ${
+                    supplier ? "border-nv-200" : "border-em-600"
+                  }`}
+                />
+                <datalist id="restock-suppliers">
+                  {suppliers.map(s => (
+                    <option key={s.id} value={s.name} />
+                  ))}
+                </datalist>
+              </div>
+
+              {/* How it was paid, the same three ways as a new purchase */}
+              <div className="space-y-3">
+                <div className="border-t border-nv-100" role="radiogroup" aria-label={isBn ? "Akatua" : "Payment"}>
+                  {PAY_MODES.map(o => {
+                    const on = payMode === o.id;
+                    return (
+                      <div
+                        key={o.id}
+                        role="radio"
+                        aria-checked={on}
+                        tabIndex={0}
+                        onClick={() => setPayMode(o.id)}
+                        onKeyDown={e => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setPayMode(o.id);
+                          }
+                        }}
+                        className="flex items-center gap-2.5 py-2.5 border-b border-nv-100 text-sm cursor-pointer"
+                      >
+                        <span
+                          className={`w-[18px] h-[18px] rounded-full flex-shrink-0 ${on ? "border-[5px] border-em-700" : "border-[1.5px] border-nv-300"}`}
+                          aria-hidden
+                        />
+                        <span className="flex-1 min-w-0 truncate text-ink">{isBn ? o.labelBn : o.label}</span>
+                        {o.id === "part" && on ? (
+                          <div className="relative flex-shrink-0" onClick={e => e.stopPropagation()}>
+                            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[13px] text-ink/45">₵</span>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              min="0"
+                              step="any"
+                              value={partAmount}
+                              onChange={e => setPartAmount(e.target.value)}
+                              placeholder="0"
+                              aria-label={isBn ? "Sika a wotua seesei" : "Amount paid now"}
+                              className="num h-9 w-[108px] rounded-[10px] border border-em-600 bg-white pl-6 pr-2.5 text-right font-medium text-ink focus:outline-hidden"
+                            />
+                          </div>
+                        ) : (
+                          <span className={`num flex-shrink-0 text-[13px] ${on ? "text-ink font-medium" : "text-ink/55"}`}>
+                            {o.id === "full"
+                              ? formatTaka(total)
+                              : o.id === "credit"
+                                ? `${formatTaka(total)} ${isBn ? "aka" : "owed"}`
+                                : partAmount
+                                  ? formatTaka(Math.max(0, Number(partAmount) || 0))
+                                  : ""}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {payMode !== "credit" && (
+                  <div className="flex items-center justify-between gap-3 text-sm">
+                    <span className="text-ink/55">{isBn ? "Tua fi" : "From"}</span>
+                    <div className="relative flex min-w-0 items-center">
+                      <select
+                        value={accountId}
+                        onChange={e => setAccountId(e.target.value)}
+                        aria-label={isBn ? "Tua fi" : "Paid from"}
+                        className="max-w-full truncate appearance-none bg-transparent pr-5 text-right font-medium text-ink focus:outline-hidden cursor-pointer"
+                      >
+                        {accounts.map(a => (
+                          <option key={a.id} value={a.id}>
+                            {a.name} · {formatTaka(a.balance)}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown size={14} className="pointer-events-none absolute right-0 text-ink/40" />
+                    </div>
+                  </div>
+                )}
+
+                {total > 0 && payMode !== "full" && (
+                  <div className="flex items-baseline justify-between gap-3 text-sm">
+                    <span className="min-w-0 truncate text-ink/55">
+                      {isBn ? "Wobɛka" : "You'll owe"} {supplier ? shortName(supplier) : isBn ? "agorɔfoɔ no" : "the supplier"}
+                    </span>
+                    <span className="num flex-shrink-0 font-medium text-ink">{formatTaka(owed)}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="px-4 sm:px-5 py-3 border-t border-nv-100 bg-white rounded-b-2xl space-y-2">
+              {!moneyReady && (
+                <p className="text-center text-[13px] text-ink/55">
+                  {costEach <= 0
+                    ? isBn
+                      ? "Ka ne boɔ"
+                      : "Add what each one cost"
+                    : !supplier
+                      ? isBn
+                        ? "Paw agorɔfoɔ"
+                        : "Add who you bought from"
+                      : isBn
+                        ? "Ka sika a wotua seesei"
+                        : "Add what you paid now"}
+                </p>
+              )}
+              <button
+                onClick={confirm}
+                disabled={amount <= 0}
+                className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-[15px] font-medium cursor-pointer disabled:cursor-not-allowed"
+              >
+                {isBn ? `Fa ${amountText} ka ho` : `Add ${amountText}`} · <span className="num">{formatTaka(total)}</span>
+              </button>
+            </div>
+          </>
+        ) : (
+          /* ---------- The stock level first, then how many came and the money ---------- */
+          <>
+            <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-4">
+              <div className="flex items-center gap-3">
+                <ProductThumb
+                  src={product.image}
+                  alt={product.name}
+                  className="w-11 h-11 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
+                  sizeClass="text-2xl"
+                />
+                <div className="flex-1 min-w-0">
+                  <div className="text-[15px] font-medium text-ink truncate">{isBn ? product.nameBn : product.name}</div>
+                  <div className="text-[13px] text-ink/55 truncate">
                     {foundVia ? (
-                      <span className="inline-flex items-center gap-1 text-em-800 font-semibold">
+                      <span className="inline-flex items-center gap-1 text-em-800 font-medium">
                         {foundVia === "barcode" ? <ScanBarcode size={12} /> : <Sparkles size={12} />}
                         {foundVia === "barcode" ? (isBn ? "Barcode so" : "Found by barcode") : isBn ? "AI hunuiɛ" : "Found by AI"}
                         <span className="text-ink/40 font-normal">·</span>
                       </span>
                     ) : null}{" "}
-                    {product.category} · {product.sku}
+                    {product.category}
+                    {pack ? (isBn ? ` · ${tNum(pack)} wɔ ${packWord(1)} mu` : ` · ${tNum(pack)} in a ${packWord(1)}`) : ""}
                   </div>
                 </div>
                 {!initialProductId && (
-                  <button onClick={back} className="text-xs font-semibold text-em-700 hover:text-em-800 px-2 py-1 cursor-pointer flex-shrink-0">
+                  <button onClick={back} className="text-[13px] font-medium text-em-700 hover:text-em-800 px-2 py-1 cursor-pointer flex-shrink-0">
                     {isBn ? "Sesa" : "Change"}
                   </button>
                 )}
               </div>
 
-              {/* Quantity */}
+              {/* One bar: on the shelf now, what comes in, and the minimum */}
+              {(() => {
+                const scale = Math.max(after, product.min || 0, 1);
+                return (
+                  <div className="space-y-2">
+                    <div className="flex items-baseline justify-between gap-3 text-[13px] text-ink/55">
+                      <span className="truncate">{isBn ? "Akyire yi" : r.after}</span>
+                      {amount > 0 && after < product.min ? (
+                        <span className="flex-shrink-0">{isBn ? "ɛda so ara sua" : "still below min"}</span>
+                      ) : lastsDays !== null ? (
+                        <span className="flex-shrink-0">
+                          {isBn ? `~${tNum(lastsDays)} nna` : `lasts ${tNum(lastsDays)} ${lastsDays === 1 ? "day" : "days"}`}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="num text-[22px] leading-7 font-medium text-ink">
+                      {fmt(after)}
+                      {isBn ? "" : ` ${unitWord(product.unit, after) ?? "in stock"}`}
+                    </div>
+                    <div
+                      className="relative flex h-3 gap-0.5"
+                      role="img"
+                      aria-label={
+                        isBn
+                          ? `Seesei ${fmt(product.stock)}, +${fmt(amount)}, min ${fmt(product.min)}`
+                          : `${fmt(product.stock)} now, ${fmt(amount)} ${r.added}, minimum ${fmt(product.min)}`
+                      }
+                    >
+                      {product.stock > 0 && <span className="h-full rounded-[3px] bg-em-700" style={{ flex: `${product.stock} 1 0%` }} />}
+                      {amount > 0 && <span className="h-full rounded-[3px] bg-em-300" style={{ flex: `${amount} 1 0%` }} />}
+                      {scale > after && <span className="h-full rounded-[3px] bg-nv-100" style={{ flex: `${scale - after} 1 0%` }} />}
+                      {product.min > 0 && (
+                        <span
+                          className="absolute -top-1 -bottom-1 w-0.5 rounded-full bg-ink"
+                          style={{ left: `calc(${(product.min / scale) * 100}% - 1px)` }}
+                        />
+                      )}
+                    </div>
+                    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-xs text-ink/55">
+                      <span className="truncate">{isBn ? `Seesei ${fmt(product.stock)}` : `${fmt(product.stock)} now`}</span>
+                      {product.min > 0 ? (
+                        <span className="flex items-center gap-1.5 whitespace-nowrap">
+                          <span className="w-0.5 h-3 rounded-full bg-ink" aria-hidden />
+                          min {fmt(product.min)}
+                        </span>
+                      ) : (
+                        <span />
+                      )}
+                      <span className="truncate text-right">
+                        +{fmt(amount)}
+                        {isBn ? "" : ` ${r.added}`}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* How many came: whole cartons in one tap, any other number below */}
               <div className="space-y-2.5">
-                <div className="flex items-baseline justify-between">
-                  <label htmlFor="add-stock-qty" className="text-xs font-semibold text-ink/70">
-                    {isBn ? "Dodoɔ a aba" : "Quantity received"}
-                  </label>
-                  {product.packSize && product.packSize > 1 && amount > 0 ? (
-                    <span className="num text-[11px] text-ink/50">
-                      = {fmt(amount / product.packSize)} {product.packLabel || (isBn ? "bɔkiso" : "packs")}
+                {/* Each pick is as wide as its words, never cut short; a narrow phone wraps them */}
+                <div className="flex flex-wrap gap-2">
+                  {quick.map(c => {
+                    const on = !exact && amount === c.value;
+                    return (
+                      <button
+                        key={c.value}
+                        onClick={() => {
+                          setQty(String(c.value));
+                          setExact(false);
+                        }}
+                        aria-pressed={on}
+                        className={`flex-1 min-w-fit h-9 rounded-full border text-[13px] whitespace-nowrap px-3 cursor-pointer ${
+                          on ? "border-ink text-ink font-medium" : "border-nv-200 text-ink/80 hover:bg-nv-50"
+                        }`}
+                      >
+                        {c.label}
+                      </button>
+                    );
+                  })}
+                  <button
+                    onClick={() => {
+                      setExact(true);
+                      window.setTimeout(() => qtyRef.current?.select(), 0);
+                    }}
+                    aria-pressed={!onQuick}
+                    className={`flex-1 min-w-fit h-9 rounded-full border text-[13px] whitespace-nowrap px-3 cursor-pointer ${
+                      !onQuick ? "border-ink text-ink font-medium" : "border-nv-200 text-ink/80 hover:bg-nv-50"
+                    }`}
+                  >
+                    {isBn ? "Foforɔ" : "Other"}
+                  </button>
+                </div>
+                {!onQuick && (
+                  <div className="flex items-center h-12 border border-nv-200 rounded-xl overflow-hidden focus-within:border-em-600">
+                    <button
+                      onClick={() => setQty(String(Math.max(0, amount - 1)))}
+                      aria-label={isBn ? "Te so" : "Less"}
+                      className="w-12 h-full flex items-center justify-center text-ink active:bg-nv-100 cursor-pointer flex-shrink-0"
+                    >
+                      <Minus size={18} />
+                    </button>
+                    <input
+                      ref={qtyRef}
+                      id="add-stock-qty"
+                      type="number"
+                      inputMode="numeric"
+                      min="1"
+                      value={qty}
+                      onChange={e => setQty(e.target.value)}
+                      placeholder="0"
+                      aria-label={isBn ? "Dodoɔ a aba" : "How many came"}
+                      className="num flex-1 min-w-0 h-full bg-transparent text-center text-xl font-medium text-ink outline-none"
+                    />
+                    <button
+                      onClick={() => setQty(String(amount + 1))}
+                      aria-label={isBn ? "Fa ka ho" : "More"}
+                      className="w-12 h-full flex items-center justify-center text-ink active:bg-nv-100 cursor-pointer flex-shrink-0"
+                    >
+                      <Plus size={18} />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* A delivery's money in one line, filled in from last time; tap to change it */}
+              {isDelivery && (
+                <button
+                  onClick={() => setEditingMoney(true)}
+                  className="w-full flex items-center gap-3 py-3 border-y border-nv-100 text-left cursor-pointer"
+                >
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-[15px] text-ink truncate">
+                      {costEach <= 0
+                        ? isBn
+                          ? "Ka ne boɔ"
+                          : "What did each one cost?"
+                        : supplier
+                          ? isBn
+                            ? `${formatTaka(total)} ma ${shortName(supplier)}`
+                            : `${formatTaka(total)} to ${shortName(supplier)}`
+                          : formatTaka(total)}
                     </span>
-                  ) : null}
-                </div>
-                <div className="flex items-center h-14 bg-nv-50 border border-nv-200 rounded-2xl overflow-hidden focus-within:border-em-600 focus-within:bg-white">
-                  <button
-                    onClick={() => setQty(String(Math.max(0, amount - 1)))}
-                    aria-label="Less"
-                    className="w-14 h-full flex items-center justify-center text-ink active:bg-nv-200 cursor-pointer flex-shrink-0"
-                  >
-                    <Minus size={18} />
-                  </button>
-                  <input
-                    id="add-stock-qty"
-                    type="number"
-                    inputMode="numeric"
-                    min="1"
-                    value={qty}
-                    onChange={e => setQty(e.target.value)}
-                    placeholder="0"
-                    style={{ fontSize: 24 }}
-                    className="num flex-1 min-w-0 h-full bg-transparent text-center font-extrabold text-ink outline-none"
-                  />
-                  <button
-                    onClick={() => setQty(String(amount + 1))}
-                    aria-label="More"
-                    className="w-14 h-full flex items-center justify-center text-ink active:bg-nv-200 cursor-pointer flex-shrink-0"
-                  >
-                    <Plus size={18} />
-                  </button>
-                </div>
-                <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${quick.length}, minmax(0, 1fr))` }}>
-                  {quick.map(c => (
-                    <button
-                      key={c.label}
-                      onClick={() => setQty(String(c.value))}
-                      className={`h-9 rounded-xl border text-xs font-semibold truncate px-2 cursor-pointer ${
-                        amount === c.value ? "bg-em-50 border-em-500 text-em-800" : "bg-white border-nv-200 text-ink hover:bg-nv-50"
-                      }`}
-                    >
-                      {c.label}
-                      {product.packSize && product.packSize > 1 ? <span className="text-ink/45 font-medium"> · {c.value}</span> : null}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Reason */}
-              <div className="space-y-2">
-                <span className="text-xs font-semibold text-ink/70">{isBn ? "Adeɛ a enti" : "Reason"}</span>
-                <div className="grid grid-cols-3 gap-2">
-                  {REASONS.map(r => (
-                    <button
-                      key={r.id}
-                      onClick={() => setReason(r.id)}
-                      className={`h-9 rounded-xl border text-xs whitespace-nowrap cursor-pointer ${
-                        reason === r.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"
-                      }`}
-                    >
-                      {isBn ? r.labelBn : r.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Before → after */}
-              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 p-3.5 rounded-2xl bg-nv-50 border border-nv-200">
-                <div>
-                  <div className="text-[11px] text-ink/55">{isBn ? "Seesei" : "In stock now"}</div>
-                  <div className="num text-lg font-bold text-ink">{fmt(product.stock)}</div>
-                </div>
-                <ArrowRight size={18} className="text-ink/40" />
-                <div className="text-right">
-                  <div className="text-[11px] text-ink/55">{isBn ? "Akyire yi" : "After adding"}</div>
-                  <div className={`num text-lg font-bold ${after >= product.min ? "text-em-700" : "text-ink"}`}>{fmt(after)}</div>
-                </div>
-              </div>
-              {after < product.min && amount > 0 && (
-                <p className="text-xs text-ink -mt-3">
-                  {isBn ? `Ɛda so ara sua sen ${fmt(product.min)} (min).` : `Still below the minimum of ${fmt(product.min)}.`}
-                </p>
+                    <span className={`block text-[13px] truncate mt-0.5 ${moneyReady ? "text-ink/55" : "text-em-700"}`}>
+                      {[
+                        costEach > 0 ? `${formatTaka(costEach)} ${isBn ? "baako" : "each"}` : null,
+                        !supplier
+                          ? isBn
+                            ? "Paw agorɔfoɔ"
+                            : "choose a supplier"
+                          : payMode === "credit"
+                            ? isBn
+                              ? "Bosea"
+                              : "on credit"
+                            : payMode === "part"
+                              ? isBn
+                                ? `${formatTaka(paidNow)} wɔatua, ${formatTaka(owed)} aka`
+                                : `${formatTaka(paidNow)} paid, ${formatTaka(owed)} owed`
+                              : isBn
+                                ? `Tua fi ${account?.name || ""}`
+                                : `paid from ${account?.name || "cash"}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </span>
+                  <ChevronRight size={16} className="text-ink/40 flex-shrink-0" />
+                </button>
               )}
+
+              {/* Why the stock goes up: only a delivery is a purchase */}
+              <div role="radiogroup" aria-label={isBn ? "Adeɛ a enti" : "Reason"} className="flex gap-0.5 p-[3px] bg-nv-100 rounded-[10px] text-[13px]">
+                {REASONS.map(x => {
+                  const on = reason === x.id;
+                  return (
+                    <button
+                      key={x.id}
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => setReason(x.id)}
+                      className={`flex-1 min-w-0 truncate px-1 py-1.5 rounded-lg cursor-pointer ${on ? "bg-white text-ink font-medium shadow-xs" : "text-ink/60 hover:text-ink"}`}
+                    >
+                      {isBn ? x.labelBn : x.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="flex gap-2 px-4 sm:px-5 py-3 border-t border-nv-100 bg-white rounded-b-2xl">
-              <button
-                onClick={onClose}
-                className="h-12 px-5 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer"
-              >
-                {isBn ? "Gyae" : "Cancel"}
-              </button>
+            <div className="px-4 sm:px-5 py-3 border-t border-nv-100 bg-white rounded-b-2xl">
               <button
                 onClick={confirm}
                 disabled={amount <= 0}
-                className="flex-1 h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-[15px] font-medium cursor-pointer disabled:cursor-not-allowed"
               >
-                <PackageCheck size={18} />
-                {amount > 0 ? (isBn ? `Fa ${tNum(amount)} ka akorae ho` : `Add ${tNum(amount)} to stock`) : isBn ? "Ka dodoɔ" : "Enter a quantity"}
+                {amount > 0 ? (isBn ? `Fa ${amountText} ka ho` : `Add ${amountText}`) : isBn ? "Ka dodoɔ" : "Enter a quantity"}
               </button>
             </div>
           </>
