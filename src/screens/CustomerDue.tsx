@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Search, Phone, MessageCircle, MessageSquare, Check, X } from "lucide-react";
+import { Search, Phone, MessageCircle, MessageSquare, Check, X, UserPlus } from "lucide-react";
 import { useApp, Customer } from "../context/AppContext";
 import BottomSheet from "../components/BottomSheet";
 import PlainPage, { BarRow, plain } from "../components/PlainPage";
@@ -220,54 +220,179 @@ function NewDueSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void }) 
   return (
     <PlainSheet
       isBn={isBn}
-      onClose={onClose}
-      title={isBn ? "Ka foforɔ" : "New due"}
+      // Closing the customer list goes back to the form, so nothing typed there is lost
+      onClose={picking ? () => setPicking(false) : onClose}
+      title={picking ? (isBn ? "Paw otɔfoɔ" : "Choose customer") : isBn ? "Ka foforɔ" : "New due"}
       footer={
-        <button onClick={save} disabled={!canSave} className={mainButton}>
-          {isBn ? "Kora" : "Save"}
-          {added > 0 ? ` · ${formatTaka(added)}` : ""}
-        </button>
+        picking ? undefined : (
+          <button onClick={save} disabled={!canSave} className={mainButton}>
+            {isBn ? "Kora" : "Save"}
+            {added > 0 ? ` · ${formatTaka(added)}` : ""}
+          </button>
+        )
       }
-      list={
-        picking
-          ? {
-              title: isBn ? "Otɔfoɔ" : "Customer",
-              value: String(pickId),
-              items: customers.map(c => ({ id: String(c.id), label: isBn ? c.nameBn : c.name, value: c.due > 0 ? formatTaka(c.due) : undefined })),
-              onPick: id => {
-                setPickId(Number(id));
-                setPicking(false);
-              },
-            }
-          : null
-      }
-      onPickClose={() => setPicking(false)}
     >
-      {isNew ? (
-        <>
-          <Field label={isBn ? "Din" : "Name"} value={name} onChange={setName} placeholder="Ama Serwaa" autoFocus={canType()} />
-          <Field label={isBn ? "Fon" : "Phone"} type="tel" value={phone} onChange={setPhone} placeholder="024 412 3456" end />
-        </>
+      {picking ? (
+        <CustomerPicker
+          customers={customers}
+          pickId={pickId}
+          isBn={isBn}
+          formatTaka={formatTaka}
+          onPick={id => {
+            setPickId(id);
+            setPicking(false);
+          }}
+          onAddNew={text => {
+            // What was typed is kept: a number as the phone, anything else as the name
+            const isPhone = /^[+\d\s()-]+$/.test(text);
+            setName(isPhone ? "" : text);
+            setPhone(isPhone ? text : "");
+            setIsNew(true);
+            setPicking(false);
+          }}
+        />
       ) : (
-        <Row label={isBn ? "Otɔfoɔ" : "Customer"} onClick={() => setPicking(true)} end>
-          {customer ? (isBn ? customer.nameBn : customer.name) : "—"}
-        </Row>
+        <>
+          {isNew ? (
+            <>
+              <Field label={isBn ? "Din" : "Name"} value={name} onChange={setName} placeholder="Ama Serwaa" autoFocus={canType() && !name} />
+              <Field label={isBn ? "Fon" : "Phone"} type="tel" value={phone} onChange={setPhone} placeholder="024 412 3456" autoFocus={canType() && !!name} end />
+            </>
+          ) : (
+            <Row label={isBn ? "Otɔfoɔ" : "Customer"} onClick={() => setPicking(true)} end>
+              {customer ? (isBn ? customer.nameBn : customer.name) : "—"}
+            </Row>
+          )}
+          <Hero label={isBn ? "Ɛbɛka" : "Will owe"}>{formatTaka(owesNow + added)}</Hero>
+          <Stack parts={[{ value: owesNow }, { value: added, tone: "light" }]} />
+          <div className="h-2" />
+          {isNew ? null : (
+            <Row label={isBn ? "Ɔde wo ka" : "Owes now"} dot="dark">
+              {formatTaka(owesNow)}
+            </Row>
+          )}
+          <Field label={isBn ? "Ka foforɔ" : "New due"} dot="light" money value={amount} onChange={setAmount} autoFocus={!isNew && canType()} />
+          {customers.length > 0 ? (
+            <button type="button" onClick={() => setIsNew(!isNew)} className={`${greenLink} mt-1.5 py-1.5 block`}>
+              {isNew ? (isBn ? "Otɔfoɔ dada" : "Existing customer") : isBn ? "+ Otɔfoɔ foforɔ" : "+ New customer"}
+            </button>
+          ) : null}
+        </>
       )}
-      <Hero label={isBn ? "Ɛbɛka" : "Will owe"}>{formatTaka(owesNow + added)}</Hero>
-      <Stack parts={[{ value: owesNow }, { value: added, tone: "light" }]} />
-      <div className="h-2" />
-      {isNew ? null : (
-        <Row label={isBn ? "Ɔde wo ka" : "Owes now"} dot="dark">
-          {formatTaka(owesNow)}
-        </Row>
-      )}
-      <Field label={isBn ? "Ka foforɔ" : "New due"} dot="light" money value={amount} onChange={setAmount} autoFocus={!isNew && canType()} />
-      {customers.length > 0 ? (
-        <button type="button" onClick={() => setIsNew(!isNew)} className={`${greenLink} mt-1.5 py-1.5 block`}>
-          {isNew ? (isBn ? "Otɔfoɔ dada" : "Existing customer") : isBn ? "+ Otɔfoɔ foforɔ" : "+ New customer"}
-        </button>
-      ) : null}
     </PlainSheet>
+  );
+}
+
+/**
+ * The customer list inside the New due sheet: search by name or phone,
+ * who already owes first, then everyone else by name.
+ */
+function CustomerPicker({
+  customers,
+  pickId,
+  isBn,
+  formatTaka,
+  onPick,
+  onAddNew,
+}: {
+  customers: Customer[];
+  pickId: number | null;
+  isBn: boolean;
+  formatTaka: (n: number) => string;
+  onPick: (id: number) => void;
+  onAddNew: (text: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const nameOf = (c: Customer) => (isBn ? c.nameBn || c.name : c.name);
+  const squash = (t: string) => t.toLowerCase().replace(/\s/g, "");
+  const q = squash(query);
+  // "024 412…" also finds a number saved as "+233 24 412…"
+  const isNumber = /^[+\d\s()-]+$/.test(query.trim());
+  const digits = query.replace(/\D/g, "").replace(/^(233|0)/, "");
+  const found = customers.filter(
+    c => !q || squash(c.name).includes(q) || squash(c.nameBn || "").includes(q) || (isNumber && c.phone.replace(/\D/g, "").includes(digits))
+  );
+  const groups = [
+    { id: "owing", title: isBn ? "Wɔde wo ka" : "Owes you", list: found.filter(c => c.due > 0).sort((a, b) => b.due - a.due) },
+    { id: "rest", title: isBn ? "Atɔfoɔ a aka" : "Other customers", list: found.filter(c => c.due <= 0).sort((a, b) => nameOf(a).localeCompare(nameOf(b))) },
+  ].filter(g => g.list.length > 0);
+
+  return (
+    // One height whatever the search finds, so the sheet does not jump while typing
+    <div className="h-[60dvh] max-h-[460px] flex flex-col">
+      <div className="relative flex-shrink-0">
+        <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/40" aria-hidden />
+        <input
+          value={query}
+          onChange={e => setQuery(e.target.value)}
+          onKeyDown={e => {
+            // Enter takes the only match
+            if (e.key === "Enter" && q && found.length === 1) onPick(found[0].id);
+          }}
+          autoFocus={canType()}
+          type="text"
+          aria-label={isBn ? "Hwehwɛ otɔfoɔ" : "Search customers"}
+          placeholder={isBn ? "Hwehwɛ din anaa fon nɔma" : "Search name or phone"}
+          className="w-full h-[46px] pl-10 pr-11 text-[15px] bg-white border border-nv-200 rounded-xl placeholder:text-ink/40 focus:border-ink focus:outline-hidden focus:shadow-none!"
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={() => setQuery("")}
+            aria-label={isBn ? "Pepa" : "Clear search"}
+            className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full flex items-center justify-center text-ink/55 hover:text-ink cursor-pointer"
+          >
+            <X size={16} />
+          </button>
+        )}
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain mt-1">
+        {groups.map(g => (
+          <section key={g.id}>
+            <h3 className={`${plain.section} pt-3 pb-1.5`}>{g.title}</h3>
+            <div className={plain.list}>
+              {g.list.map(c => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => onPick(c.id)}
+                  aria-pressed={c.id === pickId}
+                  className="w-full min-h-14 py-2 flex items-center gap-3 border-b border-nv-100 text-left cursor-pointer active:bg-nv-50"
+                >
+                  <span className={plain.avatar}>{initialsOf(c.name)}</span>
+                  <span className="flex-1 min-w-0">
+                    <span className={`block text-[15px] text-ink truncate ${c.id === pickId ? "font-medium" : ""}`}>{nameOf(c)}</span>
+                    {c.phone && <span className="num block text-[13px] text-ink/55 truncate">{c.phone}</span>}
+                  </span>
+                  {c.due > 0 && <span className="num text-[15px] text-ink whitespace-nowrap flex-shrink-0">{formatTaka(c.due)}</span>}
+                  <span className="w-[18px] flex-shrink-0 text-em-700" aria-hidden>
+                    {c.id === pickId && <Check size={18} />}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        ))}
+        {found.length === 0 && (
+          <div className="py-8 text-center">
+            <p className="text-sm text-ink/55">
+              {query.trim() ? (isBn ? "Biribiara nni hɔ" : "No match") : isBn ? "Otɔfoɔ biara nni hɔ" : "No customers yet"}
+            </p>
+            <button
+              type="button"
+              onClick={() => onAddNew(query.trim())}
+              className="mt-3 h-11 max-w-full px-4 rounded-xl border border-nv-200 inline-flex items-center gap-2 text-sm font-medium text-ink hover:bg-nv-50 cursor-pointer"
+            >
+              <UserPlus size={17} className="text-em-700 flex-shrink-0" aria-hidden />
+              <span className="truncate">
+                {query.trim() ? `${isBn ? "Fa ka ho" : "Add"} “${query.trim()}”` : isBn ? "Otɔfoɔ foforɔ" : "New customer"}
+              </span>
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
