@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Search, Phone, MessageCircle, MessageSquare, Check, X } from "lucide-react";
+import { Search, Phone, MessageCircle, MessageSquare, Check, X, ArrowLeft, ChevronDown, UserPlus } from "lucide-react";
 import { useApp, Customer } from "../context/AppContext";
 import BottomSheet from "../components/BottomSheet";
 import PlainPage, { BarRow, plain } from "../components/PlainPage";
@@ -21,6 +21,8 @@ const field =
 const label = "block text-xs font-semibold text-ink/70 mb-1.5";
 /** Debts drawn as bars before the rest fold behind "See all". */
 const BAR_ROWS = 8;
+/** A computer rather than a phone: focusing a field there does not open an on-screen keyboard. */
+const hasKeyboard = () => window.matchMedia?.("(hover: hover) and (pointer: fine)").matches ?? false;
 const todayShort = () => new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
@@ -42,6 +44,18 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
   const [newName, setNewName] = useState("");
   const [newPhone, setNewPhone] = useState("");
   const [dueAmount, setDueAmount] = useState("");
+  // The same sheet turns into the customer list while one is being chosen
+  const [picking, setPicking] = useState(false);
+  const picked = customers.find(c => c.id === pickId) || null;
+  const amountRef = useRef<HTMLInputElement>(null);
+  // With a mouse and keyboard, go on to the amount once a customer is chosen.
+  // On a phone that would throw the keyboard up over the sheet.
+  const chosen = useRef(false);
+  useEffect(() => {
+    if (picking || !chosen.current) return;
+    chosen.current = false;
+    if (hasKeyboard()) amountRef.current?.focus();
+  }, [picking]);
 
   const owing = customers.filter(c => c.due > 0).sort((a, b) => b.due - a.due);
   const totalDue = owing.reduce((s, c) => s + c.due, 0);
@@ -54,6 +68,7 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
     setNewName("");
     setNewPhone("");
     setDueAmount("");
+    setPicking(false);
     setShowAdd(true);
   };
   const amountNum = Math.max(0, Number(dueAmount) || 0);
@@ -218,9 +233,28 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
       {/* ---------------- Record a due ---------------- */}
       <BottomSheet
         open={showAdd}
-        onClose={() => setShowAdd(false)}
-        title={isBn ? "Kyerɛw ka" : "Record a due"}
-        footer={
+        // Closing the customer list goes back to the form, so nothing typed there is lost
+        onClose={() => (picking ? setPicking(false) : setShowAdd(false))}
+        title={
+          picking ? (
+            <span className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPicking(false)}
+                aria-label={isBn ? "San kɔ" : "Back"}
+                className="w-9 h-9 rounded-full hover:bg-nv-100 flex items-center justify-center text-ink cursor-pointer flex-shrink-0"
+              >
+                <ArrowLeft size={18} />
+              </button>
+              <span className="truncate">{isBn ? "Paw otɔfoɔ" : "Choose customer"}</span>
+            </span>
+          ) : isBn ? (
+            "Kyerɛw ka"
+          ) : (
+            "Record a due"
+          )
+        }
+        footer={picking ? undefined : (
           <div className="flex gap-2">
             <button onClick={() => setShowAdd(false)} className="h-12 px-5 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
               {isBn ? "Gyae" : "Cancel"}
@@ -233,8 +267,29 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
               <Check size={18} /> {amountNum > 0 ? <>{isBn ? "Kyerɛw" : "Save"} · <span className="num">{formatTaka(amountNum)}</span></> : isBn ? "Ka sika dodoɔ" : "Enter an amount"}
             </button>
           </div>
-        }
+        )}
       >
+        {picking ? (
+          <CustomerPicker
+            customers={customers}
+            pickId={pickId}
+            isBn={isBn}
+            formatTaka={formatTaka}
+            onPick={id => {
+              setPickId(id);
+              chosen.current = true;
+              setPicking(false);
+            }}
+            onAddNew={text => {
+              // What was typed is kept: a number as the phone, anything else as the name
+              const isPhone = /^[+\d\s()-]+$/.test(text);
+              setNewName(isPhone ? "" : text);
+              setNewPhone(isPhone ? text : "");
+              setMode("new");
+              setPicking(false);
+            }}
+          />
+        ) : (
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-2">
             {([
@@ -253,15 +308,28 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
 
           {mode === "existing" ? (
             <div>
-              <label className={label}>{isBn ? "Otɔfoɔ" : "Customer"}</label>
-              <select value={pickId ?? ""} onChange={e => setPickId(Number(e.target.value))} className={`${field} cursor-pointer`}>
-                {customers.map(c => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                    {c.due > 0 ? ` · owes ${formatTaka(c.due)}` : ""}
-                  </option>
-                ))}
-              </select>
+              <div className={label} id="due-customer-label">
+                {isBn ? "Otɔfoɔ" : "Customer"}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPicking(true)}
+                aria-labelledby="due-customer-label due-customer"
+                className="w-full h-14 px-3 bg-nv-50 border border-nv-200 rounded-2xl flex items-center gap-3 text-left cursor-pointer active:bg-nv-100"
+              >
+                {picked && <span className={`${plain.avatar} bg-white`}>{initialsOf(picked.name)}</span>}
+                <span id="due-customer" className="flex-1 min-w-0">
+                  <span className={`block text-[15px] truncate ${picked ? "font-medium text-ink" : "text-ink/45"}`}>
+                    {picked ? (isBn ? picked.nameBn : picked.name) : isBn ? "Paw otɔfoɔ" : "Choose customer"}
+                  </span>
+                  {picked && picked.due > 0 && (
+                    <span className="num block text-[13px] text-ink/55 truncate">
+                      {isBn ? "Ɔde wo ka" : "Owes"} {formatTaka(picked.due)}
+                    </span>
+                  )}
+                </span>
+                <ChevronDown size={18} className="text-ink/45 flex-shrink-0" />
+              </button>
             </div>
           ) : (
             <>
@@ -281,6 +349,7 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
             <div className="relative">
               <span className="absolute left-4 top-1/2 -translate-y-1/2 text-lg font-semibold text-ink/45">₵</span>
               <input
+                ref={amountRef}
                 type="number"
                 inputMode="decimal"
                 min="0"
@@ -294,8 +363,122 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
             </div>
           </div>
         </div>
+        )}
       </BottomSheet>
     </PlainPage>
+  );
+}
+
+/**
+ * The customer list inside the Record a due sheet: search by name or phone,
+ * who already owes first, then everyone else by name.
+ */
+function CustomerPicker({
+  customers,
+  pickId,
+  isBn,
+  formatTaka,
+  onPick,
+  onAddNew,
+}: {
+  customers: Customer[];
+  pickId: number | null;
+  isBn: boolean;
+  formatTaka: (n: number) => string;
+  onPick: (id: number) => void;
+  onAddNew: (text: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const nameOf = (c: Customer) => (isBn ? c.nameBn || c.name : c.name);
+  const squash = (t: string) => t.toLowerCase().replace(/\s/g, "");
+  const q = squash(query);
+  // "024 412…" also finds a number saved as "+233 24 412…"
+  const isNumber = /^[+\d\s()-]+$/.test(query.trim());
+  const digits = query.replace(/\D/g, "").replace(/^(233|0)/, "");
+  const found = customers.filter(
+    c => !q || squash(c.name).includes(q) || squash(c.nameBn || "").includes(q) || (isNumber && c.phone.replace(/\D/g, "").includes(digits))
+  );
+  const groups = [
+    { id: "owing", title: isBn ? "Wɔde wo ka" : "Owes you", list: found.filter(c => c.due > 0).sort((a, b) => b.due - a.due) },
+    { id: "rest", title: isBn ? "Atɔfoɔ a aka" : "Other customers", list: found.filter(c => c.due <= 0).sort((a, b) => nameOf(a).localeCompare(nameOf(b))) },
+  ].filter(g => g.list.length > 0);
+
+  return (
+    // One height whatever the search finds, so the sheet does not jump while typing
+    <div className="h-[60dvh] max-h-[460px] flex flex-col">
+      <div className="relative flex-shrink-0">
+        <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/40" aria-hidden />
+        <input
+          value={query}
+          onChange={e => setQuery(e.target.value)}
+          onKeyDown={e => {
+            // Enter takes the only match
+            if (e.key === "Enter" && q && found.length === 1) onPick(found[0].id);
+          }}
+          autoFocus={hasKeyboard()}
+          type="text"
+          aria-label={isBn ? "Hwehwɛ otɔfoɔ" : "Search customers"}
+          placeholder={isBn ? "Hwehwɛ din anaa fon nɔma" : "Search name or phone"}
+          className="w-full h-[46px] pl-10 pr-11 text-[15px] bg-white border border-nv-200 rounded-xl placeholder:text-ink/40 focus:border-ink focus:outline-hidden focus:shadow-none!"
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={() => setQuery("")}
+            aria-label={isBn ? "Pepa" : "Clear search"}
+            className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full flex items-center justify-center text-ink/55 hover:text-ink cursor-pointer"
+          >
+            <X size={16} />
+          </button>
+        )}
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain mt-1">
+        {groups.map(g => (
+          <section key={g.id}>
+            <h3 className={`${plain.section} pt-3 pb-1.5`}>{g.title}</h3>
+            <div className={plain.list}>
+              {g.list.map(c => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => onPick(c.id)}
+                  aria-pressed={c.id === pickId}
+                  className="w-full min-h-14 py-2 flex items-center gap-3 border-b border-nv-100 text-left cursor-pointer active:bg-nv-50"
+                >
+                  <span className={plain.avatar}>{initialsOf(c.name)}</span>
+                  <span className="flex-1 min-w-0">
+                    <span className={`block text-[15px] text-ink truncate ${c.id === pickId ? "font-medium" : ""}`}>{nameOf(c)}</span>
+                    {c.phone && <span className="num block text-[13px] text-ink/55 truncate">{c.phone}</span>}
+                  </span>
+                  {c.due > 0 && <span className="num text-[15px] text-ink whitespace-nowrap flex-shrink-0">{formatTaka(c.due)}</span>}
+                  <span className="w-[18px] flex-shrink-0 text-em-700" aria-hidden>
+                    {c.id === pickId && <Check size={18} />}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        ))}
+        {found.length === 0 && (
+          <div className="py-8 text-center">
+            <p className="text-sm text-ink/55">
+              {query.trim() ? (isBn ? "Biribiara nni hɔ" : "No match") : isBn ? "Otɔfoɔ biara nni hɔ" : "No customers yet"}
+            </p>
+            <button
+              type="button"
+              onClick={() => onAddNew(query.trim())}
+              className="mt-3 h-11 max-w-full px-4 rounded-xl border border-nv-200 inline-flex items-center gap-2 text-sm font-medium text-ink hover:bg-nv-50 cursor-pointer"
+            >
+              <UserPlus size={17} className="text-em-700 flex-shrink-0" aria-hidden />
+              <span className="truncate">
+                {query.trim() ? `${isBn ? "Fa ka ho" : "Add"} “${query.trim()}”` : isBn ? "Otɔfoɔ foforɔ" : "New customer"}
+              </span>
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
