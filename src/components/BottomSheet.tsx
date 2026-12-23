@@ -1,5 +1,5 @@
-import { ReactNode, useEffect } from "react";
-import { X } from "lucide-react";
+import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowLeft, X } from "lucide-react";
 
 interface BottomSheetProps {
   open: boolean;
@@ -8,6 +8,12 @@ interface BottomSheetProps {
   /** Pinned under the scrolling body — main actions go here. */
   footer?: ReactNode;
   size?: "md" | "lg";
+  /** The quiet look: no lines around the title and the button, a bare ✕. */
+  plain?: boolean;
+  /** Puts a back arrow before the title, for sheets with steps. */
+  onBack?: () => void;
+  /** Which of its pages the sheet is showing. Each one keeps its own scroll place. */
+  page?: string;
   children: ReactNode;
 }
 
@@ -16,7 +22,7 @@ interface BottomSheetProps {
  * grab handle), a centred dialog on larger screens. Title + close on top,
  * scrolling body, actions pinned at the bottom.
  */
-export default function BottomSheet({ open, onClose, title, footer, size = "md", children }: BottomSheetProps) {
+export default function BottomSheet({ open, onClose, title, footer, size = "md", plain = false, onBack, page = "", children }: BottomSheetProps) {
   // Escape closes; the page behind doesn't scroll while the sheet is open
   useEffect(() => {
     if (!open) return;
@@ -24,6 +30,28 @@ export default function BottomSheet({ open, onClose, title, footer, size = "md",
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
+
+  // On the quiet look a line shows over the button only while there is more to scroll to
+  const body = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useEffect(() => {
+    const el = body.current;
+    if (!open || !plain || !el) return;
+    const check = () => setScrolls(el.scrollHeight > el.clientHeight + 1);
+    check();
+    const watch = new ResizeObserver(check);
+    watch.observe(el);
+    if (el.firstElementChild) watch.observe(el.firstElementChild);
+    return () => watch.disconnect();
+  }, [open, plain]);
+
+  const places = useRef<Record<string, number>>({});
+  useLayoutEffect(() => {
+    if (body.current) body.current.scrollTop = places.current[page] || 0;
+  }, [page]);
+  useEffect(() => {
+    if (!open) places.current = {};
+  }, [open]);
 
   if (!open) return null;
 
@@ -39,22 +67,31 @@ export default function BottomSheet({ open, onClose, title, footer, size = "md",
           <span className="w-10 h-1 rounded-full bg-nv-200" />
         </div>
 
-        <div className="flex items-center gap-3 px-4 sm:px-5 pt-3 sm:pt-4 pb-3 border-b border-nv-100">
+        <div className={plain ? "flex items-center gap-2 px-5 h-[54px] sm:mt-1.5 flex-shrink-0" : "flex items-center gap-3 px-4 sm:px-5 pt-3 sm:pt-4 pb-3 border-b border-nv-100"}>
+          {onBack ? (
+            <button onClick={onBack} aria-label="Back" className="w-9 h-9 -ml-2.5 rounded-full hover:bg-nv-100 flex items-center justify-center text-ink cursor-pointer flex-shrink-0">
+              <ArrowLeft size={20} strokeWidth={1.8} />
+            </button>
+          ) : null}
           <div className="flex-1 min-w-0">
-            <h2 className="font-display font-bold text-base text-ink truncate">{title}</h2>
+            <h2 className={`font-display text-ink truncate ${plain ? "font-semibold text-[17px]" : "font-bold text-base"}`}>{title}</h2>
           </div>
           <button
             onClick={onClose}
             aria-label="Close"
-            className="w-9 h-9 rounded-full bg-nv-100 hover:bg-nv-200 flex items-center justify-center text-ink cursor-pointer flex-shrink-0"
+            className={`w-9 h-9 rounded-full flex items-center justify-center text-ink cursor-pointer flex-shrink-0 ${plain ? "-mr-2 hover:bg-nv-100" : "bg-nv-100 hover:bg-nv-200"}`}
           >
-            <X size={17} />
+            {plain ? <X size={22} strokeWidth={1.6} /> : <X size={17} />}
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4">{children}</div>
+        <div ref={body} onScroll={e => (places.current[page] = e.currentTarget.scrollTop)} className={`flex-1 overflow-y-auto ${plain ? `px-5 ${footer ? "" : "pb-5"}` : "px-4 sm:px-5 py-4"}`}>
+          {plain ? <div>{children}</div> : children}
+        </div>
 
-        {footer ? <div className="px-4 sm:px-5 py-3 border-t border-nv-100 bg-white rounded-b-2xl">{footer}</div> : null}
+        {footer ? (
+          <div className={plain ? `px-5 pb-5 rounded-b-2xl ${scrolls ? "pt-3 border-t border-nv-100" : "pt-[18px]"}` : "px-4 sm:px-5 py-3 border-t border-nv-100 bg-white rounded-b-2xl"}>{footer}</div>
+        ) : null}
       </div>
     </div>
   );

@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Minus, Search, Trash2, ChevronRight, ChevronDown, Check, X } from "lucide-react";
+import { Plus, Search, ChevronRight, Check, X } from "lucide-react";
 import { useApp, PriceChange, Purchase, cleanProductName } from "../context/AppContext";
-import { priceForMargin, productMarginHistory, todayInputValue, parseDateInput } from "../utils/erpCalculations";
+import { priceForMargin, productMarginHistory } from "../utils/erpCalculations";
 import BottomSheet from "../components/BottomSheet";
+import { dayStart, shortDay } from "../components/DateRangeCalendar";
 import PlainPage, { Seg, plain } from "../components/PlainPage";
+import PlainSheet, { AmountInput, Field, Pair, PairField, Row, Stepper, Tap, TitleChoice, Words, canType, mainButton, rawAmount } from "../components/SheetKit";
 import ProductThumb from "../components/ProductThumb";
 import { initialsOf, shortName, tradingName } from "../utils/avatar";
-import { PREFILL_PURCHASE_KEY } from "./BuyAdvisory";
+import { itemKey, usualItems, usualSuppliers } from "../utils/purchaseHistory";
 
 interface PurchasesProps {
   lang: "en" | "bn";
@@ -21,12 +23,17 @@ const STATUS_META: Record<string, { label: string; labelBn: string; text: string
   credit: { label: "Unpaid", labelBn: "Wɔntuaeɛ", text: "text-ink", dot: "bg-ink", pill: "bg-nv-100 text-ink" },
 };
 
-
 type PayMode = "full" | "part" | "credit";
 interface Line {
   product: string;
   qty: number;
   cost: number;
+}
+/** A line while it is typed: what is in the boxes, not yet numbers. */
+interface TypedLine {
+  product: string;
+  qty: string;
+  cost: string;
 }
 
 /** Orders listed before the rest fold behind "See all". */
@@ -34,26 +41,14 @@ const LATEST_ORDERS = 3;
 
 const field =
   "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
-const label = "block text-xs font-semibold text-ink/70 mb-1.5";
 
 export default function Purchases({ lang, setScreen }: PurchasesProps) {
-  const { purchases, addPurchase, suppliers, products, sales, accounts, updateProduct, recordSupplierPayment, tNum, formatTaka } = useApp();
+  const { purchases, suppliers, products, sales, accounts, updateProduct, recordSupplierPayment, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
   const goods = useMemo(() => products.filter(p => p.type !== "service"), [products]);
 
-  // ---- New purchase ----
-  const [showForm, setShowForm] = useState(false);
-  const [supplierName, setSupplierName] = useState(suppliers[0]?.name || "");
-  const [invoiceNo, setInvoiceNo] = useState("");
-  const [purchaseDate, setPurchaseDate] = useState(todayInputValue());
-  const [accountId, setAccountId] = useState(accounts[0]?.id || "cash");
-  const [payMode, setPayMode] = useState<PayMode>("full");
-  const [partAmount, setPartAmount] = useState("");
-  const [lines, setLines] = useState<Line[]>([]);
-  /** The line whose editor is open; the rest stay as one quiet row each. */
-  const [openLine, setOpenLine] = useState<number | null>(0);
-  /** The invoice number and date are hidden until the owner asks for them. */
-  const [showRef, setShowRef] = useState(false);
+  /** The new purchase being written, with the items it starts from; null while its sheet is closed. */
+  const [draft, setDraft] = useState<{ supplier: string; lines: Line[] } | null>(null);
 
   // ---- Lists ----
   const [search, setSearch] = useState("");
@@ -68,65 +63,17 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
   const [priceChanges, setPriceChanges] = useState<PriceChange[]>([]);
 
   const productByName = (name: string) => goods.find(p => p.name === name);
-  const newLine = (): Line => ({ product: goods[0]?.name || "", qty: 1, cost: goods[0]?.buyPrice || 0 });
 
-  const openNewPurchase = (prefill?: Line[]) => {
-    setLines(prefill && prefill.length ? prefill : [newLine()]);
-    setSupplierName(suppliers[0]?.name || "");
-    setInvoiceNo("");
-    setPurchaseDate(todayInputValue());
-    setPayMode("full");
-    setPartAmount("");
-    setOpenLine(prefill && prefill.length ? null : 0);
-    setShowRef(false);
-    setShowForm(true);
-  };
-
-  // Arriving from "What to Buy" with a ready list → open it as a new purchase
-  useEffect(() => {
-    try {
-      const raw = sessionStorage.getItem(PREFILL_PURCHASE_KEY);
-      if (!raw) return;
-      sessionStorage.removeItem(PREFILL_PURCHASE_KEY);
-      const prefill = (JSON.parse(raw) as Line[]).filter(l => goods.some(g => g.name === l.product));
-      if (prefill.length) openNewPurchase(prefill);
-    } catch {
-      /* ignore a bad hand-off */
+  /** With a ready list, it is made out to whoever usually brings most of it. */
+  const openNewPurchase = (lines: Line[] = []) => {
+    const usual = usualSuppliers(purchases);
+    const votes = new Map<string, number>();
+    for (const l of lines) {
+      const from = usual.get(itemKey(l.product));
+      if (from && suppliers.some(x => x.name === from)) votes.set(from, (votes.get(from) || 0) + 1);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const subtotal = lines.reduce((sum, l) => sum + l.qty * l.cost, 0);
-  const paidNow = payMode === "full" ? subtotal : payMode === "credit" ? 0 : Math.min(subtotal, Math.max(0, Number(partAmount) || 0));
-  const canSave = lines.length > 0 && subtotal > 0 && !!supplierName && (payMode !== "part" || paidNow > 0);
-
-  /** What the shelves hold once this is delivered: "30 · 60", one figure a product. */
-  const stockAfter = (() => {
-    const coming = new Map<string, number>();
-    for (const l of lines) coming.set(l.product, (coming.get(l.product) || 0) + l.qty);
-    return [...coming]
-      .map(([name, qty]) => {
-        const p = productByName(name);
-        return p ? tNum(Math.round((p.stock + qty) * 10) / 10) : null;
-      })
-      .filter(Boolean)
-      .join(" · ");
-  })();
-
-  const updateLine = (idx: number, patch: Partial<Line>) => setLines(prev => prev.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
-
-  const savePurchase = () => {
-    if (!canSave) return;
-    const changes = addPurchase({
-      supplier: supplierName,
-      invoiceNo: invoiceNo || `SUP-${Date.now().toString().slice(-4)}`,
-      date: parseDateInput(purchaseDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-      items: lines.map(l => ({ product: l.product, qty: Number(l.qty), cost: Number(l.cost) })),
-      paid: paidNow,
-      paymentMethod: accountId,
-    });
-    setShowForm(false);
-    setPriceChanges(changes);
+    const supplier = [...votes].sort((x, y) => y[1] - x[1])[0]?.[0] || suppliers[0]?.name || "";
+    setDraft({ supplier, lines });
   };
 
   /**
@@ -327,294 +274,17 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
         </div>
       )}
 
-      {/* ---------------- New purchase ---------------- */}
-      <BottomSheet
-        open={showForm}
-        onClose={() => setShowForm(false)}
-        size="lg"
-        title={isBn ? "Ntɔdeɛ foforɔ" : "New purchase"}
-        footer={
-          <button
-            onClick={savePurchase}
-            disabled={!canSave}
-            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-          >
-            <Check size={18} />
-            {isBn ? "Kora" : "Save purchase"} · <span className="num">{formatTaka(subtotal)}</span>
-          </button>
-        }
-      >
-        <div className="space-y-4">
-          {/* The paper in the owner's hand: who it is from, its date and number */}
-          <div className="text-center">
-            <div className="relative inline-flex max-w-full items-center justify-center">
-              <select
-                value={supplierName}
-                onChange={e => setSupplierName(e.target.value)}
-                className="max-w-full truncate appearance-none bg-transparent pr-5 text-center text-base font-semibold text-ink focus:outline-hidden cursor-pointer"
-              >
-                {suppliers.map(s => (
-                  <option key={s.id} value={s.name}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={14} className="pointer-events-none absolute right-0 text-ink/40" />
-            </div>
-            <button
-              onClick={() => setShowRef(v => !v)}
-              aria-expanded={showRef}
-              className="mx-auto mt-0.5 block text-[13px] text-ink/55 hover:text-ink cursor-pointer"
-            >
-              {parseDateInput(purchaseDate).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
-              {invoiceNo ? ` · ${invoiceNo}` : ` · ${isBn ? "invois nni hɔ" : "no invoice no."}`}
-            </button>
-            {showRef && (
-              <div className="mt-3 grid grid-cols-2 gap-3 text-left">
-                <div className="min-w-0">
-                  <label className={label}>
-                    {isBn ? "Invois nɔma" : "Invoice no."} <span className="font-normal text-ink/40">({isBn ? "sɛ ɛwɔ hɔ" : "optional"})</span>
-                  </label>
-                  <input value={invoiceNo} onChange={e => setInvoiceNo(e.target.value)} placeholder="INV-9921" className={field} />
-                </div>
-                <div className="min-w-0">
-                  <label className={label}>{isBn ? "Da" : "Date"}</label>
-                  <input type="date" value={purchaseDate} onChange={e => setPurchaseDate(e.target.value)} className={field} />
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* The lines, the way they are written on the invoice */}
-          <div>
-            <div className="flex items-baseline gap-3 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-ink/40">
-              <span className="flex-1">{isBn ? "Adeɛ" : "Item"}</span>
-              <span className="w-[78px] text-right">{isBn ? "Dodoɔ" : "Qty"}</span>
-              <span className="w-[72px] text-right">{isBn ? "Sika" : "Amount"}</span>
-            </div>
-
-            {lines.map((l, idx) => {
-              const p = productByName(l.product);
-              const costChanged = p && Math.abs(l.cost - p.buyPrice) >= 0.01;
-              const open = openLine === idx;
-              return (
-                <div key={idx} className="border-t border-nv-100">
-                  <button
-                    onClick={() => setOpenLine(open ? null : idx)}
-                    aria-expanded={open}
-                    className="flex w-full items-baseline gap-3 py-2.5 text-left cursor-pointer"
-                  >
-                    <span className="flex-1 min-w-0 truncate text-sm text-ink">{l.product}</span>
-                    <span className="num w-[78px] flex-shrink-0 text-right text-[13px] text-ink/55">
-                      {tNum(l.qty)} × {formatTaka(l.cost)}
-                    </span>
-                    <span className="num w-[72px] flex-shrink-0 text-right text-sm font-medium text-ink">{formatTaka(l.qty * l.cost)}</span>
-                  </button>
-
-                  {open && (
-                    <div className="space-y-2 pb-3">
-                      <div className="flex items-center gap-2.5">
-                        <ProductThumb
-                          src={p?.image}
-                          alt={l.product}
-                          className="w-10 h-10 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
-                          sizeClass="text-xl"
-                        />
-                        <div className="flex items-center h-10 w-[124px] flex-shrink-0 bg-nv-50 border border-nv-200 rounded-xl overflow-hidden">
-                          <button
-                            onClick={() => updateLine(idx, { qty: Math.max(1, l.qty - 1) })}
-                            aria-label="Less"
-                            className="w-9 h-full flex items-center justify-center text-ink active:bg-nv-200 cursor-pointer flex-shrink-0"
-                          >
-                            <Minus size={15} />
-                          </button>
-                          <input
-                            type="number"
-                            min="1"
-                            value={l.qty}
-                            onChange={e => updateLine(idx, { qty: Math.max(0, Number(e.target.value) || 0) })}
-                            aria-label={isBn ? "Dodoɔ" : "Quantity"}
-                            className="num w-full min-w-0 bg-transparent text-center font-bold text-ink outline-none"
-                          />
-                          <button
-                            onClick={() => updateLine(idx, { qty: l.qty + 1 })}
-                            aria-label="More"
-                            className="w-9 h-full flex items-center justify-center text-ink active:bg-nv-200 cursor-pointer flex-shrink-0"
-                          >
-                            <Plus size={15} />
-                          </button>
-                        </div>
-                        <div className="relative flex-1 min-w-0">
-                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            value={l.cost}
-                            onChange={e => updateLine(idx, { cost: Math.max(0, Number(e.target.value) || 0) })}
-                            aria-label={isBn ? "Boɔ baako" : "Cost each"}
-                            className="num w-full h-10 pl-7 pr-3 bg-nv-50 border border-nv-200 rounded-xl font-bold text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
-                          />
-                        </div>
-                        {lines.length > 1 && (
-                          <button
-                            onClick={() => {
-                              setLines(prev => prev.filter((_, i) => i !== idx));
-                              setOpenLine(null);
-                            }}
-                            aria-label={isBn ? "Yi fi mu" : "Remove item"}
-                            className="w-9 h-9 rounded-lg text-ink/40 hover:text-ink hover:bg-nv-100 flex items-center justify-center flex-shrink-0 cursor-pointer"
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="flex items-baseline justify-between gap-3 text-xs">
-                        <span className="relative font-medium text-em-700">
-                          {isBn ? "Sesa adeɛ no" : "Change item"}
-                          <select
-                            value={l.product}
-                            onChange={e => {
-                              const next = productByName(e.target.value);
-                              updateLine(idx, { product: e.target.value, cost: next ? next.buyPrice : l.cost });
-                            }}
-                            aria-label={isBn ? "Sesa adeɛ no" : "Change item"}
-                            className="absolute -inset-y-2.5 -inset-x-2 opacity-0 cursor-pointer"
-                          >
-                            {goods.map(g => (
-                              <option key={g.id} value={g.name}>
-                                {g.name}
-                              </option>
-                            ))}
-                          </select>
-                        </span>
-                        {costChanged && p && (
-                          <span className="text-ink/55">
-                            {isBn ? "Kane" : "Was"} {formatTaka(p.buyPrice)} {isBn ? "baako" : "each"}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-
-            <div className="flex items-center justify-between gap-3 border-t border-nv-100 pt-2.5">
-              <button
-                onClick={() => {
-                  setLines(prev => [...prev, newLine()]);
-                  setOpenLine(lines.length);
-                }}
-                className="flex items-center gap-1 text-sm font-medium text-em-700 hover:text-em-800 cursor-pointer"
-              >
-                <Plus size={15} /> {isBn ? "Fa adeɛ ka ho" : "Add item"}
-              </button>
-              {stockAfter && (
-                <span className="min-w-0 truncate text-[12.5px] text-ink/45">
-                  {isBn ? "Akorae bɛyɛ" : "In stock after"}: <span className="num">{stockAfter}</span>
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* What it comes to, and how it was paid */}
-          <div className="space-y-3">
-            <div className="flex items-baseline justify-between border-t-2 border-ink pt-2.5">
-              <span className="text-sm text-ink">{isBn ? "Ne nyinaa" : "Total"}</span>
-              <span className="num text-xl font-semibold text-ink">{formatTaka(subtotal)}</span>
-            </div>
-
-            {/* Each way of paying, with what it means in money */}
-            <div className="border-t border-nv-100" role="radiogroup" aria-label={isBn ? "Akatua" : "Payment"}>
-              {([
-                { id: "full", label: "Paid in full", labelBn: "Wɔatua nyinaa" },
-                { id: "part", label: "Part paid", labelBn: "Wɔatua fa" },
-                { id: "credit", label: "On credit", labelBn: "Bosea" },
-              ] as const).map(o => {
-                const on = payMode === o.id;
-                return (
-                  <div
-                    key={o.id}
-                    role="radio"
-                    aria-checked={on}
-                    tabIndex={0}
-                    onClick={() => setPayMode(o.id)}
-                    onKeyDown={e => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setPayMode(o.id);
-                      }
-                    }}
-                    className="flex items-center gap-2.5 py-2.5 border-b border-nv-100 text-sm cursor-pointer"
-                  >
-                    <span
-                      className={`w-[18px] h-[18px] rounded-full flex-shrink-0 ${on ? "border-[5px] border-em-700" : "border-[1.5px] border-nv-300"}`}
-                      aria-hidden
-                    />
-                    <span className="flex-1 min-w-0 truncate text-ink">{isBn ? o.labelBn : o.label}</span>
-                    {o.id === "part" && on ? (
-                      <div className="relative flex-shrink-0" onClick={e => e.stopPropagation()}>
-                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[13px] text-ink/45">₵</span>
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          value={partAmount}
-                          onChange={e => setPartAmount(e.target.value)}
-                          placeholder="0"
-                          aria-label={isBn ? "Sika a wotua seesei" : "Amount paid now"}
-                          className="num h-9 w-[108px] rounded-[10px] border border-em-600 bg-white pl-6 pr-2.5 text-right font-semibold text-ink focus:outline-hidden"
-                        />
-                      </div>
-                    ) : (
-                      <span className={`num flex-shrink-0 text-[13px] ${on ? "text-ink font-medium" : "text-ink/55"}`}>
-                        {o.id === "full"
-                          ? formatTaka(subtotal)
-                          : o.id === "credit"
-                          ? `${formatTaka(subtotal)} ${isBn ? "aka" : "owed"}`
-                          : partAmount
-                          ? formatTaka(Math.max(0, Number(partAmount) || 0))
-                          : ""}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {payMode !== "credit" && (
-              <div className="flex items-center justify-between gap-3 pt-0.5 text-sm">
-                <span className="text-ink/55">{isBn ? "Tua fi" : "From"}</span>
-                <div className="relative flex min-w-0 items-center">
-                  <select
-                    value={accountId}
-                    onChange={e => setAccountId(e.target.value)}
-                    className="max-w-full truncate appearance-none bg-transparent pr-5 text-right font-medium text-ink focus:outline-hidden cursor-pointer"
-                  >
-                    {accounts.map(a => (
-                      <option key={a.id} value={a.id}>
-                        {a.name} · {formatTaka(a.balance)}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown size={14} className="pointer-events-none absolute right-0 text-ink/40" />
-                </div>
-              </div>
-            )}
-
-            {subtotal > 0 && payMode !== "full" && (
-              <div className="flex items-baseline justify-between gap-3 text-sm">
-                <span className="min-w-0 truncate text-ink/55">
-                  {isBn ? "Wobɛka" : "You'll owe"} {tradingName(supplierName)}
-                </span>
-                <span className="num flex-shrink-0 font-semibold text-ink">{formatTaka(subtotal - paidNow)}</span>
-              </div>
-            )}
-          </div>
-        </div>
-      </BottomSheet>
+      {draft && (
+        <NewPurchaseSheet
+          isBn={isBn}
+          start={draft}
+          onClose={() => setDraft(null)}
+          onSaved={changes => {
+            setDraft(null);
+            setPriceChanges(changes);
+          }}
+        />
+      )}
 
       {/* ---------------- Order detail ---------------- */}
       {openOrder && (
@@ -688,6 +358,179 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
         </div>
       </BottomSheet>
     </PlainPage>
+  );
+}
+
+/** What came today: tap + on the supplier's usual items, then how it was paid. */
+function NewPurchaseSheet({
+  isBn,
+  start,
+  onClose,
+  onSaved,
+}: {
+  isBn: boolean;
+  start: { supplier: string; lines: Line[] };
+  onClose: () => void;
+  onSaved: (changes: PriceChange[]) => void;
+}) {
+  const { purchases, addPurchase, suppliers, products, accounts, formatTaka } = useApp();
+  const goods = useMemo(() => products.filter(p => p.type !== "service"), [products]);
+  const productByName = (name: string) => goods.find(p => p.name === name);
+
+  /** The items this supplier usually brings, none of them counted yet. */
+  const usualLines = (name: string): TypedLine[] =>
+    usualItems(purchases, name)
+      .map(item => goods.find(p => itemKey(p.name) === item))
+      .filter(p => p !== undefined)
+      .map(p => ({ product: p.name, qty: "0", cost: rawAmount(p.buyPrice) }));
+
+  const [supplier, setSupplier] = useState(start.supplier);
+  const [lines, setLines] = useState<TypedLine[]>(() =>
+    start.lines.length ? start.lines.map(l => ({ product: l.product, qty: String(l.qty), cost: rawAmount(l.cost) })) : usualLines(start.supplier)
+  );
+  const [payMode, setPayMode] = useState<PayMode>("full");
+  const [partAmount, setPartAmount] = useState("");
+  const [accountId, setAccountId] = useState(accounts[0]?.id || "cash");
+  const [day, setDay] = useState(() => dayStart(Date.now()));
+  const [invoiceNo, setInvoiceNo] = useState("");
+  const [picking, setPicking] = useState<"supplier" | "item" | "account" | "day" | null>(null);
+
+  const total = lines.reduce((sum, l) => sum + (Number(l.qty) || 0) * (Number(l.cost) || 0), 0);
+  const paidNow = payMode === "full" ? total : payMode === "credit" ? 0 : Math.min(total, Number(partAmount) || 0);
+  const canSave = total > 0 && !!supplier && (payMode !== "part" || paidNow > 0);
+  const account = accounts.find(a => a.id === accountId);
+
+  const updateLine = (idx: number, patch: Partial<TypedLine>) => setLines(prev => prev.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
+  const chooseSupplier = (name: string) => {
+    setSupplier(name);
+    // Keep what is already counted, and offer the new supplier's usual items after it
+    setLines(prev => {
+      const counted = prev.filter(l => Number(l.qty) > 0);
+      return [...counted, ...usualLines(name).filter(u => !counted.some(c => c.product === u.product))];
+    });
+    setPicking(null);
+  };
+
+  const save = () => {
+    if (!canSave) return;
+    onSaved(
+      addPurchase({
+        supplier,
+        invoiceNo: invoiceNo.trim() || `SUP-${Date.now().toString().slice(-4)}`,
+        date: new Date(day).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+        items: lines.filter(l => Number(l.qty) > 0).map(l => ({ product: l.product, qty: Number(l.qty), cost: Number(l.cost) || 0 })),
+        paid: paidNow,
+        paymentMethod: accountId,
+      })
+    );
+  };
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      title={<TitleChoice onClick={() => setPicking("supplier")}>{supplier ? tradingName(supplier) : isBn ? "Agorɔfoɔ" : "Supplier"}</TitleChoice>}
+      footer={
+        <button onClick={save} disabled={!canSave} className={mainButton}>
+          {isBn ? "Kora" : "Save"}
+          {total > 0 ? ` · ${formatTaka(total)}` : ""}
+        </button>
+      }
+      list={
+        picking === "supplier"
+          ? {
+              title: isBn ? "Agorɔfoɔ" : "Supplier",
+              value: supplier,
+              items: suppliers.map(x => ({ id: x.name, label: shortName(x.name) })),
+              onPick: chooseSupplier,
+              onNew: chooseSupplier,
+            }
+          : picking === "item"
+          ? {
+              title: isBn ? "Adeɛ" : "Item",
+              items: goods.filter(g => !lines.some(l => l.product === g.name)).map(g => ({ id: g.name, label: g.name, value: formatTaka(g.buyPrice) })),
+              onPick: name => {
+                setLines(prev => [...prev, { product: name, qty: "1", cost: rawAmount(productByName(name)?.buyPrice ?? 0) }]);
+                setPicking(null);
+              },
+            }
+          : picking === "account"
+          ? {
+              title: isBn ? "Tua fi" : "From",
+              value: accountId,
+              items: accounts.map(a => ({ id: a.id, label: a.name, value: formatTaka(a.balance) })),
+              onPick: id => {
+                setAccountId(id);
+                setPicking(null);
+              },
+            }
+          : null
+      }
+      calendar={
+        picking === "day"
+          ? {
+              title: isBn ? "Da" : "Date",
+              day,
+              max: Date.now(),
+              onPick: d => {
+                setDay(d);
+                setPicking(null);
+              },
+            }
+          : null
+      }
+      onPickClose={() => setPicking(null)}
+    >
+      {lines.map((l, idx) => {
+        const usualCost = productByName(l.product)?.buyPrice ?? 0;
+        const changed = Math.abs(Number(l.cost) - usualCost) >= 0.01;
+        return (
+          <div key={l.product} className="flex items-center gap-3 min-h-[52px] py-1.5 border-b border-nv-100 text-base sm:text-[15px] text-ink">
+            <span className="flex-1 min-w-0 leading-5">
+              <span className="line-clamp-2">{l.product}</span>
+              {changed ? (
+                <span className="num block text-[13px] text-ink/55">
+                  {isBn ? "Kane" : "Was"} {formatTaka(usualCost)}
+                </span>
+              ) : null}
+            </span>
+            <label className="border-b border-transparent focus-within:border-em-700 cursor-text">
+              <AmountInput quiet={!changed} value={l.cost} onChange={cost => updateLine(idx, { cost })} name={`${l.product}: ${isBn ? "boɔ baako" : "cost each"}`} />
+            </label>
+            <Stepper decimals={3} value={l.qty} onChange={qty => updateLine(idx, { qty })} name={l.product} />
+          </div>
+        );
+      })}
+      <Tap label={lines.length ? (isBn ? "Adeɛ foforɔ" : "Other item") : isBn ? "Fa adeɛ ka ho" : "Add item"} go onClick={() => setPicking("item")} />
+      <Row label={isBn ? "Ne nyinaa" : "Total"} sum end>
+        {formatTaka(total)}
+      </Row>
+      <Words
+        fit
+        value={payMode}
+        onChange={setPayMode}
+        items={[
+          { id: "full", label: isBn ? "Wɔatua" : "Paid" },
+          { id: "part", label: isBn ? "Wɔatua fa" : "Part paid" },
+          { id: "credit", label: isBn ? "Bosea" : "On credit" },
+        ]}
+      />
+      {payMode === "part" ? <Field label={isBn ? "Sika a wotua seesei" : "Paid now"} money value={partAmount} onChange={setPartAmount} autoFocus={canType()} /> : null}
+      {payMode === "full" ? null : (
+        <Row label={`${isBn ? "Wobɛka" : "You'll owe"}${supplier ? ` ${tradingName(supplier)}` : ""}`}>{formatTaka(total - paidNow)}</Row>
+      )}
+      {payMode === "credit" ? null : (
+        <Row label={isBn ? "Tua fi" : "From"} onClick={() => setPicking("account")}>
+          {account?.name}
+        </Row>
+      )}
+      <Pair
+        left={shortDay(day)}
+        onLeft={() => setPicking("day")}
+        right={<PairField value={invoiceNo} onChange={setInvoiceNo} placeholder={isBn ? "Invois nɔma" : "Invoice no."} />}
+        end
+      />
+    </PlainSheet>
   );
 }
 

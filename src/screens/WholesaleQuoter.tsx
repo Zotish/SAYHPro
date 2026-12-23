@@ -5,6 +5,7 @@ import { toast } from "../components/Toast";
 import BottomSheet from "../components/BottomSheet";
 import PlainPage, { BarRow, Seg, plain } from "../components/PlainPage";
 import ProductThumb from "../components/ProductThumb";
+import PlainSheet, { OtherAmount, Steps, Tap, TapHead, mainButton } from "../components/SheetKit";
 import { productMarginHistory, priceForMargin, MarginHistory } from "../utils/erpCalculations";
 
 interface WholesaleQuoterProps {
@@ -88,7 +89,8 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
   const [batchCosts, setBatchCosts] = useState<Record<number, string>>({});
   const [onlyFlagged, setOnlyFlagged] = useState(true);
   const [rowId, setRowId] = useState<number | null>(null);
-  const [confirmAll, setConfirmAll] = useState(false);
+  /** The items being repriced one after another, as they stood when the button was tapped. */
+  const [repricing, setRepricing] = useState<PriceRow[] | null>(null);
 
   const costFor = (p: Product) =>
     batchCosts[p.id] !== undefined && batchCosts[p.id] !== "" ? Math.max(0, Number(batchCosts[p.id]) || 0) : p.buyPrice;
@@ -108,14 +110,15 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
       toast({ type: "success", title: isBn ? "Boɔ Foforɔ Akora" : "Price updated", message: `${cleanProductName(p.name)}: ${formatTaka(price)} (cost ${formatTaka(cost)})` });
   };
 
-  const applyAll = () => {
-    if (!confirmAll) {
-      setConfirmAll(true);
-      return;
-    }
-    flagged.forEach(r => apply(r.p, r.cost, r.suggested, true));
-    toast({ type: "success", title: isBn ? "Boɔ Foforɔ Akora" : "Prices updated", message: `${flagged.length} ${isBn ? "nneɛma" : "items repriced"}` });
-    setConfirmAll(false);
+  const finishRepricing = (changed: PriceRow[]) => {
+    setRepricing(null);
+    if (changed.length === 0) return;
+    const [only] = changed;
+    toast({
+      type: "success",
+      title: isBn ? "Boɔ Foforɔ Akora" : changed.length === 1 ? "Price updated" : "Prices updated",
+      message: changed.length === 1 ? `${cleanProductName(only.p.name)}: ${formatTaka(only.price)}` : `${changed.length} ${isBn ? "nneɛma" : "items repriced"}`,
+    });
   };
 
   const pct = (n: number) => `${tNum(Number(n.toFixed(1)))}%`;
@@ -359,10 +362,7 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
               ).map(f => (
                 <button
                   key={String(f.id)}
-                  onClick={() => {
-                    setOnlyFlagged(f.id);
-                    setConfirmAll(false);
-                  }}
+                  onClick={() => setOnlyFlagged(f.id)}
                   className={`cursor-pointer ${onlyFlagged === f.id ? "text-ink" : "text-ink/45 hover:text-ink"}`}
                 >
                   {f.label}
@@ -399,14 +399,8 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
           )}
 
           {flagged.length > 0 && (
-            <button onClick={applyAll} className={`${plain.btn} ${confirmAll ? "bg-ink! hover:bg-ink/90!" : ""}`}>
-              {confirmAll
-                ? isBn
-                  ? "Mia bio na wie"
-                  : "Tap again to confirm"
-                : isBn
-                  ? `Sesa boɔ ${flagged.length}`
-                  : `Update ${flagged.length} ${flagged.length === 1 ? "price" : "prices"}`}
+            <button onClick={() => setRepricing(flagged.map(r => ({ p: r.p, cost: r.cost, price: r.suggested })))} className={plain.btn}>
+              {isBn ? `Sesa boɔ ${flagged.length}` : `Update ${flagged.length} ${flagged.length === 1 ? "price" : "prices"}`}
             </button>
           )}
         </>
@@ -430,10 +424,7 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
           {BASES.map(b => (
             <button
               key={b.id}
-              onClick={() => {
-                setBasis(b.id);
-                setConfirmAll(false);
-              }}
+              onClick={() => setBasis(b.id)}
               className="w-full py-3 flex items-center gap-3 text-left cursor-pointer"
             >
               <div className="flex-1 min-w-0">
@@ -531,6 +522,78 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
           </div>
         )}
       </BottomSheet>
+
+      {repricing && <PriceSheet rows={repricing} isBn={isBn} onChange={r => apply(r.p, r.cost, r.price, true)} onClose={finishRepricing} />}
     </PlainPage>
+  );
+}
+
+/** One item with the cost it is priced from and the price it is to sell at. */
+interface PriceRow {
+  p: Product;
+  cost: number;
+  price: number;
+}
+
+/** The prices worth looking at: today's, one on the way up, the one that keeps the profit, and the next round one. */
+const pricesFor = (now: number, suggested: number) => {
+  const step = suggested < 20 ? 0.5 : suggested < 50 ? 1 : suggested < 200 ? 5 : 10;
+  const between = Math.floor((now + suggested) / 2 / step) * step;
+  const above = (Math.floor(suggested / step) + 1) * step;
+  return [now, ...(between > now && between < suggested ? [between] : []), suggested, above];
+};
+
+/** One item at a time: pick its price from a short list, with the profit each one leaves. */
+function PriceSheet({ rows, isBn, onChange, onClose }: { rows: PriceRow[]; isBn: boolean; onChange: (row: PriceRow) => void; onClose: (changed: PriceRow[]) => void }) {
+  const { formatTaka, tNum } = useApp();
+  const [at, setAt] = useState(0);
+  const [price, setPrice] = useState(rows[0].price);
+  /** What is typed on the last line, or null while a price from the list is chosen. */
+  const [other, setOther] = useState<string | null>(null);
+  const [changed, setChanged] = useState<PriceRow[]>([]);
+
+  const { p, cost, price: suggested } = rows[at];
+  const chosen = other === null ? price : Number(other) || 0;
+  const keeps = Math.abs(chosen - p.sellPrice) < 0.005;
+  const profit = (sells: number) => (sells > 0 ? `${tNum(Number(marginOf(cost, sells).toFixed(1)))}%`.replace("-", "−") : "");
+
+  const next = () => {
+    const done = keeps ? changed : [...changed, { p, cost, price: chosen }];
+    if (!keeps) onChange({ p, cost, price: chosen });
+    if (at === rows.length - 1) return onClose(done);
+    setChanged(done);
+    setAt(at + 1);
+    setPrice(rows[at + 1].price);
+    setOther(null);
+  };
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={() => onClose(changed)}
+      title={cleanProductName(p.name)}
+      footer={
+        <button onClick={next} disabled={chosen <= 0} className={mainButton}>
+          {keeps ? (isBn ? "Kora" : "Keep") : isBn ? "Fa" : "Change to"} {chosen > 0 ? formatTaka(chosen) : ""}
+        </button>
+      }
+    >
+      {rows.length > 1 ? <Steps at={at + 1} of={rows.length} /> : null}
+      <TapHead left={isBn ? "Boɔ" : "Price"} right={isBn ? "Mfasoɔ" : "Profit"} />
+      {pricesFor(p.sellPrice, suggested).map(n => (
+        <Tap
+          key={n}
+          label={formatTaka(n)}
+          note={n === p.sellPrice ? (isBn ? "seesei" : "now") : undefined}
+          value={profit(n)}
+          on={other === null && price === n}
+          onClick={() => {
+            setPrice(n);
+            setOther(null);
+          }}
+        />
+      ))}
+      <OtherAmount key={at} label={isBn ? "Foforɔ" : "Other"} value={other ?? ""} onChange={setOther} on={other !== null} onOpen={() => setOther("")} result={profit(chosen)} end />
+    </PlainSheet>
   );
 }

@@ -475,6 +475,15 @@ export interface ShopSettings {
   lowStockAlerts?: boolean;
 }
 
+export interface NewPurchase {
+  supplier: string;
+  invoiceNo?: string;
+  date: string;
+  items: PurchaseItem[];
+  paid: number;
+  paymentMethod: string;
+}
+
 export interface PriceChange {
   productId: number;
   name: string;
@@ -698,7 +707,9 @@ interface AppContextType {
   // Purchases
   purchases: Purchase[];
   /** Records the purchase and returns the products whose cost changed (for price advice). */
-  addPurchase: (purchase: { supplier: string; invoiceNo?: string; date: string; items: PurchaseItem[]; paid: number; paymentMethod: string }) => PriceChange[];
+  addPurchase: (purchase: NewPurchase) => PriceChange[];
+  /** Several purchases saved in one tap, one per supplier. No item may be on more than one of them. */
+  addPurchases: (list: NewPurchase[]) => PriceChange[];
 
   // Restaurant
   menuItems: MenuItem[];
@@ -713,7 +724,7 @@ interface AppContextType {
   sendOrderToKitchen: (orderId: string) => void;
   setTicketStatus: (ticketId: string, status: KitchenStatus) => void;
   cancelRestaurantOrder: (orderId: string) => void;
-  settleRestaurantOrder: (orderId: string, payment: { paymentMethod: Sale["paymentMethod"]; discount: number; serviceChargePct: number; cashGiven?: number }) => Sale | null;
+  settleRestaurantOrder: (orderId: string, payment: { paymentMethod: Sale["paymentMethod"]; discount: number; serviceChargePct: number; cashGiven?: number; customer?: string; customerPhone?: string }) => Sale | null;
 
   // Limit popup (shown once when a monthly limit is near or reached)
   limitAlert: LimitAlert | null;
@@ -1919,11 +1930,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   /**
    * Takes money out of an account. If the account is short (or unknown), the
    * rest is booked as the owner covering it from their own pocket, so the
-   * books still add up.
+   * books still add up. `taken` is what the same tap already took from it.
    */
-  const takeCash = (accountId: string | undefined, amount: number, what: string) => {
+  const takeCash = (accountId: string | undefined, amount: number, what: string, taken = 0) => {
     const acc = accounts.find(a => a.id === accountId);
-    const fromAccount = acc ? Math.min(amount, Math.max(0, acc.balance)) : 0;
+    const fromAccount = acc ? Math.min(amount, Math.max(0, acc.balance - taken)) : 0;
     if (acc && fromAccount > 0) {
       setAccounts(prev => prev.map(a => (a.id === acc.id ? { ...a, balance: a.balance - fromAccount, out: a.out + fromAccount } : a)));
     }
@@ -2475,20 +2486,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Purchases Actions
-  const addPurchase = (purchase: {
-    supplier: string;
-    invoiceNo?: string;
-    date: string;
-    items: PurchaseItem[];
-    paid: number;
-    paymentMethod: string;
-  }): PriceChange[] => {
+  /** Books one purchase. `before` others were booked in the same tap, and took `taken` from the account. */
+  const bookPurchase = (purchase: NewPurchase, before: number, taken: number): { id: string; total: number; changes: PriceChange[] } => {
     const totalCost = purchase.items.reduce((sum, item) => sum + item.qty * item.cost, 0);
     const dueAmount = Math.max(0, totalCost - purchase.paid);
     const nextId = purchases.reduce((m, x) => {
       const n = parseInt(x.id.replace(/\D/g, ""), 10);
       return isNaN(n) ? m : Math.max(m, n);
-    }, 1000) + 1;
+    }, 1000) + 1 + before;
     const purchaseId = `PUR-${nextId}`;
 
     const newPurchase: Purchase = {
@@ -2569,11 +2574,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // 2. Deduct from account if paid
     if (purchase.paid > 0) {
       const acc = accounts.find(a => a.id === purchase.paymentMethod || a.name === purchase.paymentMethod);
-      takeCash(acc?.id, purchase.paid, "a purchase");
+      takeCash(acc?.id, purchase.paid, "a purchase", taken);
 
       setTransactions(prev => [
         {
-          id: `TX-${Date.now()}`,
+          id: `TX-${Date.now() + before}`,
           type: "out",
           desc: `Stock Purchase — ${purchase.supplier}`,
           descBn: `Akorae Nnoɔma a Wɔatɔ — ${purchase.supplier}`,
@@ -2592,7 +2597,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (idx === -1) {
         return [
           {
-            id: Date.now(),
+            id: Date.now() + before,
             name: purchase.supplier,
             nameBn: purchase.supplier,
             contact: "",
@@ -2619,14 +2624,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     setPurchases(prev => [newPurchase, ...prev]);
+    return { id: purchaseId, total: totalCost, changes };
+  };
 
+  const addPurchases = (list: NewPurchase[]): PriceChange[] => {
+    let taken = 0;
+    const booked = list.map((purchase, n) => {
+      const done = bookPurchase(purchase, n, taken);
+      taken += purchase.paid;
+      return done;
+    });
+    if (booked.length === 0) return [];
     toast({
       type: "success",
       title: lang === "bn" ? "Nnoɔma a Wɔatɔ Awie!" : "Purchase Recorded!",
-      message: `${purchaseId} · ₵${totalCost.toLocaleString()}`,
+      message: `${booked.map(b => b.id).join(", ")} · ${formatCedi(booked.reduce((sum, b) => sum + b.total, 0))}`,
     });
-    return changes;
+    return booked.flatMap(b => b.changes);
   };
+  const addPurchase = (purchase: NewPurchase): PriceChange[] => addPurchases([purchase]);
 
   /** Finds the cash account an expense was paid from (by id or display name). */
   const accountFor = (paidFrom: string): CashAccount | undefined => {
@@ -3074,7 +3090,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const settleRestaurantOrder = (
     orderId: string,
-    payment: { paymentMethod: Sale["paymentMethod"]; discount: number; serviceChargePct: number; cashGiven?: number }
+    payment: { paymentMethod: Sale["paymentMethod"]; discount: number; serviceChargePct: number; cashGiven?: number; customer?: string; customerPhone?: string }
   ): Sale | null => {
     const order = restaurantOrders.find(o => o.id === orderId);
     if (!order || order.lines.length === 0) return null;
@@ -3098,8 +3114,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const grandTotal = r2(subtotal + serviceCharge - discount);
     const isDue = payment.paymentMethod === "due";
     const sale = completeSale({
-      customer: order.customer,
-      customerPhone: order.customerPhone,
+      customer: payment.customer || order.customer,
+      customerPhone: payment.customer ? payment.customerPhone : order.customerPhone,
       items,
       subtotal,
       discount,
@@ -3333,6 +3349,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         recordSupplierPayment,
         purchases,
         addPurchase,
+        addPurchases,
         menuItems,
         saveMenuItem,
         deleteMenuItem,
@@ -3532,7 +3549,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           toast({
             type: "success",
             title: lang === "bn" ? "Delivery Parcel No Akora So!" : "Courier Parcel Booked!",
-            message: `Tracking: ${trackingCode} (${parcel.courier.toUpperCase()})`,
+            message: `Tracking: ${trackingCode}`,
           });
         },
         updateParcelStatus: (id: string, status: CourierParcel["status"]) => {

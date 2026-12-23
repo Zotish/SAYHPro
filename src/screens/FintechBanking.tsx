@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
-import { ChevronRight, Copy, Share2 } from "lucide-react";
+import { ChevronRight, Copy, Landmark, Share2, Smartphone } from "lucide-react";
 import { useApp, BankAccountApplication, SMELoanOffer, PaymentLinkItem } from "../context/AppContext";
 import { loanBalances } from "../utils/financialStatements";
 import { toast } from "../components/Toast";
 import BottomSheet from "../components/BottomSheet";
 import PlainPage, { UTabs, plain } from "../components/PlainPage";
+import PlainSheet, { Bars, Field, HeroField, Question, Row, Steps, Tap, canType, mainButton, rawAmount } from "../components/SheetKit";
 import { toWhatsAppNumber } from "../utils/receiptPdf";
 
 interface FintechBankingProps {
@@ -15,15 +16,11 @@ interface FintechBankingProps {
 
 type Tab = "accounts" | "loans" | "paid";
 
-const field =
-  "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
-const label = "block text-xs font-semibold text-ink/70 mb-1.5";
-
 const BANKS = [
-  { name: "Ecobank Ghana Business Account", hint: "Current account · branches nationwide", hintBn: "Akawnt · wɔ baabiara" },
-  { name: "GCB Bank SME Account", hint: "For small and growing shops", hintBn: "Ma nnwumakuo nketewa" },
-  { name: "MTN MoMo Enterprise Wallet", hint: "Merchant wallet · instant MoMo", hintBn: "MoMo ntɛmntɛm" },
-  { name: "Telecel Cash Merchant Wallet", hint: "Merchant wallet · Telecel Cash", hintBn: "Telecel Cash" },
+  { name: "Ecobank Ghana Business Account", icon: Landmark },
+  { name: "GCB Bank SME Account", icon: Landmark },
+  { name: "MTN MoMo Enterprise Wallet", icon: Smartphone },
+  { name: "Telecel Cash Merchant Wallet", icon: Smartphone },
 ];
 
 const ACCOUNT_TYPES: { id: BankAccountApplication["accountType"]; en: string; bn: string }[] = [
@@ -47,9 +44,7 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
     customers,
     sales,
     settings,
-    applyBankKYC,
     applySMELoan,
-    createPaymentLink,
     accounts,
     ledger,
     repayLoan,
@@ -77,17 +72,6 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
   const [showKyc, setShowKyc] = useState(false);
   const [showNewLink, setShowNewLink] = useState(false);
 
-  // KYC form
-  const [bankName, setBankName] = useState(BANKS[0].name);
-  const [accountType, setAccountType] = useState<BankAccountApplication["accountType"]>("current");
-  const [ghanaCard, setGhanaCard] = useState("");
-  const [rgdNo, setRgdNo] = useState("");
-
-  // Payment link form
-  const [custName, setCustName] = useState("");
-  const [linkAmount, setLinkAmount] = useState("");
-  const [linkPurpose, setLinkPurpose] = useState("");
-
   // Real numbers
   // What is still owed on every loan in the books: the same figure as "Loans" on the balance sheet
   const loanOwed = loanBalances(ledger).reduce((s, l) => s + l.outstanding, 0);
@@ -98,11 +82,6 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
     const since = Date.now() - 30 * 86400000;
     return sales.filter(s => new Date(s.date).getTime() >= since).reduce((sum, s) => sum + s.grandTotal, 0);
   }, [sales]);
-
-  const debtors = useMemo(
-    () => customers.filter(c => c.due > 0).sort((a, b) => b.due - a.due).slice(0, 4),
-    [customers]
-  );
 
   const copy = (text: string, what: string) => {
     navigator.clipboard?.writeText(text);
@@ -126,24 +105,6 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
       return; // user closed the share sheet
     }
     copy(text, isBn ? "Akatua nsɛm" : "Payment details");
-  };
-
-  const submitKyc = () => {
-    if (!ghanaCard.trim() || !rgdNo.trim()) return;
-    applyBankKYC(bankName, accountType, ghanaCard.trim(), rgdNo.trim());
-    setShowKyc(false);
-    setGhanaCard("");
-    setRgdNo("");
-  };
-
-  const submitLink = () => {
-    const amt = Number(linkAmount);
-    if (!custName.trim() || !(amt > 0)) return;
-    createPaymentLink(custName.trim(), amt, linkPurpose.trim() || (isBn ? "Adetɔ" : "Shop order"));
-    setShowNewLink(false);
-    setCustName("");
-    setLinkAmount("");
-    setLinkPurpose("");
   };
 
   const accountTypeText = (t: BankAccountApplication["accountType"]) => {
@@ -501,137 +462,139 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
         })()}
       </BottomSheet>
 
-      {/* SHEET: new payment link */}
-      <BottomSheet
-        open={showNewLink}
-        onClose={() => setShowNewLink(false)}
-        title={isBn ? "Payment link foforɔ" : "New payment link"}
-        footer={
-          <button
-            onClick={submitLink}
-            disabled={!custName.trim() || !(Number(linkAmount) > 0)}
-            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold cursor-pointer disabled:cursor-not-allowed"
-          >
-            {isBn ? "Yɛ link" : "Create link"}
-            {Number(linkAmount) > 0 ? ` · ${formatTaka(Number(linkAmount))}` : ""}
-          </button>
-        }
-      >
-        <div className="space-y-4">
-          {debtors.length > 0 && (
-            <div>
-              <div className={label}>{isBn ? "Wɔn a wɔde wo ka" : "Customers who owe you"}</div>
-              <div className="flex flex-wrap gap-2">
-                {debtors.map(c => (
-                  <button
-                    key={c.id}
-                    onClick={() => {
-                      setCustName(c.name);
-                      setLinkAmount(String(c.due));
-                      setLinkPurpose(isBn ? "Ka a wobɛtua" : "Pay what you owe");
-                    }}
-                    className={`h-8 px-3 rounded-full border text-xs font-medium cursor-pointer ${
-                      custName === c.name ? "bg-em-50 border-em-600 text-ink" : "bg-white border-nv-200 text-ink/70 hover:bg-nv-50"
-                    }`}
-                  >
-                    {c.name} · <span className="num">{formatTaka(c.due)}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          <div>
-            <label className={label}>{isBn ? "Otɔfoɔ din" : "Customer name"}</label>
-            <input value={custName} onChange={e => setCustName(e.target.value)} placeholder="e.g. Kwame Mensah" className={field} />
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Sika (₵)" : "Amount (₵)"}</label>
-            <input
-              type="number"
-              inputMode="decimal"
-              value={linkAmount}
-              onChange={e => setLinkAmount(e.target.value)}
-              placeholder="0"
-              className={`${field} h-14 font-bold num`}
-              style={{ fontSize: 24 }}
-            />
-          </div>
-          <div>
-            <label className={label}>
-              {isBn ? "Deɛ nti" : "What for"} <span className="font-normal text-ink/40">({isBn ? "ɛnhia" : "optional"})</span>
-            </label>
-            <input value={linkPurpose} onChange={e => setLinkPurpose(e.target.value)} placeholder="e.g. Provisions delivery" className={field} />
-          </div>
-        </div>
-      </BottomSheet>
-
-      {/* SHEET: open bank account (KYC) */}
-      <BottomSheet
-        open={showKyc}
-        onClose={() => setShowKyc(false)}
-        title={isBn ? "Bue akawnt foforɔ" : "Open a bank account"}
-        footer={
-          <button
-            onClick={submitKyc}
-            disabled={!ghanaCard.trim() || !rgdNo.trim()}
-            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold cursor-pointer disabled:cursor-not-allowed"
-          >
-            {isBn ? "Mane kɔ" : "Submit application"}
-          </button>
-        }
-      >
-        <div className="space-y-4">
-          <div>
-            <div className={label}>{isBn ? "Paw bank" : "Choose a bank"}</div>
-            <div className="rounded-xl border border-nv-200 divide-y divide-nv-100 overflow-hidden">
-              {BANKS.map(b => {
-                const on = bankName === b.name;
-                return (
-                  <button
-                    key={b.name}
-                    onClick={() => {
-                      setBankName(b.name);
-                      if (b.name.includes("Wallet")) setAccountType("merchant_wallet");
-                      else if (accountType === "merchant_wallet") setAccountType("current");
-                    }}
-                    className={`w-full px-3.5 py-3 flex items-center gap-3 text-left cursor-pointer ${on ? "bg-em-50" : "hover:bg-nv-50"}`}
-                  >
-                    <span className={`w-4 h-4 rounded-full border-2 flex-shrink-0 ${on ? "border-em-700 bg-em-700 shadow-[inset_0_0_0_2px_white]" : "border-nv-300"}`} />
-                    <span className="flex-1 min-w-0">
-                      <span className="block text-sm font-semibold text-ink truncate">{shortBank(b.name)}</span>
-                      <span className="block text-xs text-ink/50 truncate">{isBn ? b.hintBn : b.hint}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <div>
-            <div className={label}>{isBn ? "Akawnt su" : "Account type"}</div>
-            <div className="flex gap-2">
-              {ACCOUNT_TYPES.map(t => (
-                <button
-                  key={t.id}
-                  onClick={() => setAccountType(t.id)}
-                  className={`flex-1 h-9 rounded-xl border text-xs whitespace-nowrap cursor-pointer ${
-                    accountType === t.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"
-                  }`}
-                >
-                  {isBn ? t.bn : t.en}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <label className={label}>Ghana Card PIN</label>
-            <input value={ghanaCard} onChange={e => setGhanaCard(e.target.value.toUpperCase())} placeholder="GHA-000000000-0" className={`${field} font-mono`} />
-          </div>
-          <div>
-            <label className={label}>{isBn ? "RGD adwuma krataa nɔma" : "RGD business registration no."}</label>
-            <input value={rgdNo} onChange={e => setRgdNo(e.target.value.toUpperCase())} placeholder="BN000000000" className={`${field} font-mono`} />
-          </div>
-        </div>
-      </BottomSheet>
+      {showNewLink && <NewLinkSheet isBn={isBn} onClose={() => setShowNewLink(false)} />}
+      {showKyc && <NewBankSheet isBn={isBn} onClose={() => setShowKyc(false)} />}
     </PlainPage>
+  );
+}
+
+/** How many of the largest debts are drawn. */
+const TOP_DEBTORS = 4;
+
+/** A link that asks one customer for money: tap who owes, or find someone else. */
+function NewLinkSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void }) {
+  const { customers, createPaymentLink, formatTaka } = useApp();
+  const [name, setName] = useState("");
+  const [amount, setAmount] = useState("");
+  const [purpose, setPurpose] = useState("");
+  const [picking, setPicking] = useState(false);
+
+  const debtors = useMemo(() => customers.filter(c => c.due > 0).sort((a, b) => b.due - a.due).slice(0, TOP_DEBTORS), [customers]);
+  const asked = Number(amount) || 0;
+  const ready = !!name && asked > 0;
+  const forDebt = isBn ? "Ka a wobɛtua" : "Pay what you owe";
+
+  const owedBy = (who: string) => customers.find(c => c.name === who)?.due || 0;
+  const pick = (who: string) => {
+    const due = owedBy(who);
+    // What the last person owes does not carry over to the next one
+    if (due > 0 || amount === rawAmount(owedBy(name))) setAmount(rawAmount(due));
+    setName(who);
+    setPicking(false);
+    // The reason fills itself in for a debt, and leaves one that was typed alone
+    if (!purpose || purpose === forDebt) setPurpose(due > 0 ? forDebt : "");
+  };
+
+  const create = () => {
+    if (!ready) return;
+    createPaymentLink(name, asked, purpose.trim() || (isBn ? "Adetɔ" : "Shop order"));
+    onClose();
+  };
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      title={isBn ? "Payment link foforɔ" : "Payment link"}
+      footer={
+        <button onClick={create} disabled={!ready} className={mainButton}>
+          {isBn ? "Yɛ link" : "Create link"}
+          {asked > 0 ? ` · ${formatTaka(asked)}` : ""}
+        </button>
+      }
+      list={
+        picking
+          ? {
+              title: isBn ? "Otɔfoɔ" : "Customer",
+              value: name,
+              items: customers.map(c => ({ id: c.name, label: c.name, value: c.due > 0 ? formatTaka(c.due) : "" })),
+              onPick: pick,
+              onNew: pick,
+            }
+          : null
+      }
+      onPickClose={() => setPicking(false)}
+    >
+      <HeroField label={isBn ? "Sika dodoɔ" : "Amount"} value={amount} onChange={setAmount} autoFocus={canType()} />
+      <Bars format={formatTaka} onPick={pick} rows={debtors.map(c => ({ id: c.name, label: c.name, value: c.due, on: c.name === name }))} />
+      <div className="h-1.5" />
+      <Row label={debtors.length ? (isBn ? "Obi foforɔ" : "Someone else") : isBn ? "Otɔfoɔ" : "Customer"} item onClick={() => setPicking(true)}>
+        {debtors.some(c => c.name === name) ? null : name}
+      </Row>
+      <Field label={isBn ? "Deɛ nti" : "For"} value={purpose} onChange={setPurpose} placeholder={isBn ? "Adetɔ" : "Shop order"} end />
+    </PlainSheet>
+  );
+}
+
+const isWallet = (bank: string) => bank.includes("Wallet");
+
+/** A new account, one question at a time: which bank, which kind, and the two numbers they ask for. */
+function NewBankSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void }) {
+  const { applyBankKYC } = useApp();
+  const [step, setStep] = useState(1);
+  const [bank, setBank] = useState(BANKS[0].name);
+  const [type, setType] = useState<BankAccountApplication["accountType"]>("current");
+  const [ghanaCard, setGhanaCard] = useState("");
+  const [rgdNo, setRgdNo] = useState("");
+
+  const ready = step < 3 || (!!ghanaCard.trim() && !!rgdNo.trim());
+  const next = () => {
+    if (!ready) return;
+    if (step < 3) return setStep(step + 1);
+    applyBankKYC(bank, type, ghanaCard.trim(), rgdNo.trim());
+    onClose();
+  };
+  // A mobile money wallet is always a merchant wallet to begin with
+  const pickBank = (name: string) => {
+    setBank(name);
+    if (isWallet(name)) setType("merchant_wallet");
+    else if (type === "merchant_wallet") setType("current");
+  };
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      onBack={step > 1 ? () => setStep(step - 1) : undefined}
+      title={step > 1 ? shortBank(bank) : isBn ? "Bue akawnt foforɔ" : "New bank account"}
+      footer={
+        <button onClick={next} disabled={!ready} className={mainButton}>
+          {step < 3 ? (isBn ? "Toa so" : "Next") : isBn ? "Mane kɔ" : "Submit"}
+        </button>
+      }
+    >
+      <Steps at={step} of={3} />
+      {step === 1 ? (
+        <>
+          <Question>{isBn ? "Paw bank" : "Which bank?"}</Question>
+          {BANKS.map((b, i) => (
+            <Tap key={b.name} label={shortBank(b.name)} icon={b.icon} on={b.name === bank} end={i === BANKS.length - 1} onClick={() => pickBank(b.name)} />
+          ))}
+        </>
+      ) : step === 2 ? (
+        <>
+          <Question>{isBn ? "Akawnt su" : "Which type?"}</Question>
+          {ACCOUNT_TYPES.map((t, i) => (
+            <Tap key={t.id} label={isBn ? t.bn : t.en} on={t.id === type} end={i === ACCOUNT_TYPES.length - 1} onClick={() => setType(t.id)} />
+          ))}
+        </>
+      ) : (
+        <>
+          <Question>{isBn ? "Wo nsɛm" : "Your details"}</Question>
+          <Field label="Ghana Card" value={ghanaCard} onChange={v => setGhanaCard(v.toUpperCase())} placeholder="GHA-000000000-0" autoFocus={canType()} />
+          <Field label={isBn ? "RGD nɔma" : "RGD number"} value={rgdNo} onChange={v => setRgdNo(v.toUpperCase())} placeholder="BN000000000" end />
+        </>
+      )}
+    </PlainSheet>
   );
 }

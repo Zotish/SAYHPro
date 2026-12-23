@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Plus, Phone, MessageCircle, Check, ChevronRight, Trash2, Camera } from "lucide-react";
+import { Phone, MessageCircle, Check, Trash2, Camera } from "lucide-react";
 import { useApp, Employee } from "../context/AppContext";
 import BottomSheet from "../components/BottomSheet";
 import PlainPage, { BarRow, HBar, Seg, plain } from "../components/PlainPage";
-import { initialsOf } from "../utils/avatar";
+import PlainSheet, { Bars, Field, Hero, Row, mainButton } from "../components/SheetKit";
+import { firstNames, initialsOf } from "../utils/avatar";
 import { toWhatsAppNumber } from "../utils/receiptPdf";
 
 interface EmployeesProps {
@@ -20,7 +21,6 @@ const ROLES = [
 
 const field =
   "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
-const label = "block text-xs font-semibold text-ink/70 mb-1.5";
 
 /** Was this salary already paid in the current calendar month? */
 const paidThisMonth = (e: Employee) => {
@@ -45,49 +45,18 @@ function Avatar({ e, size = "w-10 h-10 text-sm" }: { e: { name: string; photo?: 
 }
 
 export default function Employees({ lang }: EmployeesProps) {
-  const { employees, addEmployee, updateEmployee, deleteEmployee, paySalary, accounts, tNum, formatTaka } = useApp();
+  const { employees, updateEmployee, deleteEmployee, paySalary, accounts, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
   const monthName = new Date().toLocaleDateString("en-US", { month: "long" });
 
   const [openId, setOpenId] = useState<number | null>(null);
   const [filter, setFilter] = useState<"all" | "unpaid" | "paid">("all");
 
-  // Add employee
   const [showAdd, setShowAdd] = useState(false);
-  const [name, setName] = useState("");
-  const [role, setRole] = useState(ROLES[2].id);
-  const [phone, setPhone] = useState("");
-  const [salary, setSalary] = useState("");
-  const [photo, setPhoto] = useState("");
 
   const payroll = employees.reduce((s, e) => s + e.salary, 0);
   const unpaid = employees.filter(e => !paidThisMonth(e));
   const toPay = unpaid.reduce((s, e) => s + e.salary, 0);
-
-  const openAdd = () => {
-    setName("");
-    setRole(ROLES[2].id);
-    setPhone("");
-    setSalary("");
-    setPhoto("");
-    setShowAdd(true);
-  };
-  const canSave = name.trim().length > 1 && phone.replace(/\D/g, "").length >= 9 && Number(salary) > 0;
-  const saveEmployee = () => {
-    if (!canSave) return;
-    const r = ROLES.find(x => x.id === role);
-    addEmployee({
-      name: name.trim(),
-      nameBn: name.trim(),
-      role,
-      roleBn: r?.labelBn || role,
-      phone: phone.trim(),
-      salary: Number(salary),
-      joined: new Date().toLocaleDateString("en-US", { month: "short", year: "numeric" }),
-      photo: photo || undefined,
-    });
-    setShowAdd(false);
-  };
 
   const open = employees.find(e => e.id === openId) || null;
 
@@ -100,7 +69,7 @@ export default function Employees({ lang }: EmployeesProps) {
   return (
     <PlainPage
       footer={
-        <button onClick={openAdd} className={plain.btn}>
+        <button onClick={() => setShowAdd(true)} className={plain.btn}>
           {isBn ? "Adwumayɛfoɔ foforɔ" : "Add employee"}
         </button>
       }
@@ -178,75 +147,7 @@ export default function Employees({ lang }: EmployeesProps) {
         />
       )}
 
-      {/* ---------------- Add employee ---------------- */}
-      <BottomSheet
-        open={showAdd}
-        onClose={() => setShowAdd(false)}
-        title={isBn ? "Adwumayɛfoɔ foforɔ" : "New employee"}
-        footer={
-          <div className="flex gap-2">
-            <button onClick={() => setShowAdd(false)} className="h-12 px-5 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
-              {isBn ? "Gyae" : "Cancel"}
-            </button>
-            <button
-              onClick={saveEmployee}
-              disabled={!canSave}
-              className="flex-1 h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-            >
-              <Check size={18} /> {isBn ? "Kora" : "Save employee"}
-            </button>
-          </div>
-        }
-      >
-        <div className="space-y-4">
-          <label className="flex items-center gap-3 cursor-pointer w-fit">
-            <Avatar e={{ name: name || "?", photo }} size="w-14 h-14 text-base" />
-            <span className="text-sm font-semibold text-em-700">{photo ? (isBn ? "Sesa mfonini" : "Change photo") : isBn ? "Fa mfonini ka ho" : "Add photo"}</span>
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={ev => {
-                const f = ev.target.files?.[0];
-                if (f) readPhoto(f, setPhoto);
-              }}
-            />
-          </label>
-          <div>
-            <label className={label}>{isBn ? "Din" : "Full name"}</label>
-            <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Kojo Antwi" className={field} />
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Adwuma" : "Role"}</label>
-            <div className="flex flex-wrap gap-2">
-              {ROLES.map(r => (
-                <button
-                  key={r.id}
-                  onClick={() => setRole(r.id)}
-                  className={`h-9 px-3.5 rounded-full border text-xs font-semibold cursor-pointer ${
-                    role === r.id ? "bg-em-50 border-em-500 text-em-800" : "bg-white border-nv-200 text-ink/70 hover:bg-nv-50"
-                  }`}
-                >
-                  {isBn ? r.labelBn : r.id}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="min-w-0">
-              <label className={label}>{isBn ? "Fon nɔma" : "Phone"}</label>
-              <input type="tel" inputMode="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="024 412 3456" className={`${field} num`} />
-            </div>
-            <div className="min-w-0">
-              <label className={label}>{isBn ? "Akatua (bosome)" : "Monthly salary"}</label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
-                <input type="number" min="0" step="any" value={salary} onChange={e => setSalary(e.target.value)} placeholder="0" className={`${field} num pl-7`} />
-              </div>
-            </div>
-          </div>
-        </div>
-      </BottomSheet>
+      {showAdd && <NewEmployeeSheet isBn={isBn} onClose={() => setShowAdd(false)} />}
     </PlainPage>
   );
 }
@@ -363,5 +264,105 @@ function EmployeeSheet({
         </button>
       </div>
     </BottomSheet>
+  );
+}
+
+/** The most salaries drawn side by side; the new one is always among them. */
+const MOST_BARS = 6;
+
+/** A new member of staff, with the salary shown beside everyone else's while it is typed. */
+function NewEmployeeSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void }) {
+  const { employees, addEmployee, formatTaka } = useApp();
+  const [name, setName] = useState("");
+  const [roleId, setRoleId] = useState(ROLES[2].id);
+  const [phone, setPhone] = useState("");
+  const [salary, setSalary] = useState("");
+  const [photo, setPhoto] = useState("");
+  const [picking, setPicking] = useState(false);
+
+  const role = ROLES.find(r => r.id === roleId) || ROLES[2];
+  const pay = Number(salary) || 0;
+  const canSave = name.trim().length > 1 && phone.replace(/\D/g, "").length >= 9 && pay > 0;
+
+  const staff = [
+    ...employees.map(e => ({ id: String(e.id), name: isBn ? e.nameBn : e.name, value: e.salary, isNew: false })),
+    ...(pay > 0 ? [{ id: "new", name: name.trim() || (isBn ? "Foforɔ" : "New"), value: pay, isNew: true }] : []),
+  ].sort((a, b) => b.value - a.value);
+  const others = staff.filter(e => !e.isNew).slice(0, MOST_BARS - (pay > 0 ? 1 : 0));
+  const shown = staff.filter(e => e.isNew || others.includes(e));
+  const called = firstNames(staff.map(e => e.name));
+
+  const save = () => {
+    if (!canSave) return;
+    addEmployee({
+      name: name.trim(),
+      nameBn: name.trim(),
+      role: role.id,
+      roleBn: role.labelBn,
+      phone: phone.trim(),
+      salary: pay,
+      joined: new Date().toLocaleDateString("en-US", { month: "short", year: "numeric" }),
+      photo: photo || undefined,
+    });
+    onClose();
+  };
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      title={isBn ? "Adwumayɛfoɔ foforɔ" : "New employee"}
+      footer={
+        <button onClick={save} disabled={!canSave} className={mainButton}>
+          {isBn ? "Kora" : "Save employee"}
+        </button>
+      }
+      list={
+        picking
+          ? {
+              title: isBn ? "Adwuma" : "Role",
+              value: role.id,
+              items: ROLES.map(r => ({ id: r.id, label: isBn ? r.labelBn : r.id })),
+              onPick: id => {
+                setRoleId(id);
+                setPicking(false);
+              },
+            }
+          : null
+      }
+      onPickClose={() => setPicking(false)}
+    >
+      <Field
+        label={isBn ? "Din" : "Name"}
+        value={name}
+        onChange={setName}
+        placeholder="Kojo Antwi"
+        after={
+          <label className="-ml-1 flex-shrink-0 cursor-pointer text-em-700" title={isBn ? "Fa mfonini ka ho" : "Add photo"}>
+            {photo ? <img src={photo} alt="" className="w-7 h-7 rounded-full object-cover" /> : <Camera size={20} strokeWidth={1.6} aria-hidden />}
+            <input
+              type="file"
+              accept="image/*"
+              aria-label={photo ? (isBn ? "Sesa mfonini" : "Change photo") : isBn ? "Fa mfonini ka ho" : "Add photo"}
+              className="sr-only"
+              onChange={ev => {
+                const f = ev.target.files?.[0];
+                if (f) readPhoto(f, setPhoto);
+              }}
+            />
+          </label>
+        }
+      />
+      <Row label={isBn ? "Adwuma" : "Role"} onClick={() => setPicking(true)}>
+        {isBn ? role.labelBn : role.id}
+      </Row>
+      <Field label={isBn ? "Fon" : "Phone"} value={phone} onChange={setPhone} type="tel" placeholder="024 412 3456" />
+      <Field label={isBn ? "Akatua (bosome)" : "Salary a month"} value={salary} onChange={setSalary} money />
+      <div className="h-3" />
+      <Hero label={isBn ? "Akatua nyinaa" : "All salaries"} end>
+        {formatTaka(employees.reduce((sum, e) => sum + e.salary, 0) + pay)}
+      </Hero>
+      <Bars format={formatTaka} rows={shown.map(e => ({ id: e.id, label: called(e.name), value: e.value, light: e.isNew, on: e.isNew }))} />
+    </PlainSheet>
   );
 }

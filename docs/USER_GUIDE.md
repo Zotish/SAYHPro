@@ -102,7 +102,7 @@ Open **Stock** to see every item, what it cost you, its selling price and how ma
 ## 8. Buying stock from suppliers
 
 - **Suppliers:** tap **+** at the top to save who you buy from. The bars under **To pay** show what you owe each supplier.
-- **Purchases:** tap **+** at the top. The sheet reads like the invoice in your hand: the supplier on top, then a line for each item with its quantity and amount, and the **Total** under them. Tap a line to change its quantity or cost, **+ Add item** for another line, then choose **Paid in full**, **Part paid** or **On credit** and **Save purchase**. The invoice number and date sit under the supplier — tap them only if they are not today's. The items are added to your stock.
+- **Purchases:** tap **+** at the top. Tap the name at the top to change the supplier. Under it are the items you usually buy from them: tap **+** beside each one that came, or tap its number to type it. Tap **Other item** for anything else. Then choose **Paid**, **Part paid** or **On credit**, and **Save**. The date and invoice number are on the last line. The items are added to your stock.
 - If you did not pay the full amount, the balance shows on the **Suppliers** page under **Payables**. Open the supplier and tap **Make a payment** when you pay it.
 
 ## 9. Money
@@ -113,7 +113,7 @@ Open **Stock** to see every item, what it cost you, its selling price and how ma
   - **Transfer:** move money between your own accounts.
 - **Expenses:** tap **Add Expense** for anything you spend.
   - Mark spending as **Shop** or **Family & personal**, so your profit stays accurate.
-  - For a bill you have not paid yet, choose **Paid from → Not paid yet**. It counts as a cost now. When you pay it, open the expense and tap **Pay**.
+  - For a bill you have not paid yet, tap the account (such as **Cash Drawer**) and choose **Not paid yet**. It counts as a cost now. When you pay it, open the expense and tap **Pay**.
   - Set a monthly **Limit** for family and personal spending. HAID warns you at 80% and again when you reach it.
 
 ## 10. Reports and tax
@@ -203,7 +203,7 @@ Your login details are saved on the phone you signed up on. On a new phone, tap 
 Cash is followed from the day the statements were turned on for your shop. Profit & loss and the balance sheet cover all your records.
 
 **How do I record a salary I have not paid yet?**
-Add an expense under **Salary** and choose **Paid from → Not paid yet**. Pay it later from the expense, or from **Bills to pay** on the balance sheet.
+Add an expense under **Salary**, tap the account and choose **Not paid yet**. Pay it later from the expense, or from **Bills to pay** on the balance sheet.
 
 **There are sales, expenses and purchases I did not enter.**
 HAID opens on a demo shop so that every screen has figures to show. The demo shop keeps trading: each day it adds sample sales, a few small expenses, the monthly bills and a purchase from "Makola Market Wholesale" for the goods it sold. Your own entries are added alongside them. **Settings → Data → Reset demo data** starts the demo again.

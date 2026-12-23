@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Printer, Share2, Download, ArrowLeft, FileText, Loader2, ChevronRight } from "lucide-react";
+import { Printer, Share2, Download, ArrowLeft, FileText, Loader2, MessageCircle, MessageSquare } from "lucide-react";
 import { useApp, Sale, GHANA_TAX_RATES } from "../context/AppContext";
 import { toast } from "../components/Toast";
 import BottomSheet from "../components/BottomSheet";
+import PlainSheet, { Field, Tap, canType } from "../components/SheetKit";
 import { downloadBlob } from "../utils/pdf";
 import {
   buildReceiptPdf,
@@ -18,10 +19,6 @@ interface InvoiceProps {
   setScreen: (s: string) => void;
   onBack?: () => void;
 }
-
-const field =
-  "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
-const label = "block text-xs font-semibold text-ink/70 mb-1.5";
 
 export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
   const { currentInvoice, sales, settings, setCurrentInvoice, tNum, formatTaka } = useApp();
@@ -361,58 +358,12 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
       </div>
 
       {/* Send sheet */}
-      <BottomSheet
-        open={showShare}
-        onClose={() => setShowShare(false)}
-        title={isBn ? "Mane tekiti no" : "Send receipt"}
-        footer={
-          <button
-            onClick={handleSharePdf}
-            disabled={busy !== null}
-            className="w-full h-12 bg-em-700 hover:bg-em-800 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
-          >
-            {busy === "share" ? <Loader2 size={16} className="animate-spin" /> : <Share2 size={16} />}
-            {isBn ? "Kyɛ PDF" : "Share PDF file"}
-          </button>
-        }
-      >
-        <div className="space-y-4">
-          <div>
-            <label className={label}>{isBn ? "Fon / WhatsApp" : "Customer phone"}</label>
-            <input
-              type="tel"
-              inputMode="tel"
-              value={sharePhone}
-              onChange={e => setSharePhone(e.target.value)}
-              placeholder="024 412 3456"
-              className={field}
-            />
-          </div>
-
-          <div className="bg-white rounded-xl border border-nv-200 divide-y divide-nv-100 overflow-hidden">
-            <button onClick={handleWhatsApp} className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer">
-              <div className="flex-1 min-w-0">
-                <div className="text-sm font-semibold text-ink">WhatsApp</div>
-                <div className="text-xs text-ink/50">{isBn ? "Mane nsɛm no" : "Send the receipt as a message"}</div>
-              </div>
-              <ChevronRight size={16} className="text-ink/25 flex-shrink-0" />
-            </button>
-            <button onClick={handleSms} className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer">
-              <div className="flex-1 min-w-0">
-                <div className="text-sm font-semibold text-ink">SMS</div>
-                <div className="text-xs text-ink/50">{isBn ? "Mane wɔ SMS so" : "Text message to their phone"}</div>
-              </div>
-              <ChevronRight size={16} className="text-ink/25 flex-shrink-0" />
-            </button>
-          </div>
-
-          <p className="text-xs text-ink/50">
-            {isBn
-              ? "PDF fael no, fa 'Kyɛ PDF' — anaa ɛbɛtwe ama wo."
-              : "“Share PDF file” attaches the PDF. If this phone can't attach it, the PDF downloads so you can add it yourself."}
-          </p>
-        </div>
-      </BottomSheet>
+      <PlainSheet open={showShare} isBn={isBn} onClose={() => setShowShare(false)} title={isBn ? "Mane tekiti no" : "Send receipt"}>
+        <Field label={isBn ? "Fon" : "Phone"} type="tel" value={sharePhone} onChange={setSharePhone} placeholder="024 412 3456" autoFocus={canType()} />
+        <Tap label="WhatsApp" icon={MessageCircle} go onClick={handleWhatsApp} />
+        <Tap label="SMS" icon={MessageSquare} go onClick={handleSms} />
+        <Tap label="PDF" icon={FileText} note={busy === "share" ? "…" : undefined} go end onClick={() => busy === null && handleSharePdf()} />
+      </PlainSheet>
 
       {/* Pick another receipt */}
       <BottomSheet

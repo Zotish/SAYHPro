@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Search, Plus, Phone, MessageCircle, MessagesSquare, Check, ChevronRight, Trash2 } from "lucide-react";
 import { useApp, Customer, Sale } from "../context/AppContext";
 import BottomSheet from "../components/BottomSheet";
+import PlainSheet, { Ends, Field, Hero, Stack, mainButton } from "../components/SheetKit";
 import { initialsOf } from "../utils/avatar";
 import { toWhatsAppNumber } from "../utils/receiptPdf";
 
@@ -13,22 +14,16 @@ interface CustomersProps {
 
 const field =
   "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
-const label = "block text-xs font-semibold text-ink/70 mb-1.5";
 
 export default function Customers({ lang, setScreen }: CustomersProps) {
-  const { customers, sales, addCustomer, deleteCustomer, recordCustomerPayment, accounts, tNum, formatTaka } = useApp();
+  const { customers, sales, deleteCustomer, recordCustomerPayment, accounts, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "owe" | "vip">("all");
   const [openId, setOpenId] = useState<number | null>(null);
 
-  // Add customer
   const [showAdd, setShowAdd] = useState(false);
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [address, setAddress] = useState("");
-  const [openingDue, setOpeningDue] = useState("");
 
   const q = search.toLowerCase().replace(/\s/g, "");
   const filtered = customers
@@ -40,21 +35,6 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
   const totalBought = customers.reduce((s, c) => s + c.totalPurchases, 0);
   const owingCount = customers.filter(c => c.due > 0).length;
 
-  const openAdd = () => {
-    setName("");
-    setPhone("");
-    setAddress("");
-    setOpeningDue("");
-    setShowAdd(true);
-  };
-  const canSave = name.trim().length > 1 && phone.replace(/\D/g, "").length >= 9;
-  const saveCustomer = () => {
-    if (!canSave) return;
-    const due = Math.max(0, Number(openingDue) || 0);
-    addCustomer({ name: name.trim(), nameBn: name.trim(), phone: phone.trim(), address: address.trim(), due, status: due > 0 ? "due" : "new" });
-    setShowAdd(false);
-  };
-
   const open = customers.find(c => c.id === openId) || null;
 
   return (
@@ -62,7 +42,7 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
       {/* Primary action */}
       <div className="flex sm:justify-end">
         <button
-          onClick={openAdd}
+          onClick={() => setShowAdd(true)}
           className="w-full sm:w-auto h-12 sm:h-10 px-5 flex items-center justify-center gap-2 bg-em-700 hover:bg-em-800 active:bg-em-900 text-white rounded-xl text-sm font-bold cursor-pointer transition-colors whitespace-nowrap"
         >
           <Plus size={18} /> {isBn ? "Otɔfoɔ Foforɔ" : "Add Customer"}
@@ -184,53 +164,53 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
         />
       )}
 
-      {/* ---------------- Add customer ---------------- */}
-      <BottomSheet
-        open={showAdd}
-        onClose={() => setShowAdd(false)}
-        title={isBn ? "Otɔfoɔ foforɔ" : "New customer"}
-        footer={
-          <div className="flex gap-2">
-            <button onClick={() => setShowAdd(false)} className="h-12 px-5 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
-              {isBn ? "Gyae" : "Cancel"}
-            </button>
-            <button
-              onClick={saveCustomer}
-              disabled={!canSave}
-              className="flex-1 h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-            >
-              <Check size={18} /> {isBn ? "Kora" : "Save customer"}
-            </button>
-          </div>
-        }
-      >
-        <div className="space-y-4">
-          <div>
-            <label className={label}>{isBn ? "Din" : "Name"}</label>
-            <input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Ama Serwaa" className={field} />
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Fon nɔma" : "Phone number"}</label>
-            <input type="tel" inputMode="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="024 412 3456" className={`${field} num`} />
-          </div>
-          <div>
-            <label className={label}>
-              {isBn ? "Beaeɛ" : "Area"} <span className="font-normal text-ink/40">({isBn ? "sɛ ɛwɔ hɔ" : "optional"})</span>
-            </label>
-            <input value={address} onChange={e => setAddress(e.target.value)} placeholder="e.g. Osu, Accra" className={field} />
-          </div>
-          <div>
-            <label className={label}>
-              {isBn ? "Ka a ɔde wo dada" : "Already owes you"} <span className="font-normal text-ink/40">({isBn ? "sɛ ɛwɔ hɔ" : "optional"})</span>
-            </label>
-            <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
-              <input type="number" min="0" step="any" value={openingDue} onChange={e => setOpeningDue(e.target.value)} placeholder="0" className={`${field} num pl-7`} />
-            </div>
-          </div>
-        </div>
-      </BottomSheet>
+      {showAdd && <NewCustomerSheet isBn={isBn} totalDue={totalDue} owingCount={owingCount} onClose={() => setShowAdd(false)} />}
     </div>
+  );
+}
+
+/** Name, phone, area, and anything they already owe, drawn against all the dues. */
+function NewCustomerSheet({ isBn, totalDue, owingCount, onClose }: { isBn: boolean; totalDue: number; owingCount: number; onClose: () => void }) {
+  const { addCustomer, formatTaka, tNum } = useApp();
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [address, setAddress] = useState("");
+  const [owes, setOwes] = useState("");
+  const due = Number(owes) || 0;
+  const canSave = name.trim().length > 1 && phone.replace(/\D/g, "").length >= 9;
+
+  const save = () => {
+    if (!canSave) return;
+    addCustomer({ name: name.trim(), nameBn: name.trim(), phone: phone.trim(), address: address.trim(), due, status: due > 0 ? "due" : "new" });
+    onClose();
+  };
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      title={isBn ? "Otɔfoɔ foforɔ" : "New customer"}
+      footer={
+        <button onClick={save} disabled={!canSave} className={mainButton}>
+          {isBn ? "Kora" : "Save customer"}
+        </button>
+      }
+    >
+      <Field label={isBn ? "Din" : "Name"} value={name} onChange={setName} placeholder="Ama Serwaa" autoFocus />
+      <Field label={isBn ? "Fon" : "Phone"} type="tel" value={phone} onChange={setPhone} placeholder="024 412 3456" />
+      <Field label={isBn ? "Beaeɛ" : "Area"} value={address} onChange={setAddress} placeholder="Osu, Accra" />
+      <Field label={isBn ? "Ɔde wo ka" : "Owes you"} dot="light" money value={owes} onChange={setOwes} />
+      {totalDue + due > 0 ? (
+        <div className="pt-3.5">
+          <Hero label={isBn ? "Ka a wobɛgye" : "All dues"}>{formatTaka(totalDue + due)}</Hero>
+          <Stack parts={[{ value: totalDue }, { value: due, tone: "light" }]} />
+          <Ends
+            left={`${isBn ? `Atɔfoɔ ${tNum(owingCount)}` : `${tNum(owingCount)} ${owingCount === 1 ? "customer" : "customers"}`} ${formatTaka(totalDue)}`}
+            right={due > 0 ? `+ ${formatTaka(due)}` : null}
+          />
+        </div>
+      ) : null}
+    </PlainSheet>
   );
 }
 

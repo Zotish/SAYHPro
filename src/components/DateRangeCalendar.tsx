@@ -20,25 +20,44 @@ export const dayText = (stamp: number, now: number = Date.now()) =>
     ...(new Date(stamp).getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }),
   });
 
-const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
+/** "23 Dec", and "23 Dec 2025" when it is not this year: how a date is written on a sheet. */
+export const shortDay = (stamp: number, now: number = Date.now()) =>
+  new Date(stamp).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    ...(new Date(stamp).getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }),
+  });
+
+/** "1 – 15 Dec", "25 Nov – 8 Dec", or one day alone. */
+export const rangeText = (from: number, to: number) => {
+  if (dayStart(from) === dayStart(to)) return shortDay(from);
+  const a = new Date(from);
+  const b = new Date(to);
+  const sameMonth = a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
+  return `${sameMonth ? a.getDate() : shortDay(from)} – ${shortDay(to)}`;
+};
+
+export const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
 
 interface Props {
-  /** First day of the range (a midnight stamp). */
-  from: number;
+  /** First day of the range (a midnight stamp), or null when no day is chosen yet. */
+  from: number | null;
   /** Last day, or null while the second day is still being chosen. */
   to: number | null;
   /** A day was tapped. */
   onPick: (day: number) => void;
   /** The latest day that can be picked; later days are shown but dead. */
   max: number;
+  /** The earliest day that can be picked, when there is one. */
+  min?: number;
 }
 
 /**
  * A month at a time, tap one day for the start and another for the end.
  * Tapping a day before the start moves the start instead.
  */
-export default function DateRangeCalendar({ from, to, onPick, max }: Props) {
-  const anchor = new Date(to ?? from);
+export default function DateRangeCalendar({ from, to, onPick, max, min }: Props) {
+  const anchor = new Date(to ?? from ?? Date.now());
   const [view, setView] = useState({ year: anchor.getFullYear(), month: anchor.getMonth() });
 
   const first = new Date(view.year, view.month, 1);
@@ -47,6 +66,8 @@ export default function DateRangeCalendar({ from, to, onPick, max }: Props) {
   const today = dayStart(Date.now());
   const maxDay = dayStart(max);
   const atMax = view.year === new Date(maxDay).getFullYear() && view.month === new Date(maxDay).getMonth();
+  const minDay = min === undefined ? -Infinity : dayStart(min);
+  const atMin = min !== undefined && first.getTime() <= minDay;
 
   const step = (by: number) => {
     const d = new Date(view.year, view.month + by, 1);
@@ -59,8 +80,9 @@ export default function DateRangeCalendar({ from, to, onPick, max }: Props) {
         <button
           type="button"
           onClick={() => step(-1)}
+          disabled={atMin}
           aria-label="Previous month"
-          className="w-9 h-9 rounded-full hover:bg-nv-100 flex items-center justify-center text-ink/70 cursor-pointer"
+          className="w-9 h-9 rounded-full hover:bg-nv-100 flex items-center justify-center text-ink/70 cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed disabled:hover:bg-transparent"
         >
           <ChevronLeft size={18} />
         </button>
@@ -92,10 +114,10 @@ export default function DateRangeCalendar({ from, to, onPick, max }: Props) {
         ))}
         {Array.from({ length: daysInMonth }, (_, i) => {
           const day = new Date(view.year, view.month, i + 1).getTime();
-          const dead = day > maxDay;
+          const dead = day > maxDay || day < minDay;
           const isStart = day === from;
           const isEnd = to !== null && day === to;
-          const between = to !== null && day > from && day < to;
+          const between = from !== null && to !== null && day > from && day < to;
           const edge = isStart || isEnd;
           const round = isStart && (to === null || isEnd) ? "rounded-lg" : isStart ? "rounded-l-lg" : isEnd ? "rounded-r-lg" : "";
           return (

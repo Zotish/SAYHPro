@@ -1,12 +1,15 @@
 import { useState, useMemo } from "react";
 import {
-  Plus, Receipt, Home, Zap, Users, Truck, Coffee, Wrench, Megaphone, Grid,
-  Trash2, Search, Store, HeartHandshake, GraduationCap, AlertCircle, Check, Wallet, type LucideIcon,
+  Plus, Receipt, Home, Zap, Users, Bus, Utensils, Wrench, Megaphone, Grid,
+  Trash2, Search, HeartHandshake, GraduationCap, AlertCircle, Check, Wallet, Ellipsis, type LucideIcon,
 } from "lucide-react";
 import { useApp, Expense } from "../context/AppContext";
-import { summarizeNonOperationalExpenses, monthRange, inRange, recordTime, startOfDay, todayInputValue, parseDateInput } from "../utils/erpCalculations";
+import { summarizeNonOperationalExpenses, monthRange, inRange, recordTime, startOfDay } from "../utils/erpCalculations";
 import BottomSheet from "../components/BottomSheet";
+import { dayStart, daysInRange, shortDay } from "../components/DateRangeCalendar";
 import DonutBreakdown from "../components/DonutBreakdown";
+import PeriodSheet, { lastDays, periodLabel, periodRange, type Period } from "../components/PeriodSheet";
+import PlainSheet, { Field, Icons, NumberPad, PadAmount, Pair, Words, mainButton } from "../components/SheetKit";
 
 interface ExpensesProps {
   lang: "en" | "bn";
@@ -24,8 +27,8 @@ const operatingCategories: Category[] = [
   { id: "Shop Rent", label: "Shop Rent", labelBn: "Dukan Ka (Rent)", icon: Home },
   { id: "Electricity", label: "Electricity", labelBn: "Anyinam Ahoɔden (ECG)", icon: Zap },
   { id: "Salary", label: "Salary", labelBn: "Akatua (Salary)", icon: Users },
-  { id: "Transport", label: "Transport", labelBn: "Kwantuo Ka", icon: Truck },
-  { id: "Food", label: "Food", labelBn: "Aduane", icon: Coffee },
+  { id: "Transport", label: "Transport", labelBn: "Kwantuo Ka", icon: Bus },
+  { id: "Food", label: "Food", labelBn: "Aduane", icon: Utensils },
   { id: "Maintenance", label: "Maintenance", labelBn: "Nnoɔma Siesie", icon: Wrench },
   { id: "Marketing", label: "Marketing", labelBn: "Dawubɔ", icon: Megaphone },
   { id: "Miscellaneous", label: "Other", labelBn: "Nketewa", icon: Grid },
@@ -55,7 +58,7 @@ const label = "block text-xs font-semibold text-ink/70 mb-1.5";
 const NOT_PAID = "__not_paid__";
 
 export default function Expenses({ lang }: ExpensesProps) {
-  const { expenses, addExpense, deleteExpense, payExpense, accounts, sales, settings, updateSettings, checkPersonalLimit, tNum, formatTaka } = useApp();
+  const { expenses, deleteExpense, payExpense, accounts, sales, settings, updateSettings, checkPersonalLimit, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [filterType, setFilterType] = useState<"all" | "operational" | "non-operational">("all");
@@ -63,14 +66,7 @@ export default function Expenses({ lang }: ExpensesProps) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  // Add expense
   const [showForm, setShowForm] = useState(false);
-  const [formType, setFormType] = useState<"operational" | "non-operational">("operational");
-  const [selectedCat, setSelectedCat] = useState(operatingCategories[0].id);
-  const [amount, setAmount] = useState("");
-  const [paidFrom, setPaidFrom] = useState(accounts[0]?.name || "Cash");
-  const [note, setNote] = useState("");
-  const [date, setDate] = useState(todayInputValue());
   // Account used when an unpaid bill is paid from its sheet
   const [payFromId, setPayFromId] = useState(accounts[0]?.id || "cash");
 
@@ -90,27 +86,14 @@ export default function Expenses({ lang }: ExpensesProps) {
     [monthExpenses, monthRevenue, limit]
   );
 
-  // Period shown in the summary card and the "Where it went" chart (last N days, today included)
-  const [days, setDays] = useState(30);
-  const [showCustom, setShowCustom] = useState(false);
-  const [customDays, setCustomDays] = useState("");
-  const periodRange = useMemo(() => {
-    const end = startOfDay(new Date());
-    end.setDate(end.getDate() + 1);
-    const start = new Date(end);
-    start.setDate(start.getDate() - days);
-    return { start: start.getTime(), end: end.getTime() };
-  }, [days]);
-  const periodExpenses = useMemo(() => expenses.filter(e => inRange(recordTime(e), periodRange)), [expenses, periodRange]);
+  // Period shown in the summary card and the "Where it went" chart
+  const [period, setPeriod] = useState<Period>(() => lastDays(30));
+  const [showPeriod, setShowPeriod] = useState(false);
+  const periodExpenses = useMemo(() => expenses.filter(e => inRange(recordTime(e), periodRange(period))), [expenses, period]);
   const card = useMemo(
     () => summarizeNonOperationalExpenses({ expenses: periodExpenses, totalRevenue: 0, monthlyThreshold: limit }),
     [periodExpenses, limit]
   );
-  const presetLabel = (d: number) =>
-    d === 1 ? (isBn ? "Ɛnnɛ" : "Today") : d === 7 ? (isBn ? "Nnawɔtwe 1" : "Last 7 days") : d === 90 ? (isBn ? "Abosome 3" : "Last 3 months") : isBn ? `Nna ${d}` : `Last ${d} days`;
-  const PRESETS = [1, 3, 7, 15, 30, 90];
-  const shortLabel = (d: number) => (d === 7 ? "1W" : d === 90 ? "3M" : `${d}D`);
-
   // The limit row always follows this calendar month, same as the limit popup
   const personalPct = Math.min(100, (summary.totalNonOpAmount / Math.max(1, summary.threshold)) * 100);
   const personalBar = summary.isThresholdReached ? "bg-ink" : summary.isThresholdApproached ? "bg-em-300" : "bg-em-600";
@@ -158,39 +141,6 @@ export default function Expenses({ lang }: ExpensesProps) {
     } else groups.push({ label: l, items: [e], total: e.amount });
   });
 
-  // Add form helpers
-  const activeCategories = formType === "operational" ? operatingCategories : nonOperatingCategories;
-  const amountNum = Math.max(0, Number(amount) || 0);
-  const overLimitAfter = formType === "non-operational" && amountNum > 0 && summary.totalNonOpAmount + amountNum > limit;
-
-  const openForm = () => {
-    setFormType("operational");
-    setSelectedCat(operatingCategories[0].id);
-    setAmount("");
-    setNote("");
-    setPaidFrom(accounts[0]?.name || "Cash");
-    setDate(todayInputValue());
-    setShowForm(true);
-  };
-
-  const saveExpense = () => {
-    if (amountNum <= 0) return;
-    const cat = activeCategories.find(c => c.id === selectedCat) || activeCategories[0];
-    // A shop bill can be written down before it is paid; family spending is always money already taken
-    const unpaid = formType === "operational" && paidFrom === NOT_PAID;
-    addExpense({
-      category: cat.id,
-      categoryBn: cat.labelBn,
-      amount: amountNum,
-      date: parseDateInput(date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-      paidFrom: unpaid ? "" : paidFrom === NOT_PAID ? accounts[0]?.name || "Cash" : paidFrom,
-      note: note.trim(),
-      type: formType,
-      unpaid,
-    });
-    setShowForm(false);
-  };
-
   const open = expenses.find(e => e.id === openId) || null;
   const openCat = open ? findCategory(open.category) : undefined;
 
@@ -204,20 +154,17 @@ export default function Expenses({ lang }: ExpensesProps) {
       {/* Primary action */}
       <div className="grid grid-cols-2 gap-2 sm:w-96 sm:ml-auto">
         <button
-          onClick={openForm}
+          onClick={() => setShowForm(true)}
           className="h-11 sm:h-10 px-3 flex items-center justify-center gap-2 bg-em-50 hover:bg-em-100 active:bg-em-200 border border-em-200 text-em-800 rounded-xl text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap"
         >
           <Plus size={16} strokeWidth={2.5} /> {isBn ? "Ka Foforɔ" : "Add Expense"}
         </button>
         <button
-          onClick={() => {
-            setCustomDays(PRESETS.includes(days) ? "" : String(days));
-            setShowCustom(true);
-          }}
+          onClick={() => setShowPeriod(true)}
           aria-label={isBn ? "Bere" : "Period"}
           className="h-11 sm:h-10 px-3 flex items-center justify-center bg-em-50 hover:bg-em-100 active:bg-em-200 border border-em-200 text-em-800 rounded-xl text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap"
         >
-          {`${isBn ? "Nna" : "Last"} ${shortLabel(days)}`}
+          <span className="truncate num">{periodLabel(period, isBn, true)}</span>
         </button>
       </div>
 
@@ -268,7 +215,7 @@ export default function Expenses({ lang }: ExpensesProps) {
         <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs p-4 sm:p-5 min-w-0">
           <div className="flex items-center justify-between mb-3.5">
             <h3 className="font-display font-bold text-ink text-sm">{isBn ? "Sika no kɔɔ he" : "Where it went"}</h3>
-            <span className="text-[11px] text-ink/50">{presetLabel(days)}</span>
+            <span className="text-[11px] text-ink/50 num">{periodLabel(period, isBn)}</span>
           </div>
           <DonutBreakdown
             items={byCategory}
@@ -364,153 +311,7 @@ export default function Expenses({ lang }: ExpensesProps) {
         </div>
       </div>
 
-      {/* ---------------- Add expense ---------------- */}
-      <BottomSheet
-        open={showForm}
-        onClose={() => setShowForm(false)}
-        title={isBn ? "Ka foforɔ" : "New expense"}
-        footer={
-          <div className="flex gap-2">
-            <button
-              onClick={() => setShowForm(false)}
-              className="h-12 px-5 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer"
-            >
-              {isBn ? "Gyae" : "Cancel"}
-            </button>
-            <button
-              onClick={saveExpense}
-              disabled={amountNum <= 0}
-              className="flex-1 h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-            >
-              <Check size={18} />
-              {amountNum > 0 ? (
-                <>
-                  {isBn ? "Kora" : "Save"} · <span className="num">{formatTaka(amountNum)}</span>
-                </>
-              ) : isBn ? (
-                "Ka sika dodoɔ"
-              ) : (
-                "Enter an amount"
-              )}
-            </button>
-          </div>
-        }
-      >
-        <div className="space-y-5">
-          {/* Shop or personal */}
-          <div className="grid grid-cols-2 gap-2">
-            {([
-              { id: "operational", label: "Shop", labelBn: "Dukan", icon: Store },
-              { id: "non-operational", label: "Family & personal", labelBn: "Abusua & wo ho", icon: Users },
-            ] as const).map(t => (
-              <button
-                key={t.id}
-                onClick={() => {
-                  setFormType(t.id);
-                  setSelectedCat((t.id === "operational" ? operatingCategories : nonOperatingCategories)[0].id);
-                  if (t.id !== "operational" && paidFrom === NOT_PAID) setPaidFrom(accounts[0]?.name || "Cash");
-                }}
-                className={`h-10 rounded-xl border text-sm flex items-center justify-center gap-1.5 cursor-pointer ${
-                  formType === t.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"
-                }`}
-              >
-                <t.icon size={15} /> {isBn ? t.labelBn : t.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Amount */}
-          <div>
-            <label className={label}>{isBn ? "Sika dodoɔ" : "Amount"}</label>
-            <div className="relative">
-              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-lg font-semibold text-ink/45">₵</span>
-              <input
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="any"
-                value={amount}
-                onChange={e => setAmount(e.target.value)}
-                placeholder="0"
-                style={{ fontSize: 24 }}
-                className="num w-full h-14 pl-10 pr-3 bg-nv-50 border border-nv-200 rounded-2xl font-extrabold text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
-              />
-            </div>
-            <div className="grid grid-cols-4 gap-2 mt-2">
-              {[20, 50, 100, 500].map(v => (
-                <button
-                  key={v}
-                  onClick={() => setAmount(String(amountNum + v))}
-                  className="h-9 rounded-xl border border-nv-200 bg-white hover:bg-nv-50 text-xs font-semibold text-ink cursor-pointer"
-                >
-                  +{v}
-                </button>
-              ))}
-            </div>
-            {overLimitAfter && (
-              <p className="text-xs text-ink mt-2">
-                {isBn ? "Eyi bɛma woatra wo botae" : "This takes you over your monthly limit of"} <span className="num font-semibold">{formatTaka(limit)}</span>.
-              </p>
-            )}
-          </div>
-
-          {/* Category */}
-          <div>
-            <label className={label}>{isBn ? "Deɛ ɛfa ho" : "What for"}</label>
-            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-              {activeCategories.map(c => {
-                const active = selectedCat === c.id;
-                return (
-                  <button
-                    key={c.id}
-                    onClick={() => setSelectedCat(c.id)}
-                    className={`h-[68px] rounded-xl border flex flex-col items-center justify-center gap-1.5 px-1 cursor-pointer ${
-                      active
-                        ? formType === "operational"
-                          ? "bg-em-50 border-em-500 text-em-800"
-                          : "bg-em-50 border-em-500 text-ink"
-                        : "bg-white border-nv-200 text-ink/70 hover:bg-nv-50"
-                    }`}
-                  >
-                    <c.icon size={18} />
-                    <span className="text-[11px] font-semibold leading-tight text-center truncate max-w-full">{isBn ? c.labelBn : c.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Account, date, note */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="min-w-0">
-              <label className={label}>{isBn ? "Tua fi" : "Paid from"}</label>
-              <select value={paidFrom} onChange={e => setPaidFrom(e.target.value)} className={`${field} cursor-pointer`}>
-                {accounts.map(a => (
-                  <option key={a.id} value={a.name}>
-                    {a.name}
-                  </option>
-                ))}
-                {formType === "operational" && <option value={NOT_PAID}>{isBn ? "Wontuaeɛ" : "Not paid yet"}</option>}
-              </select>
-            </div>
-            <div className="min-w-0">
-              <label className={label}>{isBn ? "Da" : "Date"}</label>
-              <input type="date" value={date} onChange={e => setDate(e.target.value)} className={field} />
-            </div>
-          </div>
-          <div>
-            <label className={label}>
-              {isBn ? "Nkyerɛkyerɛmu" : "Note"} <span className="font-normal text-ink/40">({isBn ? "sɛ ɛwɔ hɔ" : "optional"})</span>
-            </label>
-            <input
-              value={note}
-              onChange={e => setNote(e.target.value)}
-              placeholder={formType === "non-operational" ? "e.g. School fees for Ama" : "e.g. ECG prepaid top-up"}
-              className={field}
-            />
-          </div>
-        </div>
-      </BottomSheet>
+      {showForm && <NewExpenseSheet isBn={isBn} limit={limit} personalSpent={summary.totalNonOpAmount} onClose={() => setShowForm(false)} />}
 
       {/* ---------------- One expense ---------------- */}
       <BottomSheet
@@ -593,59 +394,18 @@ export default function Expenses({ lang }: ExpensesProps) {
         )}
       </BottomSheet>
 
-      {/* ---------------- Period ---------------- */}
-      <BottomSheet
-        open={showCustom}
-        onClose={() => setShowCustom(false)}
-        title={isBn ? "Bere" : "Period"}
-        footer={
-          <button
-            onClick={() => {
-              const v = Math.floor(Number(customDays));
-              if (v > 0) {
-                setDays(v);
-                setShowCustom(false);
-              }
-            }}
-            disabled={!(Math.floor(Number(customDays)) > 0)}
-            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Check size={18} /> {isBn ? "Fa nna yi" : "Use these days"}
-          </button>
-        }
-      >
-        <div className="space-y-4">
-          <div className="grid grid-cols-3 gap-2">
-            {PRESETS.map(d => (
-              <button
-                key={d}
-                onClick={() => {
-                  setDays(d);
-                  setShowCustom(false);
-                }}
-                className={`h-10 rounded-xl border text-xs font-semibold cursor-pointer ${
-                  days === d ? "bg-em-50 border-em-600 text-ink" : "bg-white border-nv-200 text-ink hover:bg-nv-50"
-                }`}
-              >
-                {shortLabel(d)}
-              </button>
-            ))}
-          </div>
-          <div>
-            <label htmlFor="exp-custom-days" className={label}>{isBn ? "Anaa: nna a atwam" : "Or last how many days"}</label>
-            <input
-              id="exp-custom-days"
-              type="number"
-              inputMode="numeric"
-              min="1"
-              value={customDays}
-              onChange={e => setCustomDays(e.target.value)}
-              className={field}
-              placeholder="45"
-            />
-          </div>
-        </div>
-      </BottomSheet>
+      {showPeriod && (
+        <PeriodSheet
+          isBn={isBn}
+          value={period}
+          amountOf={p => expenses.filter(e => inRange(recordTime(e), periodRange(p))).reduce((sum, e) => sum + e.amount, 0)}
+          onClose={() => setShowPeriod(false)}
+          onShow={p => {
+            setPeriod(p);
+            setShowPeriod(false);
+          }}
+        />
+      )}
 
       {/* ---------------- Monthly limit ---------------- */}
       <BottomSheet
@@ -715,5 +475,145 @@ export default function Expenses({ lang }: ExpensesProps) {
         </div>
       </BottomSheet>
     </div>
+  );
+}
+
+/** Money spent: how much on the pad, what for in one tap, from which account. */
+function NewExpenseSheet({ isBn, limit, personalSpent, onClose }: { isBn: boolean; limit: number; personalSpent: number; onClose: () => void }) {
+  const { expenses, addExpense, accounts, formatTaka } = useApp();
+  const [type, setType] = useState<"operational" | "non-operational">("operational");
+  const categories = type === "operational" ? operatingCategories : nonOperatingCategories;
+
+  /** The three categories used most lately; "Other" says nothing, so it stays under More. */
+  const usual = useMemo(() => {
+    const uses = new Map<string, number>();
+    const since = lastDays(90).from;
+    expenses.forEach(e => {
+      const id = findCategory(e.category)?.id;
+      if (id && recordTime(e) >= since) uses.set(id, (uses.get(id) || 0) + 1);
+    });
+    return categories.filter(c => c.id !== "Miscellaneous").sort((a, b) => (uses.get(b.id) || 0) - (uses.get(a.id) || 0)).slice(0, 3);
+  }, [expenses, categories]);
+
+  const [picked, setPicked] = useState<string | null>(null);
+  const category = categories.find(c => c.id === picked) || usual[0];
+  // One chosen from "More" takes the last place, so it is always in sight
+  const shown = usual.includes(category) ? usual : [...usual.slice(0, 2), category];
+
+  const [amount, setAmount] = useState("");
+  const [paidFrom, setPaidFrom] = useState(accounts[0]?.name || "Cash");
+  const [day, setDay] = useState(() => dayStart(Date.now()));
+  const [note, setNote] = useState("");
+  const [picking, setPicking] = useState<"category" | "account" | "day" | null>(null);
+
+  const spent = Number(amount) || 0;
+  const overLimit = type === "non-operational" && spent > 0 && personalSpent + spent > limit;
+  // A shop bill can be written down before it is paid; family spending is always money already taken
+  const unpaid = type === "operational" && paidFrom === NOT_PAID;
+  const account = paidFrom === NOT_PAID ? accounts[0]?.name || "Cash" : paidFrom;
+  const ago = daysInRange(day, Date.now()) - 1;
+  const notPaid = isBn ? "Wontuaeɛ" : "Not paid yet";
+
+  const save = () => {
+    if (spent <= 0) return;
+    addExpense({
+      category: category.id,
+      categoryBn: category.labelBn,
+      amount: spent,
+      date: new Date(day).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+      paidFrom: unpaid ? "" : account,
+      note: note.trim(),
+      type,
+      unpaid,
+    });
+    onClose();
+  };
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      title={isBn ? "Ka foforɔ" : "New expense"}
+      footer={
+        <button onClick={save} disabled={spent <= 0} className={mainButton}>
+          {isBn ? "Kora" : "Save"}
+          {spent > 0 ? ` · ${formatTaka(spent)}` : ""}
+        </button>
+      }
+      list={
+        picking === "category"
+          ? {
+              title: isBn ? "Deɛ ɛfa ho" : "What for",
+              value: category.id,
+              items: categories.map(c => ({ id: c.id, label: isBn ? c.labelBn : c.label, icon: c.icon })),
+              onPick: id => {
+                setPicked(id);
+                setPicking(null);
+              },
+            }
+          : picking === "account"
+          ? {
+              title: isBn ? "Tua fi" : "From",
+              value: unpaid ? NOT_PAID : account,
+              items: [
+                ...accounts.map(a => ({ id: a.name, label: a.name, value: formatTaka(a.balance) })),
+                ...(type === "operational" ? [{ id: NOT_PAID, label: notPaid }] : []),
+              ],
+              onPick: id => {
+                setPaidFrom(id);
+                setPicking(null);
+              },
+            }
+          : null
+      }
+      calendar={
+        picking === "day"
+          ? {
+              title: isBn ? "Da" : "Date",
+              day,
+              max: Date.now(),
+              onPick: d => {
+                setDay(d);
+                setPicking(null);
+              },
+            }
+          : null
+      }
+      onPickClose={() => setPicking(null)}
+    >
+      <Words
+        value={type}
+        onChange={t => {
+          setType(t);
+          setPicked(null);
+        }}
+        items={[
+          { id: "operational", label: isBn ? "Dukan" : "Shop" },
+          { id: "non-operational", label: isBn ? "Abusua" : "Family" },
+        ]}
+      />
+      <PadAmount value={amount} />
+      {overLimit ? (
+        <p className="num -mt-1.5 pb-2.5 text-center text-sm text-ink">
+          {isBn ? "Eyi bɛma woatra wo botae" : "Over your monthly limit of"} {formatTaka(limit)}
+        </p>
+      ) : null}
+      <Icons
+        value={category.id}
+        items={[
+          ...shown.map(c => ({ id: c.id, label: isBn ? c.labelBn : c.label, icon: c.icon })),
+          { id: "more", label: isBn ? "Pii" : "More", icon: Ellipsis },
+        ]}
+        onPick={id => (id === "more" ? setPicking("category") : setPicked(id))}
+      />
+      <Pair
+        left={unpaid ? notPaid : account}
+        onLeft={() => setPicking("account")}
+        right={ago === 0 ? (isBn ? "Ɛnnɛ" : "Today") : ago === 1 ? (isBn ? "Ɛnnora" : "Yesterday") : shortDay(day)}
+        onRight={() => setPicking("day")}
+      />
+      <Field label={isBn ? "Nkyerɛkyerɛmu" : "Note"} value={note} onChange={setNote} placeholder={isBn ? "Fa ka ho" : "Add"} end />
+      <NumberPad value={amount} onChange={setAmount} />
+    </PlainSheet>
   );
 }

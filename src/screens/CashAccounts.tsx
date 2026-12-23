@@ -1,13 +1,14 @@
 import { useMemo, useState } from "react";
 import {
   ArrowRightLeft, Plus, Wallet, Smartphone, Landmark, ArrowDownLeft, ArrowUpRight, Receipt, ChevronRight, FileText, Check,
-  Sparkles, ArrowDown,
+  ArrowDown,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import { useApp, Sale, paymentLabel } from "../context/AppContext";
 import { toast } from "../components/Toast";
 import BottomSheet from "../components/BottomSheet";
 import DonutBreakdown from "../components/DonutBreakdown";
+import PlainSheet, { Bars, Field, HeroField, Row as Line, greenLink, mainButton, rawAmount } from "../components/SheetKit";
 import { recordTime, startOfDay } from "../utils/erpCalculations";
 
 interface CashAccountsProps {
@@ -33,8 +34,7 @@ const field =
 const label = "block text-xs font-semibold text-ink/70 mb-1.5";
 
 export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
-  const { accounts, transactions, sales, expenses, purchases, setCurrentInvoice, addCashDeposit, transferCash, tNum, formatTaka, lastSaleIncome } =
-    useApp();
+  const { accounts, transactions, sales, expenses, purchases, setCurrentInvoice, addCashDeposit, transferCash, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [sheet, setSheet] = useState<"income" | "add" | "transfer" | null>(null);
@@ -45,8 +45,6 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [accountId, setAccountId] = useState(accounts[0]?.id || "cash");
-  const [incomeCategory, setIncomeCategory] = useState("Sales");
-  const [incomeSource, setIncomeSource] = useState("");
   // Add money: the owner's own money, or a loan (the two are booked differently)
   const [depositSource, setDepositSource] = useState<"capital" | "loan">("capital");
   const [fromId, setFromId] = useState(accounts[0]?.id || "cash");
@@ -84,8 +82,6 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
   const openSheet = (kind: "income" | "add" | "transfer", preset?: { accountId?: string }) => {
     setAmount("");
     setNote("");
-    setIncomeSource("");
-    setIncomeCategory("Sales");
     setDepositSource("capital");
     setAccountId(preset?.accountId || accounts[0]?.id || "cash");
     if (kind === "transfer") {
@@ -96,14 +92,6 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
     setSheet(kind);
   };
 
-  const saveIncome = () => {
-    if (amountNum <= 0) return;
-    const cat = incomeCategories.find(c => c.id === incomeCategory) || incomeCategories[0];
-    const payer = incomeSource.trim() || (isBn ? "Otɔfoɔ" : "Walk-in customer");
-    addCashDeposit(accountId, amountNum, `${cat.label} - ${payer}${note ? ` (${note})` : ""}`, "income");
-    toast({ type: "success", title: isBn ? "Wɔakyerɛw sika no" : "Income recorded", message: `${payer}: ${formatTaka(amountNum)}` });
-    setSheet(null);
-  };
   const saveDeposit = () => {
     if (amountNum <= 0) return;
     addCashDeposit(accountId, amountNum, note.trim(), depositSource);
@@ -151,11 +139,10 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
     </div>
   );
 
-  const amountInput = (autoFocus?: boolean) => (
+  const amountInput = () => (
     <div className="relative">
       <span className="absolute left-4 top-1/2 -translate-y-1/2 text-lg font-semibold text-ink/45">₵</span>
       <input
-        autoFocus={autoFocus}
         type="number"
         inputMode="decimal"
         min="0"
@@ -375,60 +362,7 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
         </div>
       </div>
 
-      {/* ---------------- Income ---------------- */}
-      <BottomSheet
-        open={sheet === "income"}
-        onClose={() => setSheet(null)}
-        title={isBn ? "Sika a aba" : "Record income"}
-        footer={footer(amountNum > 0 ? `${isBn ? "Kora" : "Save"} · ${formatTaka(amountNum)}` : isBn ? "Ka sika dodoɔ" : "Enter an amount", saveIncome, amountNum <= 0)}
-      >
-        <div className="space-y-5">
-          <div className="space-y-2">
-            {amountInput(true)}
-            {lastSaleIncome ? (
-              <button
-                onClick={() => {
-                  setAmount(String(lastSaleIncome));
-                  if (!incomeSource) setIncomeSource(isBn ? "POS tɔn" : "POS sale");
-                }}
-                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-em-50 border border-em-200 text-xs font-semibold text-em-800 cursor-pointer"
-              >
-                <Sparkles size={13} /> {isBn ? "Fa tɔn a etwa to" : "Use last sale"} · <span className="num">{formatTaka(lastSaleIncome)}</span>
-              </button>
-            ) : null}
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Ɛfiri he" : "Type"}</label>
-            <div className="flex flex-wrap gap-2">
-              {incomeCategories.map(c => (
-                <button
-                  key={c.id}
-                  onClick={() => setIncomeCategory(c.id)}
-                  className={`h-9 px-3.5 rounded-full border text-xs font-semibold cursor-pointer ${
-                    incomeCategory === c.id ? "bg-em-50 border-em-500 text-em-800" : "bg-white border-nv-200 text-ink/70 hover:bg-nv-50"
-                  }`}
-                >
-                  {isBn ? c.labelBn : c.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Ɛfiri hwan hɔ" : "From"}</label>
-            <input value={incomeSource} onChange={e => setIncomeSource(e.target.value)} placeholder="e.g. Kwame Mensah" className={field} />
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Kɔ akawnt" : "Into account"}</label>
-            {accountPicker(accountId, setAccountId)}
-          </div>
-          <div>
-            <label className={label}>
-              {isBn ? "Nkyerɛkyerɛmu" : "Note"} <span className="font-normal text-ink/40">({isBn ? "sɛ ɛwɔ hɔ" : "optional"})</span>
-            </label>
-            <input value={note} onChange={e => setNote(e.target.value)} className={field} />
-          </div>
-        </div>
-      </BottomSheet>
+      {sheet === "income" && <MoneyInSheet isBn={isBn} onClose={() => setSheet(null)} />}
 
       {/* ---------------- Deposit ---------------- */}
       <BottomSheet
@@ -583,6 +517,90 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
         )}
       </BottomSheet>
     </div>
+  );
+}
+
+/** Money that came in: how much, and the account it went to, picked from the bars. */
+function MoneyInSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void }) {
+  const { accounts, addCashDeposit, formatTaka, lastSaleIncome } = useApp();
+  const [amount, setAmount] = useState("");
+  const [accountId, setAccountId] = useState(accounts[0]?.id || "cash");
+  const [categoryId, setCategoryId] = useState(incomeCategories[0].id);
+  const [from, setFrom] = useState("");
+  const [note, setNote] = useState("");
+  const [picking, setPicking] = useState(false);
+
+  const received = Number(amount) || 0;
+  const category = incomeCategories.find(c => c.id === categoryId) || incomeCategories[0];
+
+  const save = () => {
+    if (received <= 0) return;
+    const payer = from.trim() || (isBn ? "Otɔfoɔ" : "Walk-in customer");
+    addCashDeposit(accountId, received, `${category.label} - ${payer}${note.trim() ? ` (${note.trim()})` : ""}`, "income");
+    toast({ type: "success", title: isBn ? "Wɔakyerɛw sika no" : "Income recorded", message: `${payer}: ${formatTaka(received)}` });
+    onClose();
+  };
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      title={isBn ? "Sika a aba" : "Money in"}
+      footer={
+        <button onClick={save} disabled={received <= 0} className={mainButton}>
+          {isBn ? "Kora" : "Save"}
+          {received > 0 ? ` · ${formatTaka(received)}` : ""}
+        </button>
+      }
+      list={
+        picking
+          ? {
+              title: isBn ? "Ɛfiri he" : "Type",
+              value: category.id,
+              items: incomeCategories.map(c => ({ id: c.id, label: isBn ? c.labelBn : c.label })),
+              onPick: id => {
+                setCategoryId(id);
+                setPicking(false);
+              },
+            }
+          : null
+      }
+      onPickClose={() => setPicking(false)}
+    >
+      <HeroField
+        label={isBn ? "Sika dodoɔ" : "Amount"}
+        value={amount}
+        onChange={setAmount}
+        autoFocus
+        right={
+          lastSaleIncome ? (
+            <button
+              type="button"
+              onClick={() => {
+                setAmount(rawAmount(lastSaleIncome));
+                if (!from) setFrom(isBn ? "POS tɔn" : "POS sale");
+              }}
+              className={`${greenLink} num`}
+            >
+              {isBn ? "Fa tɔn a etwa to" : "Last sale"} {formatTaka(lastSaleIncome)}
+            </button>
+          ) : null
+        }
+      />
+      <Bars
+        format={formatTaka}
+        onPick={setAccountId}
+        rows={[...accounts]
+          .sort((x, y) => y.balance - x.balance)
+          .map(a => ({ id: a.id, label: isBn ? a.nameBn : a.name, value: a.balance, added: a.id === accountId ? received : 0, on: a.id === accountId }))}
+      />
+      <div className="h-2" />
+      <Line label={isBn ? "Ɛfiri he" : "Type"} onClick={() => setPicking(true)}>
+        {isBn ? category.labelBn : category.label}
+      </Line>
+      <Field label={isBn ? "Ɛfiri hwan hɔ" : "From"} value={from} onChange={setFrom} placeholder="Kwame Mensah" />
+      <Field label={isBn ? "Nkyerɛkyerɛmu" : "Note"} value={note} onChange={setNote} placeholder={isBn ? "Fa ka ho" : "Add"} end />
+    </PlainSheet>
   );
 }
 

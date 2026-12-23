@@ -1,18 +1,18 @@
 import { useMemo, useState } from "react";
-import { ShoppingBag, Check } from "lucide-react";
-import { useApp, cleanProductName } from "../context/AppContext";
+import { ShoppingBag } from "lucide-react";
+import { useApp, cleanProductName, type NewPurchase } from "../context/AppContext";
 import ProductThumb from "../components/ProductThumb";
-import BottomSheet from "../components/BottomSheet";
-import { calculateRestockAdvisory, RestockTier } from "../utils/erpCalculations";
+import { daysInRange } from "../components/DateRangeCalendar";
+import PeriodSheet, { lastDays, periodLabel, periodRange, type Period } from "../components/PeriodSheet";
+import PlainSheet, { AmountInput, Row, TickBox, mainButton } from "../components/SheetKit";
+import { calculateRestockAdvisory, inRange, recordTime, type RestockAdvice, type RestockTier } from "../utils/erpCalculations";
+import { itemKey, usualSuppliers } from "../utils/purchaseHistory";
 
 interface BuyAdvisoryProps {
   lang: "en" | "bn";
   setScreen: (s: string) => void;
   onBack?: () => void;
 }
-
-/** Picked up by the Purchases screen to open a pre-filled order. */
-export const PREFILL_PURCHASE_KEY = "haid-prefill-purchase";
 
 const TIER_TEXT: Record<RestockTier, { en: string; bn: string; tone: string }> = {
   urgent: { en: "Buy now", bn: "Tɔ seesei", tone: "text-ink" },
@@ -25,62 +25,43 @@ const TIER_TEXT: Record<RestockTier, { en: string; bn: string; tone: string }> =
  * "What to buy next" — every stocked item ranked by how soon it runs out at its
  * real selling rate, with a suggested quantity and budget.
  */
-export default function BuyAdvisory({ lang, setScreen }: BuyAdvisoryProps) {
+export default function BuyAdvisory({ lang }: BuyAdvisoryProps) {
   const { products, sales, formatTaka, tNum } = useApp();
   const isBn = lang === "bn";
   const [filter, setFilter] = useState<"buy" | "safe" | "slow">("buy");
 
-  // Selling rate is measured over the last N days (today included)
-  const [days, setDays] = useState(30);
+  // Selling rate is measured over these days
+  const [period, setPeriod] = useState<Period>(() => lastDays(30));
   const [showPeriod, setShowPeriod] = useState(false);
-  const [customDays, setCustomDays] = useState("");
-  const PRESETS = [1, 3, 7, 15, 30, 90];
-  const shortLabel = (d: number) => (d === 7 ? "1W" : d === 90 ? "3M" : `${d}D`);
+  const [buying, setBuying] = useState(false);
 
-  const advice = useMemo(() => calculateRestockAdvisory({ products, sales, windowDays: days }), [products, sales, days]);
-  const rank: Record<RestockTier, number> = { urgent: 0, soon: 1, safe: 2, slow: 3 };
-  const toBuy = advice.filter(a => a.tier === "urgent" || a.tier === "soon");
-  const shown = (filter === "buy" ? toBuy : advice.filter(a => a.tier === filter)).sort(
-    (a, b) => rank[a.tier] - rank[b.tier] || (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999)
+  const advice = useMemo(
+    () => calculateRestockAdvisory({ products, sales, windowDays: daysInRange(period.from, period.to), referenceDate: new Date(period.to) }),
+    [products, sales, period]
   );
+  const rank: Record<RestockTier, number> = { urgent: 0, soon: 1, safe: 2, slow: 3 };
+  const soonest = (a: RestockAdvice, b: RestockAdvice) => rank[a.tier] - rank[b.tier] || (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999);
+  const toBuy = advice.filter(a => a.tier === "urgent" || a.tier === "soon").sort(soonest);
+  const shown = filter === "buy" ? toBuy : advice.filter(a => a.tier === filter).sort(soonest);
   const budget = toBuy.reduce((s, a) => s + a.budget, 0);
   const urgentCount = toBuy.filter(a => a.tier === "urgent").length;
-
-  const startPurchase = () => {
-    const lines = toBuy
-      .filter(a => a.suggestedQty > 0)
-      .map(a => {
-        const p = products.find(x => x.id === a.productId);
-        return { product: a.productName, qty: a.suggestedQty, cost: p?.buyPrice || 0 };
-      });
-    try {
-      sessionStorage.setItem(PREFILL_PURCHASE_KEY, JSON.stringify(lines));
-    } catch {
-      /* the Purchases screen still opens */
-    }
-    setScreen("purchases");
-  };
 
   return (
     <div className="max-w-3xl mx-auto p-3 sm:p-5 space-y-4 pb-6 lg:pb-8">
       {/* Actions */}
       <div className="grid grid-cols-2 gap-2">
         <button
-          onClick={startPurchase}
+          onClick={() => setBuying(true)}
           disabled={toBuy.length === 0}
           className="h-11 px-3 flex items-center justify-center gap-2 bg-em-50 hover:bg-em-100 active:bg-em-200 border border-em-200 text-em-800 rounded-xl text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <ShoppingBag size={16} /> {isBn ? "Hyɛ ase tɔ" : "Start purchase"}
         </button>
         <button
-          onClick={() => {
-            setCustomDays(PRESETS.includes(days) ? "" : String(days));
-            setShowPeriod(true);
-          }}
-          aria-label={isBn ? "Bere" : "Period"}
+          onClick={() => setShowPeriod(true)}
           className="h-11 px-3 flex items-center justify-center bg-em-50 hover:bg-em-100 active:bg-em-200 border border-em-200 text-em-800 rounded-xl text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap"
         >
-          {`${isBn ? "Nna" : "Last"} ${shortLabel(days)}`}
+          <span className="truncate num">{periodLabel(period, isBn, true)}</span>
         </button>
       </div>
 
@@ -174,61 +155,120 @@ export default function BuyAdvisory({ lang, setScreen }: BuyAdvisoryProps) {
           </div>
         )}
       </div>
-      {/* Period */}
-      <BottomSheet
-        open={showPeriod}
-        onClose={() => setShowPeriod(false)}
-        title={isBn ? "Bere" : "Period"}
-        footer={
-          <button
-            onClick={() => {
-              const v = Math.floor(Number(customDays));
-              if (v > 0) {
-                setDays(v);
-                setShowPeriod(false);
-              }
-            }}
-            disabled={!(Math.floor(Number(customDays)) > 0)}
-            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Check size={18} /> {isBn ? "Fa nna yi" : "Use these days"}
-          </button>
-        }
-      >
-        <div className="space-y-4">
-          <div className="grid grid-cols-3 gap-2">
-            {PRESETS.map(d => (
-              <button
-                key={d}
-                onClick={() => {
-                  setDays(d);
-                  setShowPeriod(false);
-                }}
-                className={`h-10 rounded-xl border text-xs font-semibold cursor-pointer ${
-                  days === d ? "bg-em-50 border-em-600 text-ink" : "bg-white border-nv-200 text-ink hover:bg-nv-50"
-                }`}
-              >
-                {shortLabel(d)}
-              </button>
-            ))}
-          </div>
-          <div>
-            <label htmlFor="adv-custom-days" className="block text-xs font-semibold text-ink/70 mb-1.5">
-              {isBn ? "Anaa: nna a atwam" : "Or last how many days"}
-            </label>
-            <input
-              id="adv-custom-days"
-              type="number"
-              inputMode="numeric"
-              min="1"
-              value={customDays}
-              onChange={e => setCustomDays(e.target.value)}
-              className="w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
-              placeholder="45"
-            />
-          </div>
-        </div>
-      </BottomSheet>
+      {showPeriod && (
+        <PeriodSheet
+          isBn={isBn}
+          value={period}
+          amountName={isBn ? "Tɔn" : "Sales"}
+          amountOf={p => sales.filter(s => inRange(recordTime(s), periodRange(p))).reduce((sum, s) => sum + s.grandTotal, 0)}
+          onShow={p => {
+            setPeriod(p);
+            setShowPeriod(false);
+          }}
+          onClose={() => setShowPeriod(false)}
+        />
+      )}
+      {buying && <BuyStockSheet advice={toBuy} isBn={isBn} onClose={() => setBuying(false)} />}
     </div>
+  );
+}
+
+/** What to buy, the soonest to run out first and already ticked. Paid from one account, booked per supplier. */
+function BuyStockSheet({ advice, isBn, onClose }: { advice: RestockAdvice[]; isBn: boolean; onClose: () => void }) {
+  const { products, purchases, accounts, addPurchases, formatTaka, tNum } = useApp();
+  const [lines, setLines] = useState(() => {
+    const urgent = advice.some(a => a.tier === "urgent");
+    return advice.map(a => ({
+      id: a.productId,
+      name: a.productName,
+      qty: String(a.suggestedQty),
+      cost: products.find(p => p.id === a.productId)?.buyPrice || 0,
+      daysLeft: a.stock > 0 ? a.daysLeft : 0,
+      out: a.stock <= 0,
+      on: !urgent || a.tier === "urgent",
+    }));
+  });
+  const [accountId, setAccountId] = useState(accounts[0]?.id || "cash");
+  const [picking, setPicking] = useState(false);
+
+  const account = accounts.find(a => a.id === accountId);
+  const change = (id: number, patch: { qty?: string; on?: boolean }) => setLines(prev => prev.map(l => (l.id === id ? { ...l, ...patch } : l)));
+  const buying = lines.filter(l => l.on && Number(l.qty) > 0);
+  const total = Math.round(buying.reduce((sum, l) => sum + Number(l.qty) * l.cost, 0) * 100) / 100;
+
+  const save = () => {
+    if (buying.length === 0) return;
+    const usual = usualSuppliers(purchases);
+    const orders = new Map<string, NewPurchase>();
+    for (const l of buying) {
+      // Never bought before: better no name at all than the wrong supplier's
+      const supplier = usual.get(itemKey(l.name)) || "Market";
+      const order = orders.get(supplier) || {
+        supplier,
+        date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+        items: [],
+        paid: 0,
+        paymentMethod: accountId,
+      };
+      order.items.push({ product: l.name, qty: Number(l.qty), cost: l.cost });
+      order.paid = Math.round((order.paid + Number(l.qty) * l.cost) * 100) / 100;
+      orders.set(supplier, order);
+    }
+    addPurchases([...orders.values()]);
+    onClose();
+  };
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      title={isBn ? "Tɔ nneɛma" : "Buy stock"}
+      footer={
+        <button onClick={save} disabled={buying.length === 0} className={mainButton}>
+          {isBn ? `Tɔ nneɛma ${tNum(buying.length)}` : `Buy ${tNum(buying.length)} ${buying.length === 1 ? "item" : "items"}`} · {formatTaka(total)}
+        </button>
+      }
+      list={
+        picking
+          ? {
+              title: isBn ? "Tua fi" : "From",
+              value: accountId,
+              items: accounts.map(a => ({ id: a.id, label: a.name, value: formatTaka(a.balance) })),
+              onPick: id => {
+                setAccountId(id);
+                setPicking(false);
+              },
+            }
+          : null
+      }
+      onPickClose={() => setPicking(false)}
+    >
+      {lines.map(l => (
+        <div key={l.id} className="flex items-center gap-3.5 min-h-[60px] border-b border-nv-100 text-base sm:text-[15px] text-ink">
+          <button type="button" aria-pressed={l.on} aria-label={cleanProductName(l.name)} onClick={() => change(l.id, { on: !l.on })} className="self-stretch flex items-center cursor-pointer">
+            <TickBox on={l.on} />
+          </button>
+          <span className="flex-1 min-w-0">
+            <span onClick={() => change(l.id, { on: !l.on })} className="block truncate leading-5 cursor-pointer">
+              {cleanProductName(l.name)}
+            </span>
+            <span className="num mt-0.5 flex items-baseline gap-1 text-[13px] leading-5 text-ink/55 whitespace-nowrap">
+              <label className="border-b border-nv-300 focus-within:border-em-700 cursor-text">
+                <AmountInput value={l.qty} onChange={qty => change(l.id, { qty, on: true })} unit="" decimals={3} name={`${cleanProductName(l.name)}: ${isBn ? "dodoɔ" : "how many"}`} />
+              </label>
+              × {formatTaka(l.cost)}
+              {l.out ? ` · ${isBn ? "asa" : "out"}` : l.daysLeft === null ? "" : ` · ${isBn ? `nna ${tNum(l.daysLeft)}` : `${tNum(l.daysLeft)} ${l.daysLeft === 1 ? "day" : "days"} left`}`}
+            </span>
+          </span>
+          <span className={`num flex-shrink-0 ${l.on ? "" : "text-ink/55"}`}>{formatTaka(Math.round((Number(l.qty) || 0) * l.cost * 100) / 100)}</span>
+        </div>
+      ))}
+      <Row label={isBn ? "Ne nyinaa" : "Total"} sum>
+        {formatTaka(total)}
+      </Row>
+      <Row label={isBn ? "Tua fi" : "From"} onClick={() => setPicking(true)} end>
+        {account ? `${account.name} · ${formatTaka(account.balance)}` : ""}
+      </Row>
+    </PlainSheet>
   );
 }

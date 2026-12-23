@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Send, Check, RefreshCw, ExternalLink } from "lucide-react";
+import { Check, RefreshCw, ExternalLink } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import BottomSheet from "../components/BottomSheet";
 import PlainPage, { UTabs, plain } from "../components/PlainPage";
+import PlainSheet, { Ends, Field, LongField, Row, Tap, Words, greenLink, mainButton } from "../components/SheetKit";
 
 interface MarketingProps {
   lang: "en" | "bn";
@@ -12,6 +13,13 @@ interface MarketingProps {
 
 type CampaignType = "promotional" | "due_reminder" | "festival" | "new_arrival";
 type Audience = "all" | "dues" | "vip";
+
+interface Template {
+  title: string;
+  type: CampaignType;
+  audience: Audience;
+  text: string;
+}
 
 const TYPE_LABEL: Record<CampaignType, { en: string; bn: string }> = {
   promotional: { en: "Offer", bn: "Dawubɔ" },
@@ -28,64 +36,23 @@ const PACKS = [
 ];
 const PRICE_PER_SMS = PACKS[0].price / PACKS[0].count;
 
-const field =
-  "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
-const label = "block text-xs font-semibold text-ink/70 mb-1.5";
-
 export default function Marketing({ lang }: MarketingProps) {
-  const { smsCampaigns, smsBalance, metaAdSync, sendSMSCampaign, updateMetaSync, topupSMSBalance, customers, products, settings, tNum, formatTaka } = useApp();
+  const { smsCampaigns, smsBalance, metaAdSync, updateMetaSync, topupSMSBalance, products, settings, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
   const shop = settings.shopName || "our shop";
 
   const [tab, setTab] = useState<"campaigns" | "templates" | "facebook">("campaigns");
-  const [sheet, setSheet] = useState<"new" | "buy" | null>(null);
-
-  // New campaign
-  const [title, setTitle] = useState("");
-  const [type, setType] = useState<CampaignType>("promotional");
-  const [audience, setAudience] = useState<Audience>("all");
-  const [message, setMessage] = useState("");
+  /** The new SMS being written, and the ready message it starts from. */
+  const [writing, setWriting] = useState<{ start: number | null } | null>(null);
+  const [buying, setBuying] = useState(false);
   const [pack, setPack] = useState(1);
 
-  const audienceCount: Record<Audience, number> = {
-    all: customers.length,
-    dues: customers.filter(c => c.due > 0).length,
-    vip: customers.filter(c => c.status === "vip").length,
-  };
-  const recipients = audienceCount[audience];
-  const parts = Math.max(1, Math.ceil(message.length / 160));
-  const credits = recipients * parts;
-  const enoughCredits = credits <= smsBalance;
-  const canSend = message.trim().length > 0 && recipients > 0 && enoughCredits;
-
-  const templates: Array<{ title: string; type: CampaignType; audience: Audience; text: string }> = [
+  const templates: Template[] = [
     { title: isBn ? "Weekend nkabuom" : "Weekend offer", type: "promotional", audience: "all", text: `Hello! Get 10% off everything this Saturday at ${shop}. See you soon!` },
     { title: isBn ? "Aka nkaebɔ" : "Due reminder", type: "due_reminder", audience: "dues", text: `Hello, a friendly reminder that you have a balance at ${shop}. You can pay by MTN MoMo to ${settings.phone}. Medaase!` },
     { title: isBn ? "Akwasidae nkyia" : "Akwasidae greetings", type: "festival", audience: "all", text: `Happy Akwasidae from ${shop}! Free delivery on orders above ₵150 this week.` },
     { title: isBn ? "Nneɛma foforɔ aba" : "New stock arrived", type: "new_arrival", audience: "vip", text: `Fresh stock just arrived at ${shop} — Gino rice, Frytol oil and more. Come early!` },
   ];
-
-  const openNew = (tpl?: (typeof templates)[number]) => {
-    setTitle(tpl?.title || "");
-    setType(tpl?.type || "promotional");
-    setAudience(tpl?.audience || "all");
-    setMessage(tpl?.text || "");
-    setSheet("new");
-  };
-
-  const send = () => {
-    if (!canSend) return;
-    sendSMSCampaign({
-      title: title.trim() || TYPE_LABEL[type].en,
-      titleBn: title.trim() || TYPE_LABEL[type].bn,
-      type,
-      recipientCount: recipients,
-      message: message.trim(),
-      messageBn: message.trim(),
-      cost: Math.round(credits * PRICE_PER_SMS * 100) / 100,
-    });
-    setSheet(null);
-  };
 
   const sentCampaigns = smsCampaigns.filter(c => c.status === "sent");
   const totalSent = sentCampaigns.reduce((s, c) => s + c.recipientCount, 0);
@@ -94,7 +61,7 @@ export default function Marketing({ lang }: MarketingProps) {
     <PlainPage
       footer={
         tab === "facebook" ? undefined : (
-          <button onClick={() => openNew()} className={plain.btn}>
+          <button onClick={() => setWriting({ start: null })} className={plain.btn}>
             {isBn ? "SMS kampaen foforɔ" : "New SMS campaign"}
           </button>
         )
@@ -105,7 +72,7 @@ export default function Marketing({ lang }: MarketingProps) {
         <div className={plain.label}>{isBn ? "SMS a aka" : "SMS left"}</div>
         <div className="flex items-baseline justify-between gap-3">
           <span className={plain.big}>{tNum(smsBalance)}</span>
-          <button onClick={() => setSheet("buy")} className={plain.link}>
+          <button onClick={() => setBuying(true)} className={plain.link}>
             {isBn ? "Tɔ bi ka ho" : "Buy more"}
           </button>
         </div>
@@ -160,13 +127,13 @@ export default function Marketing({ lang }: MarketingProps) {
       {/* Templates */}
       {tab === "templates" && (
         <div className={plain.list}>
-          {templates.map(tpl => (
+          {templates.map((tpl, i) => (
             <div key={tpl.title} className={plain.row}>
               <span className="min-w-0">
                 <span className="block truncate">{tpl.title}</span>
                 <span className={`block truncate ${plain.sub}`}>{tpl.text}</span>
               </span>
-              <button onClick={() => openNew(tpl)} className={`${plain.link} flex-shrink-0`}>
+              <button onClick={() => setWriting({ start: i })} className={`${plain.link} flex-shrink-0`}>
                 {isBn ? "Fa" : "Use"}
               </button>
             </div>
@@ -205,89 +172,19 @@ export default function Marketing({ lang }: MarketingProps) {
         </>
       )}
 
-      {/* ---------------- New campaign ---------------- */}
-      <BottomSheet
-        open={sheet === "new"}
-        onClose={() => setSheet(null)}
-        title={isBn ? "SMS kampaen foforɔ" : "New SMS campaign"}
-        footer={
-          <div className="space-y-2">
-            {!enoughCredits && recipients > 0 && (
-              <button onClick={() => setSheet("buy")} className="w-full text-xs font-semibold text-ink text-center cursor-pointer">
-                {isBn ? "SMS nnɔɔso — tɔ bi ka ho" : `Not enough credits (${tNum(smsBalance)}) — buy more`}
-              </button>
-            )}
-            <button
-              onClick={send}
-              disabled={!canSend}
-              className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-            >
-              <Send size={17} />
-              {recipients > 0 ? (isBn ? `Mane kɔ nnipa ${tNum(recipients)}` : `Send to ${tNum(recipients)} ${recipients === 1 ? "person" : "people"}`) : isBn ? "Obiara nni hɔ" : "No one to send to"}
-            </button>
-          </div>
-        }
-      >
-        <div className="space-y-4">
-          <div>
-            <label className={label}>{isBn ? "Kɔ hwan" : "Send to"}</label>
-            <div className="grid grid-cols-3 gap-2">
-              {([
-                { id: "all", label: isBn ? "Nyinaa" : "Everyone" },
-                { id: "dues", label: isBn ? "Wɔde ka" : "Owe you" },
-                { id: "vip", label: "VIP" },
-              ] as const).map(a => (
-                <button
-                  key={a.id}
-                  onClick={() => setAudience(a.id)}
-                  className={`h-9 rounded-xl border text-xs whitespace-nowrap cursor-pointer ${audience === a.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"}`}
-                >
-                  {a.label} · {tNum(audienceCount[a.id])}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <label className={label}>
-              {isBn ? "Din" : "Name"} <span className="font-normal text-ink/40">({isBn ? "wo nko ara hunu" : "only you see this"})</span>
-            </label>
-            <input value={title} onChange={e => setTitle(e.target.value)} placeholder={isBn ? "sɛ: Weekend nkabuom" : "e.g. Weekend offer"} className={field} />
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Nkrasɛm" : "Message"}</label>
-            <textarea
-              rows={4}
-              value={message}
-              onChange={e => setMessage(e.target.value)}
-              placeholder={isBn ? "Kyerɛw wo nkrasɛm..." : "Write your message..."}
-              className="w-full px-3 py-2.5 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden resize-none"
-            />
-            <div className="flex justify-between text-[11px] text-ink/45 mt-1">
-              <span>
-                {parts > 1 ? (isBn ? `SMS ${parts} biara` : `${parts} SMS each`) : isBn ? "SMS 1" : "1 SMS each"}
-              </span>
-              <span className="num">{message.length}/160</span>
-            </div>
-          </div>
-          <div className="rounded-xl bg-nv-50 border border-nv-200 px-3.5 py-3 flex items-center justify-between text-sm">
-            <span className="text-ink/60">
-              {tNum(credits)} {isBn ? "SMS" : "credits"} · {isBn ? "aka" : "you have"} {tNum(smsBalance)}
-            </span>
-            <span className="num font-semibold text-ink">≈ {formatTaka(Math.round(credits * PRICE_PER_SMS * 100) / 100)}</span>
-          </div>
-        </div>
-      </BottomSheet>
+      {/* Kept while credits are bought, so nothing written is lost */}
+      {writing && <NewSmsSheet isBn={isBn} open={!buying} templates={templates} start={writing.start} onBuy={() => setBuying(true)} onClose={() => setWriting(null)} />}
 
       {/* ---------------- Buy credits ---------------- */}
       <BottomSheet
-        open={sheet === "buy"}
-        onClose={() => setSheet(null)}
+        open={buying}
+        onClose={() => setBuying(false)}
         title={isBn ? "Tɔ SMS" : "Buy SMS credits"}
         footer={
           <button
             onClick={() => {
               topupSMSBalance(PACKS[pack].count);
-              setSheet(null);
+              setBuying(false);
             }}
             className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
           >
@@ -319,5 +216,152 @@ export default function Marketing({ lang }: MarketingProps) {
         </div>
       </BottomSheet>
     </PlainPage>
+  );
+}
+
+interface NewSmsSheetProps {
+  isBn: boolean;
+  open: boolean;
+  templates: Template[];
+  start: number | null;
+  onBuy: () => void;
+  onClose: () => void;
+}
+
+/** An SMS to many people: pick a ready message, or write one. */
+function NewSmsSheet({ isBn, open, templates, start, onBuy, onClose }: NewSmsSheetProps) {
+  const { customers, smsBalance, sendSMSCampaign, tNum, formatTaka } = useApp();
+  const [audience, setAudience] = useState<Audience>(start === null ? "all" : templates[start].audience);
+  const [picked, setPicked] = useState<number | null>(start);
+  const [texts, setTexts] = useState(() => templates.map(t => t.text));
+  /** The page for a message of their own. What is written there stays when they go back. */
+  const [ownOpen, setOwnOpen] = useState(false);
+  const [own, setOwn] = useState({ text: "", name: "" });
+
+  const count: Record<Audience, number> = {
+    all: customers.length,
+    dues: customers.filter(c => c.due > 0).length,
+    vip: customers.filter(c => c.status === "vip").length,
+  };
+  const message = (ownOpen ? own.text : picked === null ? "" : texts[picked]).trim();
+  const people = count[audience];
+  const parts = Math.max(1, Math.ceil(message.length / 160));
+  const credits = people * parts;
+  const cost = Math.round(credits * PRICE_PER_SMS * 100) / 100;
+  const enough = credits <= smsBalance;
+  const canSend = message.length > 0 && people > 0 && enough;
+
+  const send = () => {
+    if (!canSend) return;
+    const ready = ownOpen || picked === null ? null : templates[picked];
+    const type = ready?.type || "promotional";
+    const name = ready ? ready.title : own.name.trim();
+    sendSMSCampaign({
+      title: name || TYPE_LABEL[type].en,
+      titleBn: name || TYPE_LABEL[type].bn,
+      type,
+      recipientCount: people,
+      message,
+      messageBn: message,
+      cost,
+    });
+    onClose();
+  };
+
+  const audiences = (
+    <Words
+      fit
+      value={audience}
+      onChange={setAudience}
+      items={[
+        { id: "all", label: `${isBn ? "Nyinaa" : "Everyone"} ${tNum(count.all)}` },
+        { id: "dues", label: `${isBn ? "Wɔde ka" : "Owe you"} ${tNum(count.dues)}` },
+        { id: "vip", label: `VIP ${tNum(count.vip)}` },
+      ]}
+    />
+  );
+  const price = (
+    <Row label={isBn ? `SMS ${tNum(credits)} / ${tNum(smsBalance)}` : `${tNum(credits)} of ${tNum(smsBalance)} credits`} end>
+      {formatTaka(cost)}
+    </Row>
+  );
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      open={open}
+      onClose={onClose}
+      onBack={ownOpen ? () => setOwnOpen(false) : undefined}
+      title={isBn ? "SMS foforɔ" : "New SMS"}
+      footer={
+        <>
+          {!enough && message ? (
+            <button type="button" onClick={onBuy} className={`${greenLink} block w-full pb-3 text-center`}>
+              {isBn ? "SMS nnɔɔso — tɔ bi ka ho" : "Not enough credits — buy more"}
+            </button>
+          ) : null}
+          <button onClick={send} disabled={!canSend} className={mainButton}>
+            {people > 0
+              ? isBn
+                ? `Mane kɔ nnipa ${tNum(people)}`
+                : `Send to ${tNum(people)} ${people === 1 ? "person" : "people"}`
+              : isBn
+              ? "Obiara nni hɔ"
+              : "No one to send to"}
+          </button>
+        </>
+      }
+    >
+      {audiences}
+      {ownOpen ? (
+        <>
+          <div className="border-b border-nv-100 focus-within:border-em-700 focus-within:shadow-[0_1px_0_0_var(--color-em-700)]">
+            <LongField
+              autoFocus
+              name={isBn ? "Nkrasɛm" : "Message"}
+              placeholder={isBn ? "Kyerɛw wo nkrasɛm..." : "Write your message..."}
+              value={own.text}
+              onChange={text => setOwn({ ...own, text })}
+              className="py-3.5 text-[15px] leading-[22px] min-h-[94px]"
+            />
+          </div>
+          <Ends
+            left={isBn ? `${tNum(own.text.length)} / 160` : `${tNum(own.text.length)} of 160`}
+            right={parts > 1 ? (isBn ? `SMS ${parts} biara` : `${parts} SMS each`) : isBn ? "SMS 1" : "1 SMS each"}
+          />
+          <Field label={isBn ? "Din" : "Name"} value={own.name} onChange={name => setOwn({ ...own, name })} placeholder={isBn ? "Fa ka ho" : "Add"} />
+          {price}
+        </>
+      ) : (
+        <>
+          {templates.map((t, i) => {
+            const on = picked === i;
+            return (
+              <div key={t.title} className={on ? "border-b border-nv-100" : ""}>
+                <Tap
+                  label={t.title}
+                  on={on}
+                  end={on}
+                  onClick={() => {
+                    setPicked(i);
+                    setAudience(t.audience);
+                  }}
+                />
+                {on ? (
+                  <LongField
+                    name={isBn ? "Nkrasɛm" : "Message"}
+                    value={texts[i]}
+                    onChange={text => setTexts(texts.map((old, n) => (n === i ? text : old)))}
+                    className="-mt-1.5 pb-3 pr-8 text-sm leading-[21px] text-ink/55! focus:text-ink!"
+                  />
+                ) : null}
+              </div>
+            );
+          })}
+          <Tap label={isBn ? "Kyerɛw wo deɛ" : "Write my own"} go onClick={() => setOwnOpen(true)} />
+          {price}
+        </>
+      )}
+    </PlainSheet>
   );
 }

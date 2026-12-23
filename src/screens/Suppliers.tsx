@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Search, Plus, Phone, MessageCircle, MessagesSquare, Check, ChevronRight, CalendarClock, X } from "lucide-react";
+import { Search, Plus, Phone, MessageCircle, MessagesSquare, Check, CalendarClock, X, ShoppingBasket, CupSoda, House, Sprout, Ellipsis } from "lucide-react";
 import { useApp, Supplier } from "../context/AppContext";
 import BottomSheet from "../components/BottomSheet";
+import { shortDay } from "../components/DateRangeCalendar";
 import PlainPage, { BarRow, Seg, plain } from "../components/PlainPage";
+import PlainSheet, { BigField, Field, Question, Row, Steps, Tap, canType, mainButton } from "../components/SheetKit";
 import { initialsOf, shortName } from "../utils/avatar";
 import { toWhatsAppNumber } from "../utils/receiptPdf";
-import { parseDateInput } from "../utils/erpCalculations";
 
 interface SuppliersProps {
   lang: "en" | "bn";
@@ -22,14 +23,19 @@ const ORDER_STATUS: Record<string, { label: string; labelBn: string; text: strin
   credit: { label: "Unpaid", labelBn: "Wɔntuaeɛ", text: "text-ink" },
 };
 
-const CATEGORIES = ["Food & FMCG", "Beverages", "Household", "Farm produce", "Other"];
+const CATEGORIES = [
+  { name: "Food & FMCG", icon: ShoppingBasket },
+  { name: "Beverages", icon: CupSoda },
+  { name: "Household", icon: House },
+  { name: "Farm produce", icon: Sprout },
+  { name: "Other", icon: Ellipsis },
+];
 
 const field =
   "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
-const label = "block text-xs font-semibold text-ink/70 mb-1.5";
 
 export default function Suppliers({ lang, setScreen, focusId }: SuppliersProps) {
-  const { suppliers, purchases, addSupplier, recordSupplierPayment, accounts, tNum, formatTaka } = useApp();
+  const { suppliers, purchases, recordSupplierPayment, accounts, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [search, setSearch] = useState("");
@@ -40,13 +46,7 @@ export default function Suppliers({ lang, setScreen, focusId }: SuppliersProps) 
   const [filter, setFilter] = useState<"all" | "owed" | "clear">("all");
   const [openId, setOpenId] = useState<number | null>(focusId ?? null);
 
-  // Add supplier
   const [showAdd, setShowAdd] = useState(false);
-  const [name, setName] = useState("");
-  const [contact, setContact] = useState("");
-  const [category, setCategory] = useState(CATEGORIES[0]);
-  const [openingDue, setOpeningDue] = useState("");
-  const [payBy, setPayBy] = useState("");
 
   const q = search.toLowerCase();
   const filtered = suppliers
@@ -57,28 +57,6 @@ export default function Suppliers({ lang, setScreen, focusId }: SuppliersProps) 
   const totalDue = suppliers.reduce((s, sup) => s + sup.due, 0);
   const totalBought = suppliers.reduce((s, sup) => s + sup.totalPurchases, 0);
   const totalPaid = suppliers.reduce((s, sup) => s + sup.paid, 0);
-
-  const openAdd = () => {
-    setName("");
-    setContact("");
-    setCategory(CATEGORIES[0]);
-    setOpeningDue("");
-    setPayBy("");
-    setShowAdd(true);
-  };
-  const canSave = name.trim().length > 1 && contact.replace(/\D/g, "").length >= 9;
-  const saveSupplier = () => {
-    if (!canSave) return;
-    addSupplier({
-      name: name.trim(),
-      nameBn: name.trim(),
-      contact: contact.trim(),
-      category,
-      due: Math.max(0, Number(openingDue) || 0),
-      nextPayment: payBy ? parseDateInput(payBy).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "—",
-    });
-    setShowAdd(false);
-  };
 
   const open = suppliers.find(s => s.id === openId) || null;
 
@@ -120,7 +98,7 @@ export default function Suppliers({ lang, setScreen, focusId }: SuppliersProps) 
             >
               {searching ? <X size={19} /> : <Search size={19} />}
             </button>
-            <button onClick={openAdd} aria-label={isBn ? "Agorɔfoɔ foforɔ" : "Add supplier"} className={iconBtn}>
+            <button onClick={() => setShowAdd(true)} aria-label={isBn ? "Agorɔfoɔ foforɔ" : "Add supplier"} className={iconBtn}>
               <Plus size={20} />
             </button>
           </>,
@@ -129,7 +107,7 @@ export default function Suppliers({ lang, setScreen, focusId }: SuppliersProps) 
       {searching ? <div className="lg:hidden">{searchField}</div> : null}
       <div className="hidden lg:flex items-center gap-3">
         <div className="flex-1">{searchField}</div>
-        <button onClick={openAdd} className={`${plain.btn} w-auto! px-5`}>
+        <button onClick={() => setShowAdd(true)} className={`${plain.btn} w-auto! px-5`}>
           {isBn ? "Agorɔfoɔ foforɔ" : "Add supplier"}
         </button>
       </div>
@@ -223,72 +201,98 @@ export default function Suppliers({ lang, setScreen, focusId }: SuppliersProps) 
         />
       )}
 
-      {/* ---------------- Add supplier ---------------- */}
-      <BottomSheet
-        open={showAdd}
-        onClose={() => setShowAdd(false)}
-        title={isBn ? "Agorɔfoɔ foforɔ" : "New supplier"}
-        footer={
-          <div className="flex gap-2">
-            <button
-              onClick={() => setShowAdd(false)}
-              className="h-12 px-5 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer"
-            >
-              {isBn ? "Gyae" : "Cancel"}
-            </button>
-            <button
-              onClick={saveSupplier}
-              disabled={!canSave}
-              className="flex-1 h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-            >
-              <Check size={18} /> {isBn ? "Kora" : "Save supplier"}
-            </button>
-          </div>
-        }
-      >
-        <div className="space-y-4">
-          <div>
-            <label className={label}>{isBn ? "Adwumakuo din" : "Company or name"}</label>
-            <input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Wilmar Africa Ltd" className={field} />
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Fon nɔma" : "Phone number"}</label>
-            <input type="tel" inputMode="tel" value={contact} onChange={e => setContact(e.target.value)} placeholder="024 412 3456" className={`${field} num`} />
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Nneɛma a wɔtɔn" : "What they supply"}</label>
-            <div className="flex flex-wrap gap-2">
-              {CATEGORIES.map(c => (
-                <button
-                  key={c}
-                  onClick={() => setCategory(c)}
-                  className={`h-9 px-3.5 rounded-full border text-xs font-semibold cursor-pointer ${
-                    category === c ? "bg-em-50 border-em-500 text-em-800" : "bg-white border-nv-200 text-ink/70 hover:bg-nv-50"
-                  }`}
-                >
-                  {c}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="min-w-0">
-              <label className={label}>
-                {isBn ? "Ka a wode wɔn" : "You already owe"} <span className="font-normal text-ink/40">({isBn ? "sɛ ɛwɔ hɔ" : "optional"})</span>
-              </label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
-                <input type="number" min="0" step="any" value={openingDue} onChange={e => setOpeningDue(e.target.value)} placeholder="0" className={`${field} num pl-7`} />
-              </div>
-            </div>
-            <div className="min-w-0">
-              <label className={label}>{isBn ? "Tua ansa" : "Pay by"}</label>
-              <input type="date" value={payBy} onChange={e => setPayBy(e.target.value)} className={field} />
-            </div>
-          </div>
-        </div>
-      </BottomSheet>
+      {showAdd && <NewSupplierSheet isBn={isBn} onClose={() => setShowAdd(false)} />}
     </PlainPage>
+  );
+}
+
+/** A new supplier, one question at a time: name, phone, what they sell, what you owe. */
+function NewSupplierSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void }) {
+  const { addSupplier } = useApp();
+  const [step, setStep] = useState(1);
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [category, setCategory] = useState(CATEGORIES[0].name);
+  const [owe, setOwe] = useState("");
+  const [payBy, setPayBy] = useState<number | null>(null);
+  const [picking, setPicking] = useState(false);
+
+  const ready = step === 1 ? name.trim().length > 1 : step === 2 ? phone.replace(/\D/g, "").length >= 9 : true;
+  const next = () => {
+    if (!ready) return;
+    if (step < 4) return setStep(step + 1);
+    addSupplier({
+      name: name.trim(),
+      nameBn: name.trim(),
+      contact: phone.trim(),
+      category,
+      due: Number(owe) || 0,
+      nextPayment: payBy === null ? "—" : new Date(payBy).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+    });
+    onClose();
+  };
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      onBack={step > 1 ? () => setStep(step - 1) : undefined}
+      title={(step > 1 && name.trim()) || (isBn ? "Agorɔfoɔ foforɔ" : "New supplier")}
+      footer={
+        <button onClick={next} disabled={!ready} className={mainButton}>
+          {step < 4 ? (isBn ? "Toa so" : "Next") : isBn ? "Kora" : "Save supplier"}
+        </button>
+      }
+      calendar={
+        picking
+          ? {
+              title: isBn ? "Tua ansa" : "Pay by",
+              day: payBy,
+              min: Date.now(),
+              onPick: day => {
+                setPayBy(day);
+                setPicking(false);
+              },
+              onClear:
+                payBy === null
+                  ? undefined
+                  : () => {
+                      setPayBy(null);
+                      setPicking(false);
+                    },
+            }
+          : null
+      }
+      onPickClose={() => setPicking(false)}
+    >
+      <Steps at={step} of={4} />
+      {step === 1 ? (
+        <>
+          <Question>{isBn ? "Adwumakuo din" : "Company or name"}</Question>
+          <BigField name={isBn ? "Adwumakuo din" : "Company or name"} value={name} onChange={setName} placeholder="Wilmar Africa Ltd" autoFocus onEnter={next} />
+        </>
+      ) : step === 2 ? (
+        <>
+          <Question>{isBn ? "Fon nɔma" : "Phone number"}</Question>
+          <BigField name={isBn ? "Fon nɔma" : "Phone number"} type="tel" value={phone} onChange={setPhone} placeholder="024 412 3456" autoFocus onEnter={next} />
+        </>
+      ) : step === 3 ? (
+        <>
+          <Question>{isBn ? "Nneɛma a wɔtɔn" : "What do they sell?"}</Question>
+          {CATEGORIES.map((c, i) => (
+            <Tap key={c.name} label={c.name} icon={c.icon} on={category === c.name} end={i === CATEGORIES.length - 1} onClick={() => setCategory(c.name)} />
+          ))}
+        </>
+      ) : (
+        <>
+          <Question>{isBn ? "Ka a wode wɔn" : "Do you owe them?"}</Question>
+          <Field label={isBn ? "Sika dodoɔ" : "You owe"} money value={owe} onChange={setOwe} autoFocus={canType()} />
+          <Row label={isBn ? "Tua ansa" : "Pay by"} onClick={() => setPicking(true)} end>
+            {payBy === null ? <span className="text-ink/35">{isBn ? "Paw da" : "Pick a day"}</span> : shortDay(payBy)}
+          </Row>
+        </>
+      )}
+    </PlainSheet>
   );
 }
 

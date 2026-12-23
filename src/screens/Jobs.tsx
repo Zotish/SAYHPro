@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react";
-import { Plus, MessageCircle, Phone, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageCircle, Phone, Trash2 } from "lucide-react";
 import { useApp, Job, JobStatus, Sale } from "../context/AppContext";
 import BottomSheet from "../components/BottomSheet";
+import { WEEKDAYS, dayStart, daysInRange, shortDay } from "../components/DateRangeCalendar";
 import PlainPage, { UTabs, plain } from "../components/PlainPage";
+import PlainSheet, { BigField, Field, LongField, NumberPad, PadAmount, PersonLine, Question, Row, Steps, Words, canType, mainButton, rawAmount } from "../components/SheetKit";
 import { todayInputValue, parseDateInput, startOfDay } from "../utils/erpCalculations";
 import { toWhatsAppNumber } from "../utils/receiptPdf";
-import { initialsOf } from "../utils/avatar";
 
 interface JobsProps {
   lang: "en" | "bn";
@@ -28,12 +29,14 @@ const field =
 const label = "block text-xs font-semibold text-ink/70 mb-1.5";
 const DAY = 86_400_000;
 
+const owes = (j: Job) => Math.max(0, j.price - j.paid);
+
 /**
  * Job orders for tailors, carpenters, mechanics and other artisans: what to
  * make, for whom, by when, the deposit taken and what is still owed.
  */
 export default function Jobs({ lang }: JobsProps) {
-  const { jobs, addJob, updateJob, addJobPayment, collectJob, deleteJob, formatTaka, tNum, settings } = useApp();
+  const { jobs, updateJob, addJobPayment, deleteJob, formatTaka, tNum, settings } = useApp();
   const isBn = lang === "bn";
 
   const [tab, setTab] = useState<"open" | "ready" | "done">("open");
@@ -41,18 +44,10 @@ export default function Jobs({ lang }: JobsProps) {
   const [sheet, setSheet] = useState<"none" | "new" | "pay" | "handover">("none");
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  // New job form
-  const blank = { customer: "", phone: "", title: "", notes: "", price: "", paid: "", material: "", due: todayInputValue(new Date(Date.now() + 7 * DAY)) };
-  const [form, setForm] = useState(blank);
-  const set = (k: keyof typeof blank) => (e: { target: { value: string } }) => setForm(f => ({ ...f, [k]: e.target.value }));
-
-  // Payment / hand-over
   const [payAmount, setPayAmount] = useState("");
-  const [payMethod, setPayMethod] = useState<Sale["paymentMethod"]>("cash");
 
   const today = startOfDay(new Date()).getTime();
   const dueTime = (j: Job) => parseDateInput(j.dueDate).getTime();
-  const owes = (j: Job) => Math.max(0, j.price - j.paid);
   const isLate = (j: Job) => (j.status === "waiting" || j.status === "working") && dueTime(j) < today;
 
   const open = jobs.filter(j => j.status === "waiting" || j.status === "working");
@@ -79,24 +74,6 @@ export default function Jobs({ lang }: JobsProps) {
     if (days === 0) return isBn ? "Ɛnnɛ" : "Due today";
     if (days === 1) return isBn ? "Ɔkyena" : "Due tomorrow";
     return `${isBn ? "Da" : "Due"} ${parseDateInput(j.dueDate).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
-  };
-
-  const saveJob = () => {
-    const price = Number(form.price) || 0;
-    if (!form.title.trim() || price <= 0) return;
-    addJob({
-      customer: form.customer.trim() || "Walk-in",
-      phone: form.phone.trim() || undefined,
-      title: form.title.trim(),
-      notes: form.notes.trim() || undefined,
-      price,
-      paid: Number(form.paid) || 0,
-      materialCost: Number(form.material) || 0,
-      dueDate: form.due || todayInputValue(),
-    });
-    setForm(blank);
-    setSheet("none");
-    setTab("open");
   };
 
   const nextStep: Partial<Record<JobStatus, { to: JobStatus; en: string; bn: string }>> = {
@@ -207,11 +184,7 @@ export default function Jobs({ lang }: JobsProps) {
               </button>
               {job.status === "ready" ? (
                 <button
-                  onClick={() => {
-                    setPayAmount(String(owes(job)));
-                    setPayMethod("cash");
-                    setSheet("handover");
-                  }}
+                  onClick={() => setSheet("handover")}
                   className="h-11 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer"
                 >
                   {isBn ? "De ma no" : "Hand over"}
@@ -336,112 +309,230 @@ export default function Jobs({ lang }: JobsProps) {
         <input type="number" inputMode="decimal" autoFocus value={payAmount} onChange={e => setPayAmount(e.target.value)} className={field} placeholder="0" />
       </BottomSheet>
 
-      {/* Hand over */}
-      <BottomSheet
-        open={!!job && sheet === "handover"}
-        onClose={() => setSheet("none")}
-        title={isBn ? "De ma otɔfoɔ no" : "Hand over"}
-        footer={
-          <button
-            onClick={() => {
-              if (!job) return;
-              collectJob(job.id, Number(payAmount) || 0, payMethod);
-              closeAll();
-              setTab("done");
-            }}
-            className="w-full h-11 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer"
-          >
-            {isBn ? "Kora" : "Save"}
-          </button>
-        }
-      >
-        {job && (
-          <div className="space-y-4">
-            <div>
-              <label className={label}>{isBn ? "Ɔtua seesei (₵)" : "Paying now (₵)"}</label>
-              <input type="number" inputMode="decimal" value={payAmount} onChange={e => setPayAmount(e.target.value)} className={field} />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {PAY_METHODS.map(m => (
-                <button
-                  key={m.id}
-                  onClick={() => setPayMethod(m.id)}
-                  className={`h-10 rounded-xl border text-sm font-semibold cursor-pointer ${payMethod === m.id ? "border-em-600 bg-em-50 text-ink" : "border-nv-200 text-ink"}`}
-                >
-                  {isBn ? m.bn : m.en}
-                </button>
-              ))}
-            </div>
-            {owes(job) - (Number(payAmount) || 0) > 0 && (
-              <div className="text-sm text-ink">
-                {isBn ? "Aka a ɛbɛkɔ Dues mu" : "Goes to Customer Dues"}{" "}
-                <span className="num font-bold">{formatTaka(owes(job) - (Number(payAmount) || 0))}</span>
-              </div>
-            )}
-          </div>
-        )}
-      </BottomSheet>
-
-      {/* New job */}
-      <BottomSheet
-        open={sheet === "new"}
-        onClose={() => setSheet("none")}
-        title={isBn ? "Adwuma foforɔ" : "New job"}
-        footer={
-          <button
-            onClick={saveJob}
-            disabled={!form.title.trim() || !(Number(form.price) > 0)}
-            className="w-full h-11 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {isBn ? "Kora adwuma no" : "Save job"}
-          </button>
-        }
-      >
-        <div className="space-y-3.5">
-          <div>
-            <label className={label}>{isBn ? "Deɛ wobɛyɛ" : "What to make or fix"}</label>
-            <input value={form.title} onChange={set("title")} className={field} placeholder={isBn ? "Kaba & slit" : "Kaba & slit, gearbox repair…"} />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className={label}>{isBn ? "Otɔfoɔ" : "Customer"}</label>
-              <input value={form.customer} onChange={set("customer")} className={field} placeholder={isBn ? "Din" : "Name"} />
-            </div>
-            <div>
-              <label className={label}>{isBn ? "Fon" : "Phone"}</label>
-              <input type="tel" inputMode="tel" value={form.phone} onChange={set("phone")} className={field} placeholder="024…" />
-            </div>
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Nsusuiɛ & nsɛm" : "Measurements & notes"}</label>
-            <textarea
-              value={form.notes}
-              onChange={set("notes")}
-              rows={3}
-              className="w-full px-3 py-2.5 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden resize-none"
-              placeholder={isBn ? "Waist 32, length 40…" : "Waist 32, length 40, colour…"}
-            />
-          </div>
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className={label}>{isBn ? "Boɔ (₵)" : "Price (₵)"}</label>
-              <input type="number" inputMode="decimal" value={form.price} onChange={set("price")} className={field} placeholder="0" />
-            </div>
-            <div>
-              <label className={label}>{isBn ? "Wɔatua (₵)" : "Deposit (₵)"}</label>
-              <input type="number" inputMode="decimal" value={form.paid} onChange={set("paid")} className={field} placeholder="0" />
-            </div>
-            <div>
-              <label className={label}>{isBn ? "Nneɛma (₵)" : "Material (₵)"}</label>
-              <input type="number" inputMode="decimal" value={form.material} onChange={set("material")} className={field} placeholder="0" />
-            </div>
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Ɛbɛyɛ krado da" : "Ready by"}</label>
-            <input type="date" value={form.due} onChange={set("due")} className={field} />
-          </div>
-        </div>
-      </BottomSheet>
+      {job && sheet === "handover" && (
+        <HandOverSheet
+          job={job}
+          isBn={isBn}
+          onClose={() => setSheet("none")}
+          onDone={() => {
+            closeAll();
+            setTab("done");
+          }}
+        />
+      )}
+      {sheet === "new" && (
+        <NewJobSheet
+          isBn={isBn}
+          onClose={() => setSheet("none")}
+          onSaved={() => {
+            setSheet("none");
+            setTab("open");
+          }}
+        />
+      )}
     </PlainPage>
+  );
+}
+
+/** Gives the finished work to the customer and takes what is still owed. */
+function HandOverSheet({ job, isBn, onClose, onDone }: { job: Job; isBn: boolean; onClose: () => void; onDone: () => void }) {
+  const { collectJob, formatTaka } = useApp();
+  const owed = owes(job);
+  const [amount, setAmount] = useState(rawAmount(owed));
+  const [method, setMethod] = useState<Sale["paymentMethod"]>("cash");
+
+  const given = Number(amount) || 0;
+  const pays = Math.min(owed, given);
+  const left = owed - pays;
+  // Without a name there is nobody to put the rest under
+  const named = !!job.customer && !/^walk-in/i.test(job.customer);
+  const outcome =
+    left > 0
+      ? named
+        ? `${isBn ? "Aka a ɛbɛkɔ Dues mu" : "Goes to dues"} ${formatTaka(left)}`
+        : `${isBn ? "Aka" : "Left to pay"} ${formatTaka(left)}`
+      : given > owed
+      ? `${isBn ? "Nsesaeɛ" : "Change"} ${formatTaka(given - owed)}`
+      : isBn
+      ? `Aka ${formatTaka(0)}`
+      : "Nothing left to pay";
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      title={isBn ? "De ma otɔfoɔ no" : "Hand over"}
+      footer={
+        <button
+          onClick={() => {
+            collectJob(job.id, pays, method);
+            onDone();
+          }}
+          className={mainButton}
+        >
+          {isBn ? "De ma no" : "Hand over"}
+          {pays > 0 ? ` · ${formatTaka(pays)}` : ""}
+        </button>
+      }
+    >
+      <Row label={job.customer} item end={owed <= 0}>
+        <span className="text-ink/55">{owed > 0 ? `${isBn ? "Aka" : "owes"} ${formatTaka(owed)}` : isBn ? "Wɔatua" : "Paid"}</span>
+      </Row>
+      {owed > 0 ? (
+        <>
+          <PadAmount value={amount} />
+          <p className="num -mt-1 pb-1.5 text-center text-sm text-ink/55">{outcome}</p>
+          <Words value={method} onChange={setMethod} items={PAY_METHODS.map(m => ({ id: m.id, label: isBn ? m.bn : m.en }))} />
+          <NumberPad value={amount} onChange={setAmount} filled />
+        </>
+      ) : null}
+    </PlainSheet>
+  );
+}
+
+/** A new job, one question at a time: what, for whom and how much, and by when. */
+function NewJobSheet({ isBn, onClose, onSaved }: { isBn: boolean; onClose: () => void; onSaved: () => void }) {
+  const { addJob, formatTaka, tNum } = useApp();
+  const [step, setStep] = useState(1);
+  const [title, setTitle] = useState("");
+  const [notes, setNotes] = useState("");
+  const [customer, setCustomer] = useState("");
+  const [phone, setPhone] = useState("");
+  const [price, setPrice] = useState("");
+  const [deposit, setDeposit] = useState("");
+  const [material, setMaterial] = useState("");
+  const [day, setDay] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7).getTime();
+  });
+
+  const cost = Number(price) || 0;
+  const paid = Number(deposit) || 0;
+  const away = daysInRange(Date.now(), day) - 1;
+  const ready = step === 1 ? !!title.trim() : cost > 0;
+
+  const next = () => {
+    if (!ready) return;
+    if (step < 3) return setStep(step + 1);
+    addJob({
+      customer: customer.trim() || "Walk-in",
+      phone: phone.trim() || undefined,
+      title: title.trim(),
+      notes: notes.trim() || undefined,
+      price: cost,
+      paid,
+      materialCost: Number(material) || 0,
+      dueDate: todayInputValue(new Date(day)),
+    });
+    onSaved();
+  };
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      onBack={step > 1 ? () => setStep(step - 1) : undefined}
+      title={step > 1 ? title.trim() : isBn ? "Adwuma foforɔ" : "New job"}
+      footer={
+        <button onClick={next} disabled={!ready} className={mainButton}>
+          {step < 3 ? (isBn ? "Toa so" : "Next") : isBn ? "Kora adwuma no" : "Save job"}
+        </button>
+      }
+    >
+      <Steps at={step} of={3} />
+      {step === 1 ? (
+        <>
+          <Question>{isBn ? "Deɛ wobɛyɛ" : "What to make or fix?"}</Question>
+          <BigField name={isBn ? "Deɛ wobɛyɛ" : "What to make or fix"} value={title} onChange={setTitle} placeholder="Kaba & slit" autoFocus onEnter={next} />
+          <LongField
+            name={isBn ? "Nsusuiɛ & nsɛm" : "Measurements & notes"}
+            placeholder={isBn ? "Nsusuiɛ & nsɛm" : "Measurements & notes"}
+            value={notes}
+            onChange={setNotes}
+            className="pt-3.5 text-[15px] leading-[22px] min-h-[80px]"
+          />
+        </>
+      ) : step === 2 ? (
+        <>
+          <Question>{isBn ? "Otɔfoɔ & boɔ" : "Customer & price"}</Question>
+          <PersonLine
+            name={customer}
+            phone={phone}
+            onName={setCustomer}
+            onPhone={setPhone}
+            namePlaceholder={isBn ? "Otɔfoɔ" : "Customer"}
+            phonePlaceholder={isBn ? "Fon" : "Phone"}
+          />
+          <Field label={isBn ? "Boɔ" : "Price"} value={price} onChange={setPrice} money autoFocus={canType()} />
+          <Field label={isBn ? "Wɔatua" : "Deposit"} value={deposit} onChange={setDeposit} money />
+          <Field label={isBn ? "Nneɛma ka" : "Material"} value={material} onChange={setMaterial} money end />
+        </>
+      ) : (
+        <>
+          <WeeksAhead isBn={isBn} day={day} onPick={setDay} />
+          <Row label={`${new Date(day).toLocaleDateString("en-US", { weekday: "short" })} ${shortDay(day)}`} item>
+            {away === 0 ? (isBn ? "Ɛnnɛ" : "Today") : away === 1 ? (isBn ? "Ɔkyena" : "Tomorrow") : isBn ? `Nna ${tNum(away)}` : `${tNum(away)} days`}
+          </Row>
+          <Row label={customer.trim() || "Walk-in"} item end onClick={() => setStep(2)}>
+            <span className="text-ink/55">
+              {formatTaka(cost)}
+              {paid > 0 ? ` · ${formatTaka(Math.min(paid, cost))} ${isBn ? "wɔatua" : "paid"}` : ""}
+            </span>
+          </Row>
+        </>
+      )}
+    </PlainSheet>
+  );
+}
+
+/** Three weeks at a time, from this one on: a job is mostly due soon. */
+function WeeksAhead({ isBn, day, onPick }: { isBn: boolean; day: number; onPick: (day: number) => void }) {
+  const today = dayStart(Date.now());
+  const [turn, setTurn] = useState(0);
+  const now = new Date(today);
+  const days = Array.from({ length: 21 }, (_, i) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay() + turn * 21 + i).getTime());
+  const month = (stamp: number) => new Date(stamp).toLocaleDateString("en-US", { month: "short" });
+  const [first, last] = [month(Math.max(today, days[0])), month(days[20])];
+  const arrow = "w-9 h-9 rounded-full flex items-center justify-center text-ink/70 hover:bg-nv-100 cursor-pointer disabled:opacity-25 disabled:cursor-not-allowed disabled:hover:bg-transparent";
+  return (
+    <>
+      <Question
+        right={
+          <span className="-mr-2.5 flex items-center text-sm text-ink/55">
+            <button type="button" aria-label="Earlier" disabled={turn === 0} onClick={() => setTurn(turn - 1)} className={arrow}>
+              <ChevronLeft size={18} />
+            </button>
+            {first === last ? first : `${first} – ${last}`}
+            <button type="button" aria-label="Later" onClick={() => setTurn(turn + 1)} className={arrow}>
+              <ChevronRight size={18} />
+            </button>
+          </span>
+        }
+      >
+        {isBn ? "Ɛbɛyɛ krado da" : "Ready by"}
+      </Question>
+      <div className="num grid grid-cols-7 gap-y-0.5 pb-2.5 text-center text-sm">
+        {WEEKDAYS.map((w, i) => (
+          <span key={i} className="h-7 leading-7 text-[11px] text-ink/45">
+            {w}
+          </span>
+        ))}
+        {days.map(d => (
+          <button
+            key={d}
+            type="button"
+            disabled={d < today}
+            aria-pressed={d === day}
+            aria-label={shortDay(d)}
+            onClick={() => onPick(d)}
+            className={`h-[34px] rounded-[10px] cursor-pointer disabled:cursor-not-allowed ${
+              d === day ? "bg-em-700 text-white font-medium" : d < today ? "text-ink/25" : "text-ink hover:bg-nv-100"
+            }`}
+          >
+            {new Date(d).getDate()}
+          </button>
+        ))}
+      </div>
+    </>
   );
 }

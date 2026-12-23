@@ -4,6 +4,7 @@ import { Search, Phone, MessageCircle, MessageSquare, Check, X } from "lucide-re
 import { useApp, Customer } from "../context/AppContext";
 import BottomSheet from "../components/BottomSheet";
 import PlainPage, { BarRow, plain } from "../components/PlainPage";
+import PlainSheet, { Field, Hero, Row, Stack, canType, greenLink, mainButton } from "../components/SheetKit";
 import { initialsOf } from "../utils/avatar";
 import { toWhatsAppNumber } from "../utils/receiptPdf";
 
@@ -18,13 +19,12 @@ interface CustomerDueProps {
 
 const field =
   "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
-const label = "block text-xs font-semibold text-ink/70 mb-1.5";
 /** Debts drawn as bars before the rest fold behind "See all". */
 const BAR_ROWS = 8;
 const todayShort = () => new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
-  const { customers, recordCustomerPayment, addCustomer, updateCustomer, accounts, settings, tNum, formatTaka } = useApp();
+  const { customers, recordCustomerPayment, accounts, settings, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [search, setSearch] = useState("");
@@ -35,54 +35,12 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
   useEffect(() => setBarEl(document.getElementById("mobile-bar-actions")), []);
   const [openId, setOpenId] = useState<number | null>(focusId ?? null);
 
-  // Record a new due (goods given on credit)
   const [showAdd, setShowAdd] = useState(false);
-  const [mode, setMode] = useState<"existing" | "new">("existing");
-  const [pickId, setPickId] = useState<number | null>(null);
-  const [newName, setNewName] = useState("");
-  const [newPhone, setNewPhone] = useState("");
-  const [dueAmount, setDueAmount] = useState("");
 
   const owing = customers.filter(c => c.due > 0).sort((a, b) => b.due - a.due);
   const totalDue = owing.reduce((s, c) => s + c.due, 0);
   const q = search.toLowerCase().replace(/\s/g, "");
   const filtered = owing.filter(c => c.name.toLowerCase().replace(/\s/g, "").includes(q) || c.phone.replace(/\s/g, "").includes(q));
-
-  const openAdd = () => {
-    setMode(customers.length ? "existing" : "new");
-    setPickId(customers[0]?.id ?? null);
-    setNewName("");
-    setNewPhone("");
-    setDueAmount("");
-    setShowAdd(true);
-  };
-  const amountNum = Math.max(0, Number(dueAmount) || 0);
-  const canSave = amountNum > 0 && (mode === "existing" ? pickId !== null : newName.trim().length > 1 && newPhone.replace(/\D/g, "").length >= 9);
-  const saveDue = () => {
-    if (!canSave) return;
-    if (mode === "existing") {
-      const c = customers.find(x => x.id === pickId);
-      if (!c) return;
-      updateCustomer(c.id, {
-        due: c.due + amountNum,
-        totalPurchases: c.totalPurchases + amountNum,
-        status: c.status === "vip" ? "vip" : "due",
-        dueSince: c.due > 0 ? c.dueSince : todayShort(),
-      });
-    } else {
-      addCustomer({
-        name: newName.trim(),
-        nameBn: newName.trim(),
-        phone: newPhone.trim(),
-        address: "",
-        totalPurchases: amountNum,
-        due: amountNum,
-        status: "due",
-        dueSince: todayShort(),
-      });
-    }
-    setShowAdd(false);
-  };
 
   const reminder = (c: Customer) =>
     isBn
@@ -126,7 +84,7 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
   return (
     <PlainPage
       footer={
-        <button onClick={openAdd} className={plain.btn}>
+        <button onClick={() => setShowAdd(true)} className={plain.btn}>
           {isBn ? "Kyerɛw ka foforɔ" : "Record a due"}
         </button>
       }
@@ -215,87 +173,101 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
         />
       )}
 
-      {/* ---------------- Record a due ---------------- */}
-      <BottomSheet
-        open={showAdd}
-        onClose={() => setShowAdd(false)}
-        title={isBn ? "Kyerɛw ka" : "Record a due"}
-        footer={
-          <div className="flex gap-2">
-            <button onClick={() => setShowAdd(false)} className="h-12 px-5 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
-              {isBn ? "Gyae" : "Cancel"}
-            </button>
-            <button
-              onClick={saveDue}
-              disabled={!canSave}
-              className="flex-1 h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-            >
-              <Check size={18} /> {amountNum > 0 ? <>{isBn ? "Kyerɛw" : "Save"} · <span className="num">{formatTaka(amountNum)}</span></> : isBn ? "Ka sika dodoɔ" : "Enter an amount"}
-            </button>
-          </div>
-        }
-      >
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-2">
-            {([
-              { id: "existing", label: "Existing customer", labelBn: "Otɔfoɔ dada" },
-              { id: "new", label: "New customer", labelBn: "Otɔfoɔ foforɔ" },
-            ] as const).map(m => (
-              <button
-                key={m.id}
-                onClick={() => setMode(m.id)}
-                className={`h-9 rounded-xl border text-xs cursor-pointer ${mode === m.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"}`}
-              >
-                {isBn ? m.labelBn : m.label}
-              </button>
-            ))}
-          </div>
-
-          {mode === "existing" ? (
-            <div>
-              <label className={label}>{isBn ? "Otɔfoɔ" : "Customer"}</label>
-              <select value={pickId ?? ""} onChange={e => setPickId(Number(e.target.value))} className={`${field} cursor-pointer`}>
-                {customers.map(c => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                    {c.due > 0 ? ` · owes ${formatTaka(c.due)}` : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : (
-            <>
-              <div>
-                <label className={label}>{isBn ? "Din" : "Name"}</label>
-                <input value={newName} onChange={e => setNewName(e.target.value)} placeholder="e.g. Ama Serwaa" className={field} />
-              </div>
-              <div>
-                <label className={label}>{isBn ? "Fon nɔma" : "Phone number"}</label>
-                <input type="tel" inputMode="tel" value={newPhone} onChange={e => setNewPhone(e.target.value)} placeholder="024 412 3456" className={`${field} num`} />
-              </div>
-            </>
-          )}
-
-          <div>
-            <label className={label}>{isBn ? "Sika dodoɔ" : "Amount owed"}</label>
-            <div className="relative">
-              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-lg font-semibold text-ink/45">₵</span>
-              <input
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="any"
-                value={dueAmount}
-                onChange={e => setDueAmount(e.target.value)}
-                placeholder="0"
-                style={{ fontSize: 22 }}
-                className="num w-full h-14 pl-10 pr-3 bg-nv-50 border border-nv-200 rounded-2xl font-bold text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
-              />
-            </div>
-          </div>
-        </div>
-      </BottomSheet>
+      {showAdd && <NewDueSheet isBn={isBn} onClose={() => setShowAdd(false)} />}
     </PlainPage>
+  );
+}
+
+/** Goods given on credit: who, how much, and what that makes them owe. */
+function NewDueSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void }) {
+  const { customers, addCustomer, updateCustomer, formatTaka } = useApp();
+  const [isNew, setIsNew] = useState(customers.length === 0);
+  const [pickId, setPickId] = useState<number | null>(customers[0]?.id ?? null);
+  const [picking, setPicking] = useState(false);
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [amount, setAmount] = useState("");
+
+  const customer = isNew ? undefined : customers.find(c => c.id === pickId);
+  const owesNow = customer?.due ?? 0;
+  const added = Number(amount) || 0;
+  const canSave = added > 0 && (isNew ? name.trim().length > 1 && phone.replace(/\D/g, "").length >= 9 : !!customer);
+
+  const save = () => {
+    if (!canSave) return;
+    if (customer) {
+      updateCustomer(customer.id, {
+        due: customer.due + added,
+        totalPurchases: customer.totalPurchases + added,
+        status: customer.status === "vip" ? "vip" : "due",
+        dueSince: customer.due > 0 ? customer.dueSince : todayShort(),
+      });
+    } else {
+      addCustomer({
+        name: name.trim(),
+        nameBn: name.trim(),
+        phone: phone.trim(),
+        address: "",
+        totalPurchases: added,
+        due: added,
+        status: "due",
+        dueSince: todayShort(),
+      });
+    }
+    onClose();
+  };
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      title={isBn ? "Ka foforɔ" : "New due"}
+      footer={
+        <button onClick={save} disabled={!canSave} className={mainButton}>
+          {isBn ? "Kora" : "Save"}
+          {added > 0 ? ` · ${formatTaka(added)}` : ""}
+        </button>
+      }
+      list={
+        picking
+          ? {
+              title: isBn ? "Otɔfoɔ" : "Customer",
+              value: String(pickId),
+              items: customers.map(c => ({ id: String(c.id), label: isBn ? c.nameBn : c.name, value: c.due > 0 ? formatTaka(c.due) : undefined })),
+              onPick: id => {
+                setPickId(Number(id));
+                setPicking(false);
+              },
+            }
+          : null
+      }
+      onPickClose={() => setPicking(false)}
+    >
+      {isNew ? (
+        <>
+          <Field label={isBn ? "Din" : "Name"} value={name} onChange={setName} placeholder="Ama Serwaa" autoFocus={canType()} />
+          <Field label={isBn ? "Fon" : "Phone"} type="tel" value={phone} onChange={setPhone} placeholder="024 412 3456" end />
+        </>
+      ) : (
+        <Row label={isBn ? "Otɔfoɔ" : "Customer"} onClick={() => setPicking(true)} end>
+          {customer ? (isBn ? customer.nameBn : customer.name) : "—"}
+        </Row>
+      )}
+      <Hero label={isBn ? "Ɛbɛka" : "Will owe"}>{formatTaka(owesNow + added)}</Hero>
+      <Stack parts={[{ value: owesNow }, { value: added, tone: "light" }]} />
+      <div className="h-2" />
+      {isNew ? null : (
+        <Row label={isBn ? "Ɔde wo ka" : "Owes now"} dot="dark">
+          {formatTaka(owesNow)}
+        </Row>
+      )}
+      <Field label={isBn ? "Ka foforɔ" : "New due"} dot="light" money value={amount} onChange={setAmount} autoFocus={!isNew && canType()} />
+      {customers.length > 0 ? (
+        <button type="button" onClick={() => setIsNew(!isNew)} className={`${greenLink} mt-1.5 py-1.5 block`}>
+          {isNew ? (isBn ? "Otɔfoɔ dada" : "Existing customer") : isBn ? "+ Otɔfoɔ foforɔ" : "+ New customer"}
+        </button>
+      ) : null}
+    </PlainSheet>
   );
 }
 

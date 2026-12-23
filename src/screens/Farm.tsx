@@ -1,14 +1,15 @@
 import { useMemo, useState } from "react";
-import { Plus, Sprout, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { useApp, FarmCrop, Sale } from "../context/AppContext";
 import BottomSheet from "../components/BottomSheet";
 import PlainPage, { BarRow, Seg, plain } from "../components/PlainPage";
+import PlainSheet, { AmountInput, Ends, Field, HeroField, Icons, PersonLine, Row, Stack, Words, canType, mainButton } from "../components/SheetKit";
+import CROPS from "../components/cropIcons";
 
 interface FarmProps {
   lang: "en" | "bn";
 }
 
-const CROPS = ["Maize", "Cassava", "Yam", "Tomato", "Pepper", "Plantain", "Rice", "Cocoa", "Groundnut", "Onion"];
 const UNITS = ["bags", "crates", "kg", "tubers", "bunches", "boxes"];
 const COST_TYPES = [
   { en: "Seed", bn: "Aba" },
@@ -31,6 +32,9 @@ const label = "block text-xs font-semibold text-ink/70 mb-1.5";
 const chip = (on: boolean) =>
   `px-3 h-9 rounded-lg border text-sm font-semibold cursor-pointer whitespace-nowrap ${on ? "border-em-600 bg-em-50 text-ink" : "border-nv-200 text-ink"}`;
 
+/** One of them: "bags" → "bag", "boxes" → "box". */
+const unitOne = (u: string) => u.replace(/(ch|x)es$/, "$1").replace(/s$/, "");
+
 /** Per crop and season: what went in, what came out, what sold — and the cost of each bag. */
 function totals(c: FarmCrop) {
   const spent = c.costs.reduce((s, x) => s + x.amount, 0);
@@ -49,29 +53,19 @@ function totals(c: FarmCrop) {
 }
 
 export default function Farm({ lang }: FarmProps) {
-  const { farmCrops, addFarmCrop, updateFarmCrop, addFarmCost, addFarmHarvest, sellFarmHarvest, deleteFarmCrop, accounts, formatTaka, tNum } = useApp();
+  const { farmCrops, updateFarmCrop, addFarmCost, addFarmHarvest, deleteFarmCrop, accounts, formatTaka, tNum } = useApp();
   const isBn = lang === "bn";
-  const year = new Date().getFullYear();
 
   const [tab, setTab] = useState<"active" | "closed">("active");
   const [openId, setOpenId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"none" | "new" | "cost" | "harvest" | "sell">("none");
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  // New crop
-  const [cropName, setCropName] = useState("");
-  const [season, setSeason] = useState<"Major" | "Minor">("Major");
-  const [fieldName, setFieldName] = useState("");
-  const [unit, setUnit] = useState("bags");
-
   // Entries
   const [costType, setCostType] = useState(COST_TYPES[0].en);
   const [amount, setAmount] = useState("");
   const [qty, setQty] = useState("");
   const [paidFrom, setPaidFrom] = useState(accounts[0]?.name || "Cash");
-  const [buyer, setBuyer] = useState("");
-  const [buyerPhone, setBuyerPhone] = useState("");
-  const [payMethod, setPayMethod] = useState<Sale["paymentMethod"]>("cash");
 
   const active = farmCrops.filter(c => !c.closed);
   const closed = farmCrops.filter(c => c.closed);
@@ -90,33 +84,16 @@ export default function Farm({ lang }: FarmProps) {
 
   const crop = farmCrops.find(c => c.id === openId) || null;
   const t = crop ? totals(crop) : null;
-  const unitOne = (u: string) => (u.endsWith("s") ? u.slice(0, -1) : u);
 
-  const resetEntry = () => {
+  const openEntry = (s: "cost" | "harvest" | "sell") => {
     setAmount("");
     setQty("");
-    setBuyer("");
-    setBuyerPhone("");
-    setPayMethod("cash");
-  };
-  const openEntry = (s: "cost" | "harvest" | "sell") => {
-    resetEntry();
     setSheet(s);
   };
   const closeAll = () => {
     setOpenId(null);
     setSheet("none");
     setConfirmDelete(false);
-  };
-
-  const saveCrop = () => {
-    if (!cropName.trim()) return;
-    const c = addFarmCrop({ crop: cropName.trim(), season: `${season} season ${year}`, field: fieldName.trim() || undefined, unit });
-    setCropName("");
-    setFieldName("");
-    setSheet("none");
-    setTab("active");
-    setOpenId(c.id);
   };
 
   // Recent activity on one crop, newest first (ids carry the time)
@@ -370,130 +347,191 @@ export default function Farm({ lang }: FarmProps) {
         <input type="number" inputMode="decimal" autoFocus value={qty} onChange={e => setQty(e.target.value)} className={field} placeholder="0" />
       </BottomSheet>
 
-      {/* Sell */}
-      <BottomSheet
-        open={!!crop && sheet === "sell"}
-        onClose={() => setSheet("none")}
-        title={isBn ? "Tɔn" : "Sell harvest"}
-        footer={
-          <button
-            onClick={() => {
-              if (!crop) return;
-              sellFarmHarvest(crop.id, {
-                qty: Number(qty) || 0,
-                amount: Number(amount) || 0,
-                buyer: buyer.trim() || undefined,
-                buyerPhone: buyerPhone.trim() || undefined,
-                paymentMethod: payMethod,
-              });
-              setSheet("none");
-            }}
-            disabled={!(Number(qty) > 0) || !(Number(amount) > 0) || (payMethod === "due" && !buyer.trim())}
-            className="w-full h-11 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {isBn ? "Kora" : "Save sale"}
-          </button>
-        }
-      >
-        {crop && (
-          <div className="space-y-3.5">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className={label}>
-                  {isBn ? "Dodoɔ" : "How many"} ({crop.unit})
-                </label>
-                <input type="number" inputMode="decimal" value={qty} onChange={e => setQty(e.target.value)} className={field} placeholder="0" />
-              </div>
-              <div>
-                <label className={label}>{isBn ? "Sika nyinaa (₵)" : "Total (₵)"}</label>
-                <input type="number" inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} className={field} placeholder="0" />
-              </div>
-            </div>
-            {Number(qty) > 0 && Number(amount) > 0 && (
-              <div className="text-sm text-ink">
-                {isBn ? "Biara" : `Per ${unitOne(crop.unit)}`} <span className="num font-bold">{formatTaka(Math.round((Number(amount) / Number(qty)) * 100) / 100)}</span>
-                {t && t.costPerUnit > 0 && (
-                  <span className={Number(amount) / Number(qty) >= t.costPerUnit ? "text-em-700 font-semibold" : "font-semibold"}>
-                    {" · "}
-                    {Number(amount) / Number(qty) >= t.costPerUnit ? (isBn ? "Mfasoɔ wom" : "Above cost") : isBn ? "Ase sen ka" : "Below cost"}
-                  </span>
-                )}
-              </div>
-            )}
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className={label}>{isBn ? "Otɔfoɔ" : "Buyer"}</label>
-                <input value={buyer} onChange={e => setBuyer(e.target.value)} className={field} placeholder={isBn ? "Din" : "Name"} />
-              </div>
-              <div>
-                <label className={label}>{isBn ? "Fon" : "Phone"}</label>
-                <input type="tel" inputMode="tel" value={buyerPhone} onChange={e => setBuyerPhone(e.target.value)} className={field} placeholder="024…" />
-              </div>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {PAY_METHODS.map(m => (
-                <button key={m.id} onClick={() => setPayMethod(m.id)} className={chip(payMethod === m.id)}>
-                  {isBn ? m.bn : m.en}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-      </BottomSheet>
-
-      {/* New crop */}
-      <BottomSheet
-        open={sheet === "new"}
-        onClose={() => setSheet("none")}
-        title={isBn ? "Nnɔbae foforɔ" : "New crop"}
-        footer={
-          <button
-            onClick={saveCrop}
-            disabled={!cropName.trim()}
-            className="w-full h-11 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {isBn ? "Kora" : "Save crop"}
-          </button>
-        }
-      >
-        <div className="space-y-3.5">
-          <div>
-            <label className={label}>{isBn ? "Nnɔbae" : "Crop"}</label>
-            <input value={cropName} onChange={e => setCropName(e.target.value)} className={field} placeholder={isBn ? "Aburo" : "Maize"} />
-            <div className="flex flex-wrap gap-1.5 mt-2">
-              {CROPS.map(c => (
-                <button key={c} onClick={() => setCropName(c)} className={`px-2.5 h-8 rounded-lg border text-xs font-semibold cursor-pointer ${cropName === c ? "border-em-600 bg-em-50 text-ink" : "border-nv-200 text-ink"}`}>
-                  {c}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Bere" : "Season"}</label>
-            <div className="grid grid-cols-2 gap-2">
-              {(["Major", "Minor"] as const).map(s => (
-                <button key={s} onClick={() => setSeason(s)} className={chip(season === s)}>
-                  {s} {year}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Ɛkan no wɔ" : "Counted in"}</label>
-            <div className="flex flex-wrap gap-2">
-              {UNITS.map(u => (
-                <button key={u} onClick={() => setUnit(u)} className={chip(unit === u)}>
-                  {u}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Afuo (sɛ wopɛ)" : "Field (optional)"}</label>
-            <input value={fieldName} onChange={e => setFieldName(e.target.value)} className={field} placeholder={isBn ? "Afuo a ɛwɔ akyi" : "Back field, 2 acres"} />
-          </div>
-        </div>
-      </BottomSheet>
+      {crop && t && sheet === "sell" && <SellHarvestSheet crop={crop} left={t.left} costPerUnit={t.costPerUnit} isBn={isBn} onClose={() => setSheet("none")} />}
+      {sheet === "new" && (
+        <NewCropSheet
+          isBn={isBn}
+          onClose={() => setSheet("none")}
+          onSaved={id => {
+            setSheet("none");
+            setTab("active");
+            setOpenId(id);
+          }}
+        />
+      )}
     </PlainPage>
+  );
+}
+
+/** A crop for the season: tap its picture, or type one that is not there. */
+function NewCropSheet({ isBn, onClose, onSaved }: { isBn: boolean; onClose: () => void; onSaved: (id: string) => void }) {
+  const { addFarmCrop } = useApp();
+  const year = new Date().getFullYear();
+  const [picked, setPicked] = useState("");
+  const [other, setOther] = useState("");
+  const [season, setSeason] = useState<"Major" | "Minor">("Major");
+  const [unit, setUnit] = useState(UNITS[0]);
+  const [land, setLand] = useState("");
+  const [picking, setPicking] = useState(false);
+
+  const name = other.trim() || picked;
+  const inCapitals = (u: string) => (u === "kg" ? u : u[0].toUpperCase() + u.slice(1));
+
+  const save = () => {
+    if (!name) return;
+    onSaved(addFarmCrop({ crop: name, season: `${season} season ${year}`, field: land.trim() || undefined, unit }).id);
+  };
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      title={isBn ? "Nnɔbae foforɔ" : "New crop"}
+      footer={
+        <button onClick={save} disabled={!name} className={mainButton}>
+          {isBn ? "Kora" : "Save crop"}
+        </button>
+      }
+      list={
+        picking
+          ? {
+              title: isBn ? "Ɛkan no wɔ" : "Counted in",
+              value: unit,
+              items: UNITS.map(u => ({ id: u, label: inCapitals(u) })),
+              onPick: u => {
+                setUnit(u);
+                setPicking(false);
+              },
+            }
+          : null
+      }
+      onPickClose={() => setPicking(false)}
+    >
+      <Icons
+        columns={5}
+        items={CROPS}
+        value={other.trim() ? undefined : picked}
+        onPick={id => {
+          setPicked(id);
+          setOther("");
+        }}
+      />
+      <Field label={isBn ? "Foforɔ" : "Other crop"} value={other} onChange={setOther} placeholder="Okra" />
+      <Words
+        value={season}
+        onChange={setSeason}
+        items={[
+          { id: "Major", label: `Major ${year}` },
+          { id: "Minor", label: `Minor ${year}` },
+        ]}
+      />
+      <Row label={isBn ? "Ɛkan no wɔ" : "Counted in"} onClick={() => setPicking(true)}>
+        {inCapitals(unit)}
+      </Row>
+      <Field label={isBn ? "Afuo" : "Field"} value={land} onChange={setLand} placeholder={isBn ? "Afuo a ɛwɔ akyi" : "Back field, 2 acres"} end />
+    </PlainSheet>
+  );
+}
+
+/** The most squares drawn. With more bags than this, each square stands for several. */
+const MOST_SQUARES = 40;
+
+/** Harvest sold, with every bag drawn: tap the last one that goes. */
+function SellHarvestSheet({ crop, left, costPerUnit, isBn, onClose }: { crop: FarmCrop; left: number; costPerUnit: number; isBn: boolean; onClose: () => void }) {
+  const { sellFarmHarvest, formatTaka, tNum } = useApp();
+  const [qty, setQty] = useState("");
+  const [amount, setAmount] = useState("");
+  const [buyer, setBuyer] = useState("");
+  const [phone, setPhone] = useState("");
+  const [method, setMethod] = useState<Sale["paymentMethod"]>("cash");
+
+  const sold = Number(qty) || 0;
+  const total = Number(amount) || 0;
+  const one = unitOne(crop.unit);
+  const each = Math.ceil(left / MOST_SQUARES) || 1;
+  const squares = Math.ceil(left / each);
+  const price = sold > 0 && total > 0 ? Math.round((total / sold) * 100) / 100 : 0;
+  const cost = Math.round(costPerUnit * 100) / 100;
+  const gain = Math.round((price - cost) * 100) / 100;
+  const ready = sold > 0 && total > 0 && (method !== "due" || !!buyer.trim());
+
+  const save = () => {
+    if (!ready) return;
+    sellFarmHarvest(crop.id, { qty: sold, amount: total, buyer: buyer.trim() || undefined, buyerPhone: phone.trim() || undefined, paymentMethod: method });
+    onClose();
+  };
+  /** Tapping the last chosen square again gives it back. */
+  const tapSquare = (n: number) => {
+    const upTo = Math.min(left, n * each);
+    setQty(String(sold === upTo ? (n - 1) * each : upTo).replace(/^0$/, ""));
+  };
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      title={isBn ? `Tɔn ${crop.crop}` : `Sell ${crop.crop.toLowerCase()}`}
+      footer={
+        <button onClick={save} disabled={!ready} className={mainButton}>
+          {isBn ? "Kora" : "Save sale"}
+          {total > 0 ? ` · ${formatTaka(total)}` : ""}
+        </button>
+      }
+    >
+      <HeroField label={isBn ? "Sika nyinaa" : "Total"} value={amount} onChange={setAmount} autoFocus={canType()} className="mb-3" />
+      {squares > 0 ? (
+        <div className="grid grid-cols-10 gap-1.5">
+          {Array.from({ length: squares }, (_, i) => (
+            <button
+              key={i}
+              type="button"
+              aria-label={`${tNum(Math.min(left, (i + 1) * each))} ${crop.unit}`}
+              onClick={() => tapSquare(i + 1)}
+              className={`h-6 rounded-[5px] cursor-pointer ${i * each < sold ? "bg-em-700" : "bg-em-200"}`}
+            />
+          ))}
+        </div>
+      ) : null}
+      <Ends
+        left={
+          <label className="inline-flex items-baseline gap-1 cursor-text">
+            {isBn ? "Tɔn" : "Selling"}
+            <span className="border-b border-nv-300 focus-within:border-em-700">
+              <AmountInput value={qty} onChange={setQty} unit="" decimals={1} name={`${isBn ? "Dodoɔ" : "How many"} ${crop.unit}`} />
+            </span>
+            {crop.unit}
+          </label>
+        }
+        right={sold > left ? (isBn ? `Aka ${tNum(left)}` : `Only ${tNum(left)} left`) : isBn ? `Aka ${tNum(left - sold)}` : `${tNum(left - sold)} left`}
+      />
+      <div className="h-2.5" />
+      {price > 0 && cost > 0 ? (
+        <>
+          <Stack
+            height={9}
+            parts={[
+              { value: Math.min(cost, price), tone: "grey" },
+              { value: Math.max(0, gain), tone: "dark" },
+            ]}
+          />
+          <Ends
+            left={isBn ? `Ka ${formatTaka(cost)}` : `Cost ${formatTaka(cost)} a ${one}`}
+            right={gain >= 0 ? `${isBn ? "Mfasoɔ" : "Profit"} ${formatTaka(gain)}` : <span className="text-ink">{`${isBn ? "Ase sen ka" : "Below cost by"} ${formatTaka(-gain)}`}</span>}
+          />
+        </>
+      ) : price > 0 ? (
+        <Ends left={isBn ? "Biara" : `A ${one}`} right={formatTaka(price)} />
+      ) : null}
+      <div className="h-1.5" />
+      <PersonLine
+        name={buyer}
+        phone={phone}
+        onName={setBuyer}
+        onPhone={setPhone}
+        namePlaceholder={isBn ? "Otɔfoɔ" : "Buyer"}
+        phonePlaceholder={isBn ? "Fon" : "Phone"}
+      />
+      <Words value={method} onChange={setMethod} items={PAY_METHODS.map(m => ({ id: m.id, label: isBn ? m.bn : m.en }))} />
+    </PlainSheet>
   );
 }

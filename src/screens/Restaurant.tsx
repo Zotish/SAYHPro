@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Minus, X, Send, Check, Trash2, ChevronRight } from "lucide-react";
-import { useApp, MenuItem, OrderLine, RestaurantOrder, KitchenStatus, Sale, PAYMENT_LABELS, cleanProductName } from "../context/AppContext";
+import { useApp, MenuItem, OrderLine, RestaurantOrder, KitchenStatus, Sale, cleanProductName } from "../context/AppContext";
 import { recordTime, startOfDay } from "../utils/erpCalculations";
 import BottomSheet from "../components/BottomSheet";
+import PlainSheet, { Field, Hero, HeroField, OtherAmount, Pair, Part, Row, Stack, Stepper, Tap, TapHead, Words, canType, greenLink, mainButton, rawAmount } from "../components/SheetKit";
 
 interface RestaurantProps {
   lang: "en" | "bn";
@@ -260,26 +261,15 @@ function OrderPanel({
   onClose: () => void;
   onPaid: (sale: Sale) => void;
 }) {
-  const { updateOrderLines, sendOrderToKitchen, cancelRestaurantOrder, settleRestaurantOrder, kitchenTickets, formatTaka, tNum } = useApp();
-  const [step, setStep] = useState<"order" | "bill">("order");
+  const { updateOrderLines, sendOrderToKitchen, cancelRestaurantOrder, formatTaka, tNum } = useApp();
+  const [billing, setBilling] = useState(false);
   const [category, setCategory] = useState("All");
-
-  const [servicePct, setServicePct] = useState(defaultServicePct);
-  const [discount, setDiscount] = useState("");
-  const [split, setSplit] = useState(1);
-  const [payment, setPayment] = useState<Sale["paymentMethod"]>("cash");
-  const [cashGiven, setCashGiven] = useState("");
 
   const lines = order.lines;
   const categories = ["All", ...Array.from(new Set(menuItems.map(m => m.category)))];
   const visible = menuItems.filter(m => category === "All" || m.category === category);
   const unsentCount = lines.filter(l => !l.sent).reduce((s, l) => s + l.qty, 0);
   const subtotal = lineTotal(lines);
-  const serviceCharge = Math.round(subtotal * servicePct) / 100;
-  const disc = Math.min(Math.max(0, Number(discount) || 0), subtotal + serviceCharge);
-  const total = Math.round((subtotal + serviceCharge - disc) * 100) / 100;
-  const change = payment === "cash" && Number(cashGiven) > total ? Number(cashGiven) - total : 0;
-  const pendingKitchen = kitchenTickets.some(t => t.orderId === order.id && (t.status === "new" || t.status === "preparing"));
   const qtyOf = (m: MenuItem) => lines.filter(l => l.menuItemId === m.id).reduce((s, l) => s + l.qty, 0);
 
   const setLines = (next: OrderLine[]) => updateOrderLines(order.id, next);
@@ -292,18 +282,7 @@ function OrderPanel({
     setLines(lines.map(l => (l.lineId === lineId ? { ...l, qty: Math.max(0, l.qty + delta) } : l)).filter(l => l.qty > 0));
   const setNote = (lineId: string, note: string) => setLines(lines.map(l => (l.lineId === lineId ? { ...l, note } : l)));
 
-  const handlePay = () => {
-    const sale = settleRestaurantOrder(order.id, {
-      paymentMethod: payment,
-      discount: disc,
-      serviceChargePct: servicePct,
-      cashGiven: payment === "cash" && Number(cashGiven) > 0 ? Number(cashGiven) : undefined,
-    });
-    if (sale) onPaid(sale);
-  };
-
-  const PAY_OPTIONS: Sale["paymentMethod"][] = ["cash", "bkash", "nagad", "card", "due"];
-  const canCancel = step === "order" && !lines.some(l => l.sent);
+  const canCancel = !lines.some(l => l.sent);
 
   return (
     <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-xs flex items-stretch sm:items-center justify-center sm:p-4">
@@ -332,244 +311,319 @@ function OrderPanel({
           </button>
         </div>
 
-        {step === "order" && (
-          <div className="flex-1 min-h-0 overflow-hidden flex flex-col md:flex-row">
-            {/* Menu */}
-            <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-3 md:border-r border-nv-100 bg-nv-50/50">
-              <div className="-mx-3 px-3 overflow-x-auto no-scrollbar">
-                <Segmented value={category} onChange={setCategory} options={categories.map(c => ({ id: c, label: c === "All" ? (isBn ? "Nyinaa" : "All") : c }))} />
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {visible.map(m => {
-                  const q = qtyOf(m);
-                  return (
-                    <button
-                      key={m.id}
-                      disabled={!m.available}
-                      onClick={() => addDish(m)}
-                      className={`relative bg-white rounded-xl border p-3 text-left disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
-                        q > 0 ? "border-em-500" : "border-nv-200 hover:border-nv-300"
-                      }`}
-                    >
-                      {q > 0 && <span className="absolute top-2 right-2 num text-[11px] font-bold text-em-800 bg-em-50 rounded-full px-1.5">{tNum(q)}</span>}
-                      <div className="text-xl leading-none mb-1.5">{m.emoji || "🍽️"}</div>
-                      <div className="text-sm font-semibold text-ink line-clamp-2 leading-snug pr-5">{m.name}</div>
-                      <div className="num text-xs text-ink/55 mt-1">{m.available ? formatTaka(m.price) : isBn ? "Asa" : "Sold out"}</div>
-                    </button>
-                  );
-                })}
-              </div>
+        <div className="flex-1 min-h-0 overflow-hidden flex flex-col md:flex-row">
+          {/* Menu */}
+          <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-3 md:border-r border-nv-100 bg-nv-50/50">
+            <div className="-mx-3 px-3 overflow-x-auto no-scrollbar">
+              <Segmented value={category} onChange={setCategory} options={categories.map(c => ({ id: c, label: c === "All" ? (isBn ? "Nyinaa" : "All") : c }))} />
             </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {visible.map(m => {
+                const q = qtyOf(m);
+                return (
+                  <button
+                    key={m.id}
+                    disabled={!m.available}
+                    onClick={() => addDish(m)}
+                    className={`relative bg-white rounded-xl border p-3 text-left disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
+                      q > 0 ? "border-em-500" : "border-nv-200 hover:border-nv-300"
+                    }`}
+                  >
+                    {q > 0 && <span className="absolute top-2 right-2 num text-[11px] font-bold text-em-800 bg-em-50 rounded-full px-1.5">{tNum(q)}</span>}
+                    <div className="text-xl leading-none mb-1.5">{m.emoji || "🍽️"}</div>
+                    <div className="text-sm font-semibold text-ink line-clamp-2 leading-snug pr-5">{m.name}</div>
+                    <div className="num text-xs text-ink/55 mt-1">{m.available ? formatTaka(m.price) : isBn ? "Asa" : "Sold out"}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-            {/* Ticket */}
-            <div className="md:w-80 flex flex-col max-h-[44dvh] md:max-h-none border-t md:border-t-0 border-nv-200 flex-shrink-0 md:flex-shrink bg-white">
-              <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2 divide-y divide-nv-100">
-                {lines.length === 0 ? (
-                  <p className="text-sm text-ink/45 text-center py-6 md:py-10">{isBn ? "Paw aduane fi menu no so" : "Tap dishes to add them"}</p>
-                ) : (
-                  lines.map(l => (
-                    <div key={l.lineId} className="py-2.5 space-y-1.5">
-                      <div className="flex items-center gap-2">
-                        <div className="flex-1 min-w-0">
-                          <div className="text-sm font-medium text-ink truncate">{l.name}</div>
-                          <div className="num text-xs text-ink/50">{formatTaka(l.price * l.qty)}</div>
-                        </div>
-                        {l.sent ? (
-                          <span className="text-xs text-ink/50 whitespace-nowrap">
-                            {tNum(l.qty)} · {isBn ? "wɔ gyaadeɛ" : "sent"}
-                          </span>
-                        ) : (
-                          <div className="flex items-center h-8 bg-nv-100 rounded-lg">
-                            <button onClick={() => changeQty(l.lineId, -1)} className="w-8 h-full flex items-center justify-center cursor-pointer" aria-label="Less">
-                              <Minus size={13} />
-                            </button>
-                            <span className="num text-sm font-semibold w-6 text-center">{tNum(l.qty)}</span>
-                            <button onClick={() => changeQty(l.lineId, 1)} className="w-8 h-full flex items-center justify-center cursor-pointer" aria-label="More">
-                              <Plus size={13} />
-                            </button>
-                          </div>
-                        )}
+          {/* Ticket */}
+          <div className="md:w-80 flex flex-col max-h-[44dvh] md:max-h-none border-t md:border-t-0 border-nv-200 flex-shrink-0 md:flex-shrink bg-white">
+            <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2 divide-y divide-nv-100">
+              {lines.length === 0 ? (
+                <p className="text-sm text-ink/45 text-center py-6 md:py-10">{isBn ? "Paw aduane fi menu no so" : "Tap dishes to add them"}</p>
+              ) : (
+                lines.map(l => (
+                  <div key={l.lineId} className="py-2.5 space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-medium text-ink truncate">{l.name}</div>
+                        <div className="num text-xs text-ink/50">{formatTaka(l.price * l.qty)}</div>
                       </div>
-                      {!l.sent ? (
-                        <input
-                          value={l.note || ""}
-                          onChange={e => setNote(l.lineId, e.target.value)}
-                          placeholder={isBn ? "Nkyerɛkyerɛmu (sɛ: mako kakra)" : "Add a note (e.g. less pepper)"}
-                          className="w-full h-8 px-2.5 bg-nv-50 border border-nv-200 rounded-lg text-xs text-ink focus:bg-white focus:outline-hidden focus:border-em-600"
-                        />
+                      {l.sent ? (
+                        <span className="text-xs text-ink/50 whitespace-nowrap">
+                          {tNum(l.qty)} · {isBn ? "wɔ gyaadeɛ" : "sent"}
+                        </span>
                       ) : (
-                        l.note && <div className="text-xs text-ink/50">{l.note}</div>
+                        <div className="flex items-center h-8 bg-nv-100 rounded-lg">
+                          <button onClick={() => changeQty(l.lineId, -1)} className="w-8 h-full flex items-center justify-center cursor-pointer" aria-label="Less">
+                            <Minus size={13} />
+                          </button>
+                          <span className="num text-sm font-semibold w-6 text-center">{tNum(l.qty)}</span>
+                          <button onClick={() => changeQty(l.lineId, 1)} className="w-8 h-full flex items-center justify-center cursor-pointer" aria-label="More">
+                            <Plus size={13} />
+                          </button>
+                        </div>
                       )}
                     </div>
-                  ))
-                )}
+                    {!l.sent ? (
+                      <input
+                        value={l.note || ""}
+                        onChange={e => setNote(l.lineId, e.target.value)}
+                        placeholder={isBn ? "Nkyerɛkyerɛmu (sɛ: mako kakra)" : "Add a note (e.g. less pepper)"}
+                        className="w-full h-8 px-2.5 bg-nv-50 border border-nv-200 rounded-lg text-xs text-ink focus:bg-white focus:outline-hidden focus:border-em-600"
+                      />
+                    ) : (
+                      l.note && <div className="text-xs text-ink/50">{l.note}</div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="border-t border-nv-100 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2.5 flex-shrink-0">
+              <div className="flex justify-between text-sm">
+                <span className="text-ink/60">{isBn ? "Nyinaa" : "Subtotal"}</span>
+                <span className="num font-bold text-ink">{formatTaka(subtotal)}</span>
               </div>
-              <div className="border-t border-nv-100 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2.5 flex-shrink-0">
-                <div className="flex justify-between text-sm">
-                  <span className="text-ink/60">{isBn ? "Nyinaa" : "Subtotal"}</span>
-                  <span className="num font-bold text-ink">{formatTaka(subtotal)}</span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    disabled={unsentCount === 0}
-                    onClick={() => sendOrderToKitchen(order.id)}
-                    className="h-11 border border-nv-200 rounded-xl text-sm font-semibold text-ink hover:bg-nv-50 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Send size={15} /> {isBn ? "Kɔ gyaadeɛ" : "Send"}
-                    {unsentCount > 0 && <span className="num text-ink/50">· {tNum(unsentCount)}</span>}
-                  </button>
-                  <button
-                    disabled={lines.length === 0}
-                    onClick={() => setStep("bill")}
-                    className="h-11 bg-em-700 hover:bg-em-800 text-white rounded-xl text-sm font-bold disabled:opacity-40 cursor-pointer"
-                  >
-                    {isBn ? "Bill" : "Bill & pay"}
-                  </button>
-                </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  disabled={unsentCount === 0}
+                  onClick={() => sendOrderToKitchen(order.id)}
+                  className="h-11 border border-nv-200 rounded-xl text-sm font-semibold text-ink hover:bg-nv-50 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Send size={15} /> {isBn ? "Kɔ gyaadeɛ" : "Send"}
+                  {unsentCount > 0 && <span className="num text-ink/50">· {tNum(unsentCount)}</span>}
+                </button>
+                <button
+                  disabled={lines.length === 0}
+                  onClick={() => setBilling(true)}
+                  className="h-11 bg-em-700 hover:bg-em-800 text-white rounded-xl text-sm font-bold disabled:opacity-40 cursor-pointer"
+                >
+                  {isBn ? "Bill" : "Bill & pay"}
+                </button>
               </div>
             </div>
           </div>
-        )}
-
-        {step === "bill" && (
-          <>
-            <div className="flex-1 min-h-0 overflow-y-auto p-4">
-              <div className="max-w-md mx-auto space-y-5">
-                <div>
-                  <div className="divide-y divide-nv-100">
-                    {lines.map(l => (
-                      <div key={l.lineId} className="py-2 flex justify-between gap-3 text-sm">
-                        <span className="text-ink truncate">
-                          <span className="num text-ink/50">{tNum(l.qty)} ×</span> {l.name}
-                        </span>
-                        <span className="num text-ink">{formatTaka(l.price * l.qty)}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="border-t border-nv-200 pt-2 mt-1 space-y-1 text-sm">
-                    <div className="flex justify-between text-ink/60">
-                      <span>{isBn ? "Nyinaa" : "Subtotal"}</span>
-                      <span className="num">{formatTaka(subtotal)}</span>
-                    </div>
-                    {serviceCharge > 0 && (
-                      <div className="flex justify-between text-ink/60">
-                        <span>
-                          {isBn ? "Som ka" : "Service charge"} {servicePct}%
-                        </span>
-                        <span className="num">{formatTaka(serviceCharge)}</span>
-                      </div>
-                    )}
-                    {disc > 0 && (
-                      <div className="flex justify-between text-ink/60">
-                        <span>{isBn ? "Teɛ" : "Discount"}</span>
-                        <span className="num">−{formatTaka(disc)}</span>
-                      </div>
-                    )}
-                    <div className="flex justify-between text-lg font-bold text-ink pt-1">
-                      <span>{isBn ? "Ne nyinaa" : "Total"}</span>
-                      <span className="num">{formatTaka(total)}</span>
-                    </div>
-                    {split > 1 && (
-                      <div className="flex justify-between text-sm text-em-800">
-                        <span>
-                          {isBn ? "Nnipa" : "Split"} {tNum(split)} {isBn ? "" : "ways"}
-                        </span>
-                        <span className="num font-semibold">
-                          {formatTaka(Math.ceil((total / split) * 100) / 100)} {isBn ? "obiara" : "each"}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-sm text-ink/70">{isBn ? "Som ka" : "Service charge"}</span>
-                    <Segmented value={servicePct} onChange={setServicePct} options={[0, 5, 10].map(v => ({ id: v, label: `${v}%` }))} />
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-sm text-ink/70">{isBn ? "Teɛ" : "Discount"}</span>
-                    <div className="relative w-28">
-                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-ink/45">₵</span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={discount}
-                        onChange={e => setDiscount(e.target.value)}
-                        placeholder="0"
-                        className="num w-full h-9 pl-6 pr-2 bg-nv-50 border border-nv-200 rounded-lg text-right font-semibold focus:bg-white focus:outline-hidden focus:border-em-600"
-                      />
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-sm text-ink/70">{isBn ? "Kyɛ bill" : "Split bill"}</span>
-                    <div className="flex items-center h-9 bg-nv-100 rounded-lg">
-                      <button onClick={() => setSplit(Math.max(1, split - 1))} className="w-9 h-full flex items-center justify-center cursor-pointer" aria-label="Fewer people">
-                        <Minus size={13} />
-                      </button>
-                      <span className="num text-sm font-semibold w-6 text-center">{tNum(split)}</span>
-                      <button onClick={() => setSplit(Math.min(20, split + 1))} className="w-9 h-full flex items-center justify-center cursor-pointer" aria-label="More people">
-                        <Plus size={13} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-2.5">
-                  <div className="text-sm text-ink/70">{isBn ? "Akatua" : "Payment"}</div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {PAY_OPTIONS.map(m => (
-                      <button
-                        key={m}
-                        onClick={() => setPayment(m)}
-                        className={`h-9 px-1 rounded-xl border text-xs leading-tight cursor-pointer ${payment === m ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"}`}
-                      >
-                        {PAYMENT_LABELS[m]}
-                      </button>
-                    ))}
-                  </div>
-                  {payment === "cash" && (
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-sm text-ink/70">{isBn ? "Sika a wɔde maa" : "Cash given"}</span>
-                      <div className="relative w-32">
-                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-ink/45">₵</span>
-                        <input
-                          type="number"
-                          min="0"
-                          value={cashGiven}
-                          onChange={e => setCashGiven(e.target.value)}
-                          placeholder={String(total)}
-                          className="num w-full h-9 pl-6 pr-2 bg-nv-50 border border-nv-200 rounded-lg text-right font-semibold focus:bg-white focus:outline-hidden focus:border-em-600"
-                        />
-                      </div>
-                    </div>
-                  )}
-                  {change > 0 && (
-                    <div className="flex justify-between text-sm font-semibold text-ink">
-                      <span>{isBn ? "Nsesaeɛ" : "Change"}</span>
-                      <span className="num">{formatTaka(Math.round(change * 100) / 100)}</span>
-                    </div>
-                  )}
-                  {pendingKitchen && (
-                    <p className="text-xs text-ink">{isBn ? "Aduane bi da so wɔ gyaadeɛ." : "Some food is still cooking — the kitchen ticket stays open."}</p>
-                  )}
-                </div>
-              </div>
-            </div>
-            <div className="flex-shrink-0 border-t border-nv-100 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-              <div className="max-w-md mx-auto grid grid-cols-[1fr_2fr] gap-2">
-                <button onClick={() => setStep("order")} className="h-12 border border-nv-200 rounded-xl text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
-                  {isBn ? "San" : "Back"}
-                </button>
-                <button onClick={handlePay} className="h-12 bg-em-700 hover:bg-em-800 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2 cursor-pointer">
-                  <Check size={18} /> {isBn ? "Tua" : "Pay"} · <span className="num">{formatTaka(total)}</span>
-                </button>
-              </div>
-            </div>
-          </>
-        )}
+        </div>
       </div>
+      <BillSheet open={billing} order={order} isBn={isBn} defaultServicePct={defaultServicePct} onClose={() => setBilling(false)} onPaid={onPaid} />
     </div>
+  );
+}
+
+const PAY_WORDS: Array<{ id: Sale["paymentMethod"]; en: string; bn: string }> = [
+  { id: "cash", en: "Cash", bn: "Sika" },
+  { id: "bkash", en: "MoMo", bn: "MoMo" },
+  { id: "nagad", en: "Telecel", bn: "Telecel" },
+  { id: "card", en: "Card", bn: "Card" },
+  { id: "due", en: "Credit", bn: "Bosea" },
+];
+
+/** What people hand over for a bill: the next two round amounts above it. */
+const roundAbove = (total: number) => {
+  const notes = total < 50 ? [10, 20, 50] : [50, 100, 200];
+  return [...new Set(notes.map(n => (Math.floor(total / n) + 1) * n))].sort((a, b) => a - b).slice(0, 2);
+};
+
+/** The bill: tap how it is paid, and for cash the note given, with the change beside it. */
+function BillSheet({
+  open,
+  order,
+  isBn,
+  defaultServicePct,
+  onClose,
+  onPaid,
+}: {
+  open: boolean;
+  order: RestaurantOrder;
+  isBn: boolean;
+  defaultServicePct: number;
+  onClose: () => void;
+  onPaid: (sale: Sale) => void;
+}) {
+  const { customers, settleRestaurantOrder, kitchenTickets, formatTaka, tNum } = useApp();
+  const [page, setPage] = useState<"pay" | "food" | "extras" | "split">("pay");
+  const [servicePct, setServicePct] = useState(defaultServicePct);
+  const [discount, setDiscount] = useState("");
+  const [split, setSplit] = useState(1);
+  const [method, setMethod] = useState<Sale["paymentMethod"]>("cash");
+  /** A round amount from the list; null is the exact bill. */
+  const [given, setGiven] = useState<number | null>(null);
+  /** What is typed on the last line, or null while an amount from the list is chosen. */
+  const [other, setOther] = useState<string | null>(null);
+  const [customer, setCustomer] = useState("");
+  const [picking, setPicking] = useState(false);
+
+  const lines = order.lines;
+  const count = lines.reduce((sum, l) => sum + l.qty, 0);
+  const subtotal = lineTotal(lines);
+  const serviceCharge = Math.round(subtotal * servicePct) / 100;
+  const disc = Math.min(Math.max(0, Number(discount) || 0), subtotal + serviceCharge);
+  const total = Math.round((subtotal + serviceCharge - disc) * 100) / 100;
+  const each = Math.ceil((total / split) * 100) / 100;
+  const rounds = roundAbove(total);
+  const cash = other !== null ? Number(other) || 0 : given !== null && rounds.includes(given) ? given : total;
+  const change = Math.round((cash - total) * 100) / 100;
+  const cooking = kitchenTickets.some(t => t.orderId === order.id && (t.status === "new" || t.status === "preparing"));
+  const ready = lines.length > 0 && (method !== "cash" || change >= 0) && (method !== "due" || !!customer);
+
+  const words = {
+    service: isBn ? "Som ka" : "Service",
+    discount: isBn ? "Teɛ" : "Discount",
+  };
+  const extras = [servicePct > 0 ? `${words.service} ${servicePct}%` : "", disc > 0 ? `−${formatTaka(disc)}` : ""].filter(Boolean).join(" ");
+
+  const pay = () => {
+    if (!ready) return;
+    const sale = settleRestaurantOrder(order.id, {
+      paymentMethod: method,
+      discount: disc,
+      serviceChargePct: servicePct,
+      cashGiven: method === "cash" && change > 0 ? cash : undefined,
+      ...(method === "due" ? { customer, customerPhone: customers.find(c => c.name === customer)?.phone } : {}),
+    });
+    if (sale) onPaid(sale);
+  };
+  const back = () => setPage("pay");
+  const close = () => {
+    back();
+    onClose();
+  };
+
+  const done = (
+    <button onClick={back} className={mainButton}>
+      {isBn ? "Wie" : "Done"}
+    </button>
+  );
+
+  if (page === "food")
+    return (
+      <PlainSheet open={open} isBn={isBn} onClose={close} onBack={back} title={orderLabel(order)}>
+        {lines.map(l => (
+          <Row
+            key={l.lineId}
+            item
+            label={
+              <>
+                <span className="num text-ink/55">{tNum(l.qty)} ×</span> {l.name}
+              </>
+            }
+          >
+            {formatTaka(l.price * l.qty)}
+          </Row>
+        ))}
+        {serviceCharge > 0 ? <Row label={`${words.service} ${servicePct}%`}>{formatTaka(serviceCharge)}</Row> : null}
+        {disc > 0 ? <Row label={words.discount}>−{formatTaka(disc)}</Row> : null}
+        <Row label={isBn ? "Ne nyinaa" : "Total"} sum end>
+          {formatTaka(total)}
+        </Row>
+      </PlainSheet>
+    );
+
+  if (page === "extras")
+    return (
+      <PlainSheet open={open} isBn={isBn} onClose={close} onBack={back} title={`${words.service}, ${words.discount.toLowerCase()}`} footer={done}>
+        <Part>{isBn ? "Som ka" : "Service charge"}</Part>
+        <Words
+          value={String(servicePct)}
+          onChange={id => setServicePct(Number(id))}
+          items={[...new Set([0, 5, 10, defaultServicePct])].sort((a, b) => a - b).map(v => ({ id: String(v), label: `${v}%` }))}
+        />
+        <Field label={words.discount} money value={discount} onChange={setDiscount} />
+        <Row label={isBn ? "Ne nyinaa" : "Total"} sum end>
+          {formatTaka(total)}
+        </Row>
+      </PlainSheet>
+    );
+
+  if (page === "split")
+    return (
+      <PlainSheet open={open} isBn={isBn} onClose={close} onBack={back} title={isBn ? "Kyɛ bill" : "Split"} footer={done}>
+        <Hero label={isBn ? "Obiara" : "Each pays"}>{formatTaka(each)}</Hero>
+        <Stack parts={Array.from({ length: split }, () => ({ value: 1 }))} />
+        <div className="h-2" />
+        <div className="flex items-center justify-between min-h-[47px] text-base sm:text-[15px]">
+          <span className="text-ink/55">{isBn ? "Nnipa" : "People"}</span>
+          <Stepper min={1} name={isBn ? "Nnipa" : "People"} value={String(split)} onChange={v => setSplit(Math.min(20, Math.max(1, Number(v) || 1)))} />
+        </div>
+      </PlainSheet>
+    );
+
+  return (
+    <PlainSheet
+      open={open}
+      isBn={isBn}
+      onClose={onClose}
+      title={orderLabel(order)}
+      footer={
+        <button onClick={pay} disabled={!ready} className={mainButton}>
+          {isBn ? "Tua" : "Pay"} · {formatTaka(total)}
+        </button>
+      }
+      list={
+        picking
+          ? {
+              title: isBn ? "Otɔfoɔ" : "Customer",
+              value: customer,
+              items: customers.map(c => ({ id: c.name, label: c.name, note: c.phone })),
+              onPick: name => {
+                setCustomer(name);
+                setPicking(false);
+              },
+              onNew: name => {
+                setCustomer(name);
+                setPicking(false);
+              },
+            }
+          : null
+      }
+      onPickClose={() => setPicking(false)}
+    >
+      <Row item label={isBn ? `Nneɛma ${tNum(count)}` : `${tNum(count)} ${count === 1 ? "item" : "items"}`} onClick={() => setPage("food")}>
+        {formatTaka(subtotal)}
+      </Row>
+      <Words fit value={method} onChange={setMethod} items={PAY_WORDS.map(w => ({ id: w.id, label: isBn ? w.bn : w.en }))} />
+      {method === "cash" ? (
+        <>
+          <TapHead left={isBn ? "Sika a wɔde maa" : "Cash given"} right={isBn ? "Nsesaeɛ" : "Change"} />
+          {[total, ...rounds].map((n, i) => (
+            <Tap
+              key={i}
+              label={formatTaka(n)}
+              value={formatTaka(Math.round((n - total) * 100) / 100)}
+              on={other === null && cash === n}
+              onClick={() => {
+                setGiven(i === 0 ? null : n);
+                setOther(null);
+              }}
+            />
+          ))}
+          <OtherAmount
+            label={isBn ? "Foforɔ" : "Other"}
+            value={other ?? ""}
+            onChange={setOther}
+            on={other !== null}
+            onOpen={() => setOther("")}
+            result={!other ? "" : change < 0 ? (isBn ? `Aka ${formatTaka(-change)}` : `${formatTaka(-change)} short`) : formatTaka(change)}
+          />
+        </>
+      ) : null}
+      {method === "due" ? (
+        <Row label={isBn ? "Otɔfoɔ" : "Customer"} onClick={() => setPicking(true)}>
+          {customer}
+        </Row>
+      ) : null}
+      <Pair
+        left={extras || `${words.service}, ${words.discount.toLowerCase()}`}
+        onLeft={() => setPage("extras")}
+        right={split > 1 ? `${tNum(split)} × ${formatTaka(each)}` : isBn ? "Kyɛ bill" : "Split"}
+        onRight={() => setPage("split")}
+        end
+      />
+      {cooking ? <p className="pt-1.5 text-[13px] text-ink/55">{isBn ? "Aduane bi da so wɔ gyaadeɛ" : "Some food is still cooking"}</p> : null}
+    </PlainSheet>
   );
 }
 
@@ -644,13 +698,11 @@ function KitchenBoard({ isBn, tNum, onStatus }: { isBn: boolean; tNum: (v: numbe
 // ---------------------------------------------------------------------------
 
 function MenuManager({ isBn }: { isBn: boolean }) {
-  const { menuItems, products, saveMenuItem, deleteMenuItem, restaurantTables, setTableCount, settings, updateSettings, formatTaka, tNum } = useApp();
-  const [editing, setEditing] = useState<(Omit<MenuItem, "id"> & { id?: number }) | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const { menuItems, products, saveMenuItem, restaurantTables, setTableCount, settings, updateSettings, formatTaka } = useApp();
+  const [editing, setEditing] = useState<Dish | null>(null);
   const [showSetup, setShowSetup] = useState(false);
   const [tables, setTables] = useState(String(restaurantTables.length));
   const [service, setService] = useState(String(settings.serviceChargePct ?? 0));
-  const ingredients = useMemo(() => products.filter(p => p.type !== "service"), [products]);
 
   const plateCost = (m: Pick<MenuItem, "recipe">) => m.recipe.reduce((s, r) => s + r.qty * (products.find(p => p.id === r.productId)?.buyPrice || 0), 0);
   const categories = Array.from(new Set(menuItems.map(m => m.category)));
@@ -660,10 +712,7 @@ function MenuManager({ isBn }: { isBn: boolean }) {
     <div className="space-y-4">
       <div className="grid grid-cols-2 sm:flex gap-2">
         <button
-          onClick={() => {
-            setConfirmDelete(false);
-            setEditing({ name: "", category: categories[0] || "Mains", price: 0, emoji: "🍽️", available: true, recipe: [] });
-          }}
+          onClick={() => setEditing({ name: "", category: categories[0] || "Mains", price: 0, emoji: "🍽️", available: true, recipe: [] })}
           className="h-11 sm:h-10 sm:px-4 bg-em-700 hover:bg-em-800 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer"
         >
           <Plus size={16} /> {isBn ? "Aduane foforɔ" : "Add dish"}
@@ -687,10 +736,7 @@ function MenuManager({ isBn }: { isBn: boolean }) {
           return (
             <div key={m.id} className="px-4 py-3 flex items-center gap-3">
               <button
-                onClick={() => {
-                  setConfirmDelete(false);
-                  setEditing({ ...m });
-                }}
+                onClick={() => setEditing(m)}
                 className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer"
               >
                 <span className="text-xl w-7 text-center flex-shrink-0">{m.emoji || "🍽️"}</span>
@@ -750,146 +796,210 @@ function MenuManager({ isBn }: { isBn: boolean }) {
         </div>
       </BottomSheet>
 
-      {/* Dish editor */}
-      <BottomSheet
-        open={!!editing}
-        onClose={() => setEditing(null)}
-        title={editing?.id !== undefined ? (isBn ? "Sesa aduane" : "Edit dish") : isBn ? "Aduane foforɔ" : "New dish"}
-        footer={
-          editing ? (
-            <div className="flex gap-2">
-              {editing.id !== undefined && (
-                <button
-                  onClick={() => {
-                    if (!confirmDelete) return setConfirmDelete(true);
-                    deleteMenuItem(editing.id!);
-                    setEditing(null);
-                  }}
-                  className={`h-12 px-4 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
-                    confirmDelete ? "bg-ink text-white" : "border border-nv-200 text-ink hover:bg-nv-100"
-                  }`}
-                >
-                  <Trash2 size={15} /> {confirmDelete ? (isBn ? "Tap bio" : "Tap again") : isBn ? "Yi" : "Delete"}
-                </button>
-              )}
-              <button
-                disabled={!editing.name.trim() || editing.price <= 0}
-                onClick={() => {
-                  saveMenuItem({ ...editing, name: editing.name.trim(), category: editing.category.trim() || "Mains" });
-                  setEditing(null);
-                }}
-                className="flex-1 h-12 rounded-xl bg-em-700 hover:bg-em-800 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-              >
-                <Check size={18} /> {isBn ? "Kora" : "Save dish"}
-              </button>
-            </div>
-          ) : undefined
-        }
-      >
-        {editing && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-[4rem_1fr] gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-ink/70 mb-1.5">Icon</label>
-                <input value={editing.emoji || ""} onChange={e => setEditing({ ...editing, emoji: e.target.value })} className={`${input} text-center text-lg`} />
-              </div>
-              <div className="min-w-0">
-                <label className="block text-xs font-semibold text-ink/70 mb-1.5">{isBn ? "Din" : "Name"}</label>
-                <input value={editing.name} onChange={e => setEditing({ ...editing, name: e.target.value })} placeholder="e.g. Jollof Rice & Chicken" className={input} />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="min-w-0">
-                <label className="block text-xs font-semibold text-ink/70 mb-1.5">{isBn ? "Nkyekyɛmu" : "Category"}</label>
-                <input list="menu-cats" value={editing.category} onChange={e => setEditing({ ...editing, category: e.target.value })} className={input} />
-                <datalist id="menu-cats">
-                  {categories.map(c => (
-                    <option key={c} value={c} />
-                  ))}
-                </datalist>
-              </div>
-              <div className="min-w-0">
-                <label className="block text-xs font-semibold text-ink/70 mb-1.5">{isBn ? "Boɔ" : "Price"}</label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={editing.price || ""}
-                    onChange={e => setEditing({ ...editing, price: Math.max(0, Number(e.target.value) || 0) })}
-                    className={`${input} num pl-7 font-semibold`}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-baseline justify-between">
-                <span className="text-xs font-semibold text-ink/70">{isBn ? "Deɛ ɛkɔ mu (plate biara)" : "Ingredients per plate"}</span>
-                <button
-                  onClick={() => ingredients[0] && setEditing({ ...editing, recipe: [...editing.recipe, { productId: ingredients[0].id, qty: 0.1 }] })}
-                  className="text-xs font-semibold text-em-700 cursor-pointer"
-                >
-                  + {isBn ? "Fa ka ho" : "Add"}
-                </button>
-              </div>
-              {editing.recipe.length === 0 ? (
-                <p className="text-xs text-ink/50">{isBn ? "Biribiara nni hɔ — akorae rentu." : "None — selling this dish won't change your stock."}</p>
-              ) : (
-                <div className="divide-y divide-nv-100 border-y border-nv-100">
-                  {editing.recipe.map((r, idx) => {
-                    const p = products.find(x => x.id === r.productId);
-                    return (
-                      <div key={idx} className="py-2 flex items-center gap-2">
-                        <select
-                          value={r.productId}
-                          onChange={e => setEditing({ ...editing, recipe: editing.recipe.map((x, i) => (i === idx ? { ...x, productId: Number(e.target.value) } : x)) })}
-                          className="flex-1 min-w-0 h-10 px-2 bg-nv-50 border border-nv-200 rounded-lg text-sm cursor-pointer"
-                        >
-                          {ingredients.map(p2 => (
-                            <option key={p2.id} value={p2.id}>
-                              {cleanProductName(p2.name)}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          value={r.qty}
-                          onChange={e => setEditing({ ...editing, recipe: editing.recipe.map((x, i) => (i === idx ? { ...x, qty: Math.max(0, Number(e.target.value) || 0) } : x)) })}
-                          className="num w-16 h-10 px-2 bg-nv-50 border border-nv-200 rounded-lg text-right font-semibold"
-                          aria-label="Quantity per plate"
-                        />
-                        <span className="text-xs text-ink/45 w-12 truncate">{p?.unit}</span>
-                        <button
-                          onClick={() => setEditing({ ...editing, recipe: editing.recipe.filter((_, i) => i !== idx) })}
-                          className="w-8 h-8 rounded-lg flex items-center justify-center text-ink/40 hover:text-ink cursor-pointer"
-                          aria-label="Remove ingredient"
-                        >
-                          <X size={15} />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-              {editing.recipe.length > 0 && (
-                <p className="text-xs text-ink/55">
-                  {isBn ? "Plate ka" : "Cost per plate"} <span className="num font-semibold text-ink">{formatTaka(Math.round(plateCost(editing) * 100) / 100)}</span>
-                  {editing.price > 0 && (
-                    <>
-                      {" "}
-                      · {isBn ? "Mfasoɔ" : "Margin"} <span className="num font-semibold text-ink">{tNum((((editing.price - plateCost(editing)) / editing.price) * 100).toFixed(0))}%</span>
-                    </>
-                  )}
-                </p>
-              )}
-            </div>
-          </div>
-        )}
-      </BottomSheet>
+      {editing && <DishSheet dish={editing} categories={categories} isBn={isBn} onClose={() => setEditing(null)} />}
     </div>
+  );
+}
+
+type Dish = Omit<MenuItem, "id"> & { id?: number };
+
+/** Emoji fields take one at a time: the one typed last. */
+const lastEmoji = (text: string) => text.match(/\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|\p{Emoji_Modifier})*/gu)?.at(-1) || "";
+
+/** A dish: what it sells for, and how much of that is cost and how much profit. */
+function DishSheet({ dish, categories, isBn, onClose }: { dish: Dish; categories: string[]; isBn: boolean; onClose: () => void }) {
+  const { products, saveMenuItem, deleteMenuItem, formatTaka, tNum } = useApp();
+  const [name, setName] = useState(dish.name);
+  const [emoji, setEmoji] = useState(dish.emoji || "🍽️");
+  const [category, setCategory] = useState(dish.category);
+  const [price, setPrice] = useState(rawAmount(dish.price));
+  const [recipe, setRecipe] = useState(() => dish.recipe.map(r => ({ productId: r.productId, qty: String(r.qty) })));
+  const [page, setPage] = useState<"dish" | "ingredients">("dish");
+  const [picking, setPicking] = useState<"category" | "ingredient" | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const isNew = dish.id === undefined;
+  const used = recipe.filter(r => Number(r.qty) > 0);
+  const costOf = (r: { productId: number; qty: string }) => (Number(r.qty) || 0) * (products.find(p => p.id === r.productId)?.buyPrice || 0);
+  const cedis = (n: number) => formatTaka(Math.round(n * 100) / 100);
+  const cost = used.reduce((sum, r) => sum + costOf(r), 0);
+  const sells = Number(price) || 0;
+  const profit = sells - cost;
+  const canSave = !!name.trim() && sells > 0;
+
+  const save = () => {
+    if (!canSave) return;
+    saveMenuItem({ ...dish, name: name.trim(), emoji: emoji || "🍽️", category, price: sells, recipe: used.map(r => ({ productId: r.productId, qty: Number(r.qty) })) });
+    onClose();
+  };
+  const setQty = (productId: number, qty: string) => setRecipe(prev => prev.map(r => (r.productId === productId ? { ...r, qty } : r)));
+
+  const list =
+    picking === "category"
+      ? {
+          title: isBn ? "Nkyekyɛmu" : "Category",
+          value: category,
+          items: categories.map(c => ({ id: c, label: c })),
+          onPick: (c: string) => {
+            setCategory(c);
+            setPicking(null);
+          },
+          onNew: (c: string) => {
+            setCategory(c);
+            setPicking(null);
+          },
+        }
+      : picking === "ingredient"
+        ? {
+            title: isBn ? "Deɛ ɛkɔ mu" : "Ingredient",
+            items: products
+              .filter(p => p.type !== "service" && !recipe.some(r => r.productId === p.id))
+              .map(p => ({ id: String(p.id), label: cleanProductName(p.name), value: formatTaka(p.buyPrice) })),
+            onPick: (id: string) => {
+              setRecipe(prev => [...prev, { productId: Number(id), qty: "0.1" }]);
+              setPicking(null);
+            },
+          }
+        : null;
+
+  if (page === "ingredients")
+    return (
+      <PlainSheet
+        isBn={isBn}
+        onClose={onClose}
+        onBack={() => {
+          setRecipe(used);
+          setPage("dish");
+        }}
+        title={isBn ? "Deɛ ɛkɔ mu" : "In one plate"}
+        footer={
+          <button
+            onClick={() => {
+              setRecipe(used);
+              setPage("dish");
+            }}
+            className={mainButton}
+          >
+            {isBn ? "Wie" : "Done"}
+          </button>
+        }
+        list={list}
+        onPickClose={() => {
+          setPicking(null);
+          if (recipe.length === 0) setPage("dish");
+        }}
+      >
+        {recipe.map(r => {
+          const p = products.find(x => x.id === r.productId);
+          const label = p ? cleanProductName(p.name) : "";
+          return (
+            <div key={r.productId} className="flex items-center gap-3 min-h-[60px] border-b border-nv-100 text-base sm:text-[15px] text-ink">
+              <span className="flex-1 min-w-0 leading-5">
+                <span className="block truncate">{label}</span>
+                <span className="num block mt-0.5 text-[13px] text-ink/55 truncate">
+                  {cedis(costOf(r))}
+                  {p?.unit ? ` · ${p.unit}` : ""}
+                </span>
+              </span>
+              <Stepper decimals={3} by={Number(r.qty) >= 1 ? 1 : 0.01} value={r.qty} onChange={qty => setQty(r.productId, qty)} name={label} />
+            </div>
+          );
+        })}
+        <button type="button" onClick={() => setPicking("ingredient")} className={`${greenLink} block w-full text-left min-h-[47px] border-b border-nv-100`}>
+          + {isBn ? "Fa ka ho" : "Add ingredient"}
+        </button>
+        <Row label={isBn ? "Plate ka" : "Cost a plate"} sum end>
+          {cedis(cost)}
+        </Row>
+      </PlainSheet>
+    );
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      title={isNew ? (isBn ? "Aduane foforɔ" : "New dish") : isBn ? "Sesa aduane" : "Edit dish"}
+      footer={
+        deleting ? (
+          <div className="grid grid-cols-2 gap-2">
+            <button onClick={() => setDeleting(false)} className="h-12 rounded-xl border border-nv-200 text-ink text-[15px] font-medium cursor-pointer">
+              {isBn ? "Gyae" : "Keep"}
+            </button>
+            <button
+              onClick={() => {
+                deleteMenuItem(dish.id!);
+                onClose();
+              }}
+              className="h-12 rounded-xl bg-ink text-white text-[15px] font-medium cursor-pointer"
+            >
+              {isBn ? "Yi aduane yi" : "Delete dish"}
+            </button>
+          </div>
+        ) : (
+          <div className={isNew ? "" : "grid grid-cols-[48px_1fr] gap-2"}>
+            {isNew ? null : (
+              <button onClick={() => setDeleting(true)} aria-label={isBn ? "Yi" : "Delete"} className="h-12 rounded-xl flex items-center justify-center text-ink/55 hover:text-ink cursor-pointer">
+                <Trash2 size={19} strokeWidth={1.7} />
+              </button>
+            )}
+            <button onClick={save} disabled={!canSave} className={mainButton}>
+              {isBn ? "Kora" : "Save dish"}
+            </button>
+          </div>
+        )
+      }
+      list={list}
+      onPickClose={() => setPicking(null)}
+    >
+      <Field
+        label={isBn ? "Din" : "Name"}
+        value={name}
+        onChange={setName}
+        placeholder="Jollof Rice & Chicken"
+        autoFocus={isNew && canType()}
+        after={
+          <input
+            aria-label="Icon"
+            autoComplete="off"
+            value={emoji}
+            onFocus={e => e.target.select()}
+            onChange={e => setEmoji(lastEmoji(e.target.value))}
+            onBlur={() => setEmoji(emoji || dish.emoji || "🍽️")}
+            className="w-8 p-0 border-0 bg-transparent text-center text-xl leading-none focus:outline-hidden focus:shadow-none!"
+          />
+        }
+      />
+      <Row label={isBn ? "Nkyekyɛmu" : "Category"} onClick={() => setPicking("category")}>
+        {category}
+      </Row>
+      <HeroField label={isBn ? "Boɔ" : "Price"} value={price} onChange={setPrice} className="mt-2 mb-3" />
+      {used.length > 0 ? (
+        <>
+          <Stack
+            parts={[
+              { value: sells > 0 ? Math.min(cost, sells) : cost, tone: "light" },
+              { value: Math.max(0, profit), tone: "dark" },
+            ]}
+          />
+          <div className="h-1.5" />
+          <Row label={isBn ? "Mfasoɔ" : "Profit a plate"} dot="dark">
+            {sells > 0 ? `${profit < 0 ? "−" : ""}${cedis(Math.abs(profit))}` : "—"}
+          </Row>
+          <Row label={isBn ? "Plate ka" : "Cost a plate"} dot="light">
+            {cedis(cost)}
+          </Row>
+        </>
+      ) : null}
+      <Row
+        label={isBn ? "Deɛ ɛkɔ mu" : "Ingredients"}
+        onClick={() => {
+          setPage("ingredients");
+          if (recipe.length === 0) setPicking("ingredient");
+        }}
+        end
+      >
+        {used.length > 0 ? tNum(used.length) : <span className="text-ink/35">{isBn ? "Fa ka ho" : "Add"}</span>}
+      </Row>
+    </PlainSheet>
   );
 }

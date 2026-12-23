@@ -34,3 +34,18 @@ export const tradingName = (name: string) => {
   const trimmed = short.replace(/[\s,]+(?:co|company|ltd|limited|plc|inc)\.?$/i, "").trim();
   return trimmed.length >= 3 ? trimmed : short;
 };
+
+/** Words that stand before a name but are not one. */
+const TITLES = /^(mr|mrs|ms|miss|dr|rev|pastor|osofo|chief|nana|alhaji|hajia|auntie|aunty|uncle|madam|maame|mama|papa|sister|brother|bro|sis)\.?$/i;
+
+/**
+ * First names for tight places: "Efua Owusu" → "Efua".
+ * People who share one, and names that start with a title, stay whole.
+ */
+export const firstNames = (names: string[]) => {
+  const first = (name: string) => {
+    const words = name.trim().split(/\s+/);
+    return words.length === 2 && !TITLES.test(words[0]) ? words[0] : name.trim();
+  };
+  return (name: string) => (names.filter(n => first(n) === first(name)).length > 1 ? name.trim() : first(name));
+};

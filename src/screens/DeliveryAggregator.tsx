@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Plus, Phone, Check, ChevronRight } from "lucide-react";
+import { Phone, Check, ChevronRight } from "lucide-react";
 import { useApp, CourierParcel } from "../context/AppContext";
 import BottomSheet from "../components/BottomSheet";
 import PlainPage, { Seg, plain } from "../components/PlainPage";
+import PlainSheet, { BareInput, Field, PersonLine, Row, Words, mainButton, rawAmount } from "../components/SheetKit";
 
 interface DeliveryAggregatorProps {
   lang: "en" | "bn";
@@ -43,27 +44,14 @@ const NEXT_ACTION: Partial<Record<Status, { en: string; bn: string }>> = {
   in_transit: { en: "Mark delivered", bn: "Aduru" },
 };
 
-const field =
-  "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
-const label = "block text-xs font-semibold text-ink/70 mb-1.5";
-
 export default function DeliveryAggregator({ lang }: DeliveryAggregatorProps) {
-  const { courierParcels, bookCourierParcel, updateParcelStatus, sales, tNum, formatTaka } = useApp();
+  const { courierParcels, updateParcelStatus, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [filter, setFilter] = useState<"active" | "delivered" | "returned" | "all">("active");
   const [openId, setOpenId] = useState<string | null>(null);
 
-  // Book a parcel
   const [showBook, setShowBook] = useState(false);
-  const [saleId, setSaleId] = useState("");
-  const [customerName, setCustomerName] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
-  const [destination, setDestination] = useState("");
-  const [courier, setCourier] = useState<Courier>("steadfast");
-  const [zone, setZone] = useState<Zone>("accra");
-  const [codAmount, setCodAmount] = useState("");
-  const fee = ZONES.find(z => z.id === zone)!.fee;
 
   const isActive = (p: CourierParcel) => p.status !== "delivered" && p.status !== "returned";
   const active = courierParcels.filter(isActive);
@@ -74,49 +62,13 @@ export default function DeliveryAggregator({ lang }: DeliveryAggregatorProps) {
 
   const list = filter === "all" ? courierParcels : filter === "active" ? active : filter === "delivered" ? delivered : returned;
 
-  const recentSales = sales.slice(0, 25);
-  const openBook = () => {
-    setSaleId("");
-    setCustomerName("");
-    setCustomerPhone("");
-    setDestination("");
-    setCourier("steadfast");
-    setZone("accra");
-    setCodAmount("");
-    setShowBook(true);
-  };
-  const pickSale = (id: string) => {
-    setSaleId(id);
-    const s = sales.find(x => x.id === id);
-    if (!s) return;
-    setCustomerName(s.customer);
-    if (s.customerPhone) setCustomerPhone(s.customerPhone);
-    setCodAmount(s.due > 0 ? String(s.due) : "0");
-  };
-  const canBook = customerName.trim().length > 1 && customerPhone.replace(/\D/g, "").length >= 9 && destination.trim().length > 1;
-  const book = () => {
-    if (!canBook) return;
-    const s = sales.find(x => x.id === saleId);
-    bookCourierParcel({
-      customerName: customerName.trim(),
-      customerPhone: customerPhone.trim(),
-      destination: destination.trim(),
-      courier,
-      codAmount: Math.max(0, Number(codAmount) || 0),
-      deliveryFee: fee,
-      invoiceNo: s?.invoiceNo || "—",
-    });
-    setShowBook(false);
-    setFilter("active");
-  };
-
   const open = courierParcels.find(p => p.id === openId) || null;
   const statusTone = (st: Status) => (st === "delivered" ? "text-em-700" : st === "returned" ? "text-ink" : "text-ink/55");
 
   return (
     <PlainPage
       footer={
-        <button onClick={openBook} className={plain.btn}>
+        <button onClick={() => setShowBook(true)} className={plain.btn}>
           {isBn ? "Kora parcel" : "Book a parcel"}
         </button>
       }
@@ -258,94 +210,132 @@ export default function DeliveryAggregator({ lang }: DeliveryAggregatorProps) {
         )}
       </BottomSheet>
 
-      {/* ---------------- Book a parcel ---------------- */}
-      <BottomSheet
-        open={showBook}
-        onClose={() => setShowBook(false)}
-        title={isBn ? "Kora parcel" : "Book a parcel"}
-        footer={
-          <div className="flex gap-2">
-            <button onClick={() => setShowBook(false)} className="h-12 px-5 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
-              {isBn ? "Gyae" : "Cancel"}
-            </button>
-            <button
-              onClick={book}
-              disabled={!canBook}
-              className="flex-1 h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-            >
-              <Check size={18} /> {isBn ? "Kora" : "Book"} · {courierName(courier)} · <span className="num">{formatTaka(fee)}</span>
-            </button>
+      {showBook && (
+        <BookParcelSheet
+          isBn={isBn}
+          onClose={() => setShowBook(false)}
+          onBooked={() => {
+            setShowBook(false);
+            setFilter("active");
+          }}
+        />
+      )}
+    </PlainPage>
+  );
+}
+
+/** A parcel to send, drawn as its route: from the shop, by a courier, to the customer. */
+function BookParcelSheet({ isBn, onClose, onBooked }: { isBn: boolean; onClose: () => void; onBooked: () => void }) {
+  const { bookCourierParcel, sales, customers, settings, formatTaka } = useApp();
+  const [saleId, setSaleId] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [destination, setDestination] = useState("");
+  const [courier, setCourier] = useState<Courier>("steadfast");
+  const [zoneId, setZoneId] = useState<Zone>("accra");
+  const [cash, setCash] = useState("");
+  const [picking, setPicking] = useState<"sale" | "area" | null>(null);
+
+  const sale = sales.find(x => x.id === saleId) || null;
+  const zone = ZONES.find(z => z.id === zoneId) || ZONES[0];
+  const canBook = name.trim().length > 1 && phone.replace(/\D/g, "").length >= 9 && destination.trim().length > 1;
+
+  /** A sale brings its customer along, with the address when it is on file, and what is still to be paid. */
+  const pickSale = (id: string) => {
+    setSaleId(id);
+    setPicking(null);
+    const s = sales.find(x => x.id === id);
+    if (!s) return;
+    const known = customers.find(c => c.name === s.customer);
+    setName(s.customer);
+    setPhone(s.customerPhone || known?.phone || phone);
+    if (known?.address && !destination.trim()) setDestination(known.address);
+    setCash(rawAmount(s.due));
+  };
+
+  const book = () => {
+    if (!canBook) return;
+    bookCourierParcel({
+      customerName: name.trim(),
+      customerPhone: phone.trim(),
+      destination: destination.trim(),
+      courier,
+      codAmount: Number(cash) || 0,
+      deliveryFee: zone.fee,
+      invoiceNo: sale?.invoiceNo || "—",
+    });
+    onBooked();
+  };
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      title={isBn ? "Kora parcel" : "Book a parcel"}
+      footer={
+        <button onClick={book} disabled={!canBook} className={mainButton}>
+          {isBn ? "Kora" : "Book"} · {formatTaka(zone.fee)}
+        </button>
+      }
+      list={
+        picking === "sale"
+          ? {
+              title: isBn ? "Tɔn" : "Sale",
+              value: saleId || undefined,
+              items: sales.slice(0, 25).map(s => ({ id: s.id, label: s.customer, note: s.invoiceNo, value: formatTaka(s.grandTotal) })),
+              onPick: pickSale,
+            }
+          : picking === "area"
+          ? {
+              title: isBn ? "Mmeaeɛ" : "Area",
+              value: zone.id,
+              items: ZONES.map(z => ({ id: z.id, label: z.label, value: formatTaka(z.fee) })),
+              onPick: id => {
+                setZoneId(id as Zone);
+                setPicking(null);
+              },
+            }
+          : null
+      }
+      onPickClose={() => setPicking(null)}
+    >
+      <div className="grid grid-cols-[11px_1fr] gap-x-5 text-base sm:text-[15px] text-ink">
+        <span className="flex flex-col items-center py-[18px]" aria-hidden>
+          <span className="w-[11px] h-[11px] rounded-full bg-em-700" />
+          <span className="flex-1 w-0.5 my-0.5 bg-em-700" />
+          <span className="w-[11px] h-[11px] rounded-full border-2 border-em-700" />
+        </span>
+        <div className="min-w-0">
+          <div className="h-[47px] flex items-center">
+            <span className="truncate">{settings.shopName}</span>
           </div>
-        }
-      >
-        <div className="space-y-4">
-          <div>
-            <label className={label}>
-              {isBn ? "Fi tɔn bi mu" : "From a sale"} <span className="font-normal text-ink/40">({isBn ? "sɛ ɛwɔ hɔ" : "optional"})</span>
-            </label>
-            <select value={saleId} onChange={e => pickSale(e.target.value)} className={`${field} cursor-pointer`}>
-              <option value="">{isBn ? "Paw tɔn" : "Choose a sale to fill in details"}</option>
-              {recentSales.map(s => (
-                <option key={s.id} value={s.id}>
-                  {s.invoiceNo} · {s.customer} · {formatTaka(s.grandTotal)}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="min-w-0">
-              <label className={label}>{isBn ? "Otɔfoɔ" : "Customer"}</label>
-              <input value={customerName} onChange={e => setCustomerName(e.target.value)} placeholder="e.g. Ama Serwaa" className={field} />
-            </div>
-            <div className="min-w-0">
-              <label className={label}>{isBn ? "Fon" : "Phone"}</label>
-              <input type="tel" inputMode="tel" value={customerPhone} onChange={e => setCustomerPhone(e.target.value)} placeholder="024 412 3456" className={`${field} num`} />
-            </div>
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Kɔ he" : "Deliver to"}</label>
-            <input value={destination} onChange={e => setDestination(e.target.value)} placeholder="e.g. East Legon, Accra" className={field} />
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Kɔmafoɔ" : "Courier"}</label>
-            <div className="grid grid-cols-4 gap-2">
-              {COURIERS.map(c => (
-                <button
-                  key={c.id}
-                  onClick={() => setCourier(c.id)}
-                  className={`h-9 rounded-xl border text-xs cursor-pointer ${courier === c.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"}`}
-                >
-                  {c.name}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Mmeaeɛ" : "Area"}</label>
-            <div className="grid grid-cols-3 gap-2">
-              {ZONES.map(z => (
-                <button
-                  key={z.id}
-                  onClick={() => setZone(z.id)}
-                  className={`h-11 rounded-xl border text-xs cursor-pointer leading-tight ${zone === z.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"}`}
-                >
-                  {z.label}
-                  <span className="block num text-[11px] text-ink/50 font-medium">{formatTaka(z.fee)}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <label className={label}>
-              {isBn ? "Sika a kɔmafoɔ no bɛgye (COD)" : "Cash the courier collects (COD)"} <span className="font-normal text-ink/40">({isBn ? "0 sɛ wɔatua" : "0 if prepaid"})</span>
-            </label>
-            <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
-              <input type="number" min="0" step="any" value={codAmount} onChange={e => setCodAmount(e.target.value)} placeholder="0" className={`${field} num pl-7`} />
-            </div>
+          <button type="button" onClick={() => setPicking("area")} className="flex items-center justify-between gap-3 w-full h-[47px] text-left cursor-pointer">
+            <span className="text-sm text-ink/55 truncate">
+              {courierName(courier)} · {zone.label}
+            </span>
+            <span className="num flex items-center gap-1.5 flex-shrink-0">
+              {formatTaka(zone.fee)}
+              <ChevronRight size={16} strokeWidth={1.8} className="text-ink/35" aria-hidden />
+            </span>
+          </button>
+          <div className="h-[47px] flex border-b border-transparent focus-within:border-em-700 focus-within:shadow-[0_1px_0_0_var(--color-em-700)]">
+            <BareInput value={destination} onChange={setDestination} name={isBn ? "Kɔ he" : "Deliver to"} className="flex-1" />
           </div>
         </div>
-      </BottomSheet>
-    </PlainPage>
+      </div>
+      <Words fit value={courier} onChange={setCourier} items={COURIERS.map(c => ({ id: c.id, label: c.name }))} />
+      <Row label={isBn ? "Tɔn" : "Sale"} onClick={() => setPicking("sale")}>
+        {sale ? sale.invoiceNo : <span className="text-ink/35">{isBn ? "Fa ka ho" : "Add"}</span>}
+      </Row>
+      <PersonLine
+        name={name}
+        phone={phone}
+        onName={setName}
+        onPhone={setPhone}
+        namePlaceholder={isBn ? "Otɔfoɔ" : "Customer"}
+        phonePlaceholder={isBn ? "Fon" : "Phone"}
+      />
+      <Field label={isBn ? "Sika a kɔmafoɔ no bɛgye" : "Cash to collect"} value={cash} onChange={setCash} money end />
+    </PlainSheet>
   );
 }

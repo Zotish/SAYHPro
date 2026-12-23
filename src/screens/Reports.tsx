@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Printer, Download, Check, ChevronRight, MoreVertical } from "lucide-react";
+import { Printer, Download, Check, ChevronRight, MoreVertical, Landmark, Smartphone } from "lucide-react";
 import { useApp, paymentLabel } from "../context/AppContext";
 import { toast } from "../components/Toast";
 import PerformancePanel from "../components/PerformancePanel";
@@ -10,6 +10,7 @@ import { buildProfitAndLoss } from "../utils/financialStatements";
 import { REPORTS_TAB_KEY } from "../components/LimitAlertPopup";
 import BottomSheet from "../components/BottomSheet";
 import PlainPage, { BarRow, plain } from "../components/PlainPage";
+import PlainSheet, { Field, Hero, Part, Row, Tap, greenLink, mainButton } from "../components/SheetKit";
 import { shortName } from "../utils/avatar";
 import {
   summarizeCashDiscounts,
@@ -215,8 +216,6 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
   // Tax records state
   const [taxRecords, setTaxRecords] = useState<TaxMonthRecord[]>(initialTaxRecords);
   const [selectedTaxMonth, setSelectedTaxMonth] = useState<TaxMonthRecord | null>(null);
-  const [taxPayChannel, setTaxPayChannel] = useState("a-challan");
-  const [taxChallanInput, setTaxChallanInput] = useState("");
 
   // Headline figures (all time). Profit comes from the same books as the statements below.
   const books = useBooks();
@@ -329,33 +328,25 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
     window.print();
   };
 
-  const handleTaxPaymentSubmit = () => {
-    if (!selectedTaxMonth) return;
-
-    const generatedChallan = taxChallanInput || `GRA-${Date.now().toString().slice(-7)}`;
-
+  const markTaxPaid = (rec: TaxMonthRecord, paymentMethod?: string, reference?: string) => {
     setTaxRecords(prev =>
       prev.map(t =>
-        t.id === selectedTaxMonth.id
+        t.id === rec.id
           ? {
               ...t,
               status: "paid",
-              challanNo: generatedChallan,
+              challanNo: reference,
               paidDate: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-              paymentMethod: taxPayChannel === "a-challan" ? "GRA Ghana.gov Portal" : "MTN MoMo GRA e-Payment",
+              paymentMethod,
             }
           : t
       )
     );
-
     setSelectedTaxMonth(null);
-    setTaxChallanInput("");
     toast({
       type: "success",
       title: isBn ? "Takisi Tua No Akɔ Pɛpɛɛpɛ!" : "Tax Payment Recorded!",
-      message: isBn
-        ? `Challan Nɔma ${generatedChallan} akɔ GRA nhyehyɛeɛ mu pɛpɛɛpɛ.`
-        : `Reference ${generatedChallan} linked to your GRA VAT return.`,
+      message: `${isBn ? rec.monthBn : rec.month} VAT · ${formatTaka(rec.netPayable)}`,
     });
   };
 
@@ -451,29 +442,23 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
   );
 
   // ---------------- One VAT return (sheet) ----------------
-  const openReturn = (rec: TaxMonthRecord) => {
-    setTaxChallanInput("");
-    setTaxPayChannel("a-challan");
-    setSelectedTaxMonth(rec);
-  };
-  const taxSheet = (
+  const openReturn = (rec: TaxMonthRecord) => setSelectedTaxMonth(rec);
+  const taxSheet = selectedTaxMonth?.status === "due" ? (
+      <PayVatSheet
+        isBn={isBn}
+        month={selectedTaxMonth}
+        onClose={() => setSelectedTaxMonth(null)}
+        onPaid={(way, reference) => markTaxPaid(selectedTaxMonth, way, reference)}
+      />
+  ) : (
       <BottomSheet
         open={!!selectedTaxMonth}
         onClose={() => setSelectedTaxMonth(null)}
         title={selectedTaxMonth ? (isBn ? `${selectedTaxMonth.monthBn} ${selectedTaxMonth.year}` : `${selectedTaxMonth.month} ${selectedTaxMonth.year}`) : ""}
         footer={
-          selectedTaxMonth?.status === "due" ? (
-            <button
-              onClick={handleTaxPaymentSubmit}
-              className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Check size={18} /> {isBn ? "Kyerɛw sɛ woatua" : "Record payment"} · <span className="num">{formatTaka(selectedTaxMonth.netPayable)}</span>
-            </button>
-          ) : (
-            <button onClick={() => setSelectedTaxMonth(null)} className="w-full h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
-              {isBn ? "To mu" : "Close"}
-            </button>
-          )
+          <button onClick={() => setSelectedTaxMonth(null)} className="w-full h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
+            {isBn ? "To mu" : "Close"}
+          </button>
         }
       >
         {selectedTaxMonth && (
@@ -488,58 +473,24 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
               {line(isBn ? "Input VAT a ɛsan ba" : "Input VAT credit", `−${formatTaka(selectedTaxMonth.inputRebate)}`, { muted: true })}
             </div>
 
-            {selectedTaxMonth.status === "paid" ? (
-              <div className="rounded-xl bg-nv-50 border border-nv-200 px-3.5 py-3 space-y-1 text-sm">
-                <div className="flex justify-between gap-3">
-                  <span className="text-ink/55">{isBn ? "Wɔatua" : "Paid on"}</span>
-                  <span className="text-ink font-medium">{selectedTaxMonth.paidDate}</span>
-                </div>
+            <div className="rounded-xl bg-nv-50 border border-nv-200 px-3.5 py-3 space-y-1 text-sm">
+              <div className="flex justify-between gap-3">
+                <span className="text-ink/55">{isBn ? "Wɔatua" : "Paid on"}</span>
+                <span className="text-ink font-medium">{selectedTaxMonth.paidDate}</span>
+              </div>
+              {selectedTaxMonth.paymentMethod ? (
                 <div className="flex justify-between gap-3">
                   <span className="text-ink/55">{isBn ? "Kwan" : "Via"}</span>
                   <span className="text-ink font-medium text-right">{selectedTaxMonth.paymentMethod}</span>
                 </div>
+              ) : null}
+              {selectedTaxMonth.challanNo ? (
                 <div className="flex justify-between gap-3">
                   <span className="text-ink/55">{isBn ? "Nɔma" : "Reference"}</span>
                   <span className="num text-ink font-medium">{selectedTaxMonth.challanNo}</span>
                 </div>
-              </div>
-            ) : (
-              <>
-                <div>
-                  <label className="block text-xs font-semibold text-ink/70 mb-1.5">{isBn ? "Wotuaa wɔ he" : "Paid through"}</label>
-                  <div className="grid grid-cols-2 gap-2">
-                    {[
-                      { id: "a-challan", label: "GRA portal" },
-                      { id: "bkash", label: "MTN MoMo" },
-                    ].map(ch => (
-                      <button
-                        key={ch.id}
-                        onClick={() => setTaxPayChannel(ch.id)}
-                        className={`h-9 rounded-xl border text-xs cursor-pointer ${taxPayChannel === ch.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"}`}
-                      >
-                        {ch.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-ink/70 mb-1.5">
-                    {isBn ? "Akatua nɔma" : "Payment reference"} <span className="font-normal text-ink/40">({isBn ? "sɛ ɛwɔ hɔ" : "optional"})</span>
-                  </label>
-                  <input
-                    value={taxChallanInput}
-                    onChange={e => setTaxChallanInput(e.target.value)}
-                    placeholder="e.g. GRA-CHL-9982710"
-                    className="w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
-                  />
-                </div>
-                <p className="text-xs text-ink/45">
-                  {isBn
-                    ? "Tua wɔ GRA anaa MoMo so kan, na afei kyerɛw ha."
-                    : "Pay on the GRA portal or MoMo first, then record it here so your books match."}
-                </p>
-              </>
-            )}
+              ) : null}
+            </div>
           </div>
         )}
       </BottomSheet>
@@ -939,5 +890,77 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
         </div>
       </BottomSheet>
     </PlainPage>
+  );
+}
+
+/** Where GRA takes VAT payments: its online portal, and its own code for mobile money. */
+const GRA_WAYS = [
+  { id: "portal", label: "GRA portal", icon: Landmark, saved: "GRA Ghana.gov Portal", open: () => window.open("https://etax.gra.gov.gh", "_blank", "noopener") },
+  { id: "momo", label: "MTN MoMo", code: "*222#", icon: Smartphone, saved: "MTN MoMo GRA e-Payment", open: () => window.location.assign("tel:*222%23") },
+];
+
+/** One month's VAT: pay it outside the app first, then note it down here. */
+function PayVatSheet({ month, isBn, onClose, onPaid }: { month: TaxMonthRecord; isBn: boolean; onClose: () => void; onPaid: (way?: string, reference?: string) => void }) {
+  const { formatTaka } = useApp();
+  const [way, setWay] = useState<string | null>(null);
+  const [reference, setReference] = useState("");
+  const [details, setDetails] = useState(false);
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      onBack={details ? () => setDetails(false) : undefined}
+      title={`${isBn ? month.monthBn : month.month} VAT`}
+      footer={
+        details ? undefined : (
+          <button onClick={() => onPaid(GRA_WAYS.find(w => w.id === way)?.saved, reference.trim() || undefined)} className={mainButton}>
+            {isBn ? "Kyerɛw sɛ woatua" : "Mark as paid"}
+          </button>
+        )
+      }
+    >
+      {details ? (
+        <>
+          <Row label={isBn ? "Tɔn" : "Sales"}>{formatTaka(month.turnover)}</Row>
+          <Row label="Output VAT">{formatTaka(month.outputVat)}</Row>
+          <Row label={isBn ? "Input VAT a ɛsan ba" : "Input VAT credit"}>−{formatTaka(month.inputRebate)}</Row>
+          <Row label={isBn ? "Ɛsɛ sɛ wotua" : "To pay"} sum end>
+            {formatTaka(month.netPayable)}
+          </Row>
+        </>
+      ) : (
+        <>
+          <Hero
+            end
+            label={isBn ? "Ɛsɛ sɛ wotua" : "To pay"}
+            right={
+              <button type="button" onClick={() => setDetails(true)} className={greenLink}>
+                {isBn ? "Hwɛ mu" : "Details"}
+              </button>
+            }
+          >
+            {formatTaka(month.netPayable)}
+          </Hero>
+          <Part>1 · {isBn ? "Tua" : "Pay"}</Part>
+          {GRA_WAYS.map(w => (
+            <Tap
+              key={w.id}
+              label={w.label}
+              icon={w.icon}
+              note={w.code}
+              on={way === w.id}
+              go={way !== w.id}
+              onClick={() => {
+                setWay(w.id);
+                w.open();
+              }}
+            />
+          ))}
+          <Part>2 · {isBn ? "Kora" : "Save"}</Part>
+          <Field label={isBn ? "Akatua nɔma" : "Reference"} value={reference} onChange={setReference} placeholder={isBn ? "Fa ka ho" : "Add"} end />
+        </>
+      )}
+    </PlainSheet>
   );
 }
