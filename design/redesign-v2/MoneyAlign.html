@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Money column alignment</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="base.css">
+<style>
+.board { width: 1240px; height: auto; padding: 40px 40px 48px; }
+.grid { grid-template-columns: repeat(3, 360px); align-items: start; }
+.card2 { border: 1px solid #E5E7EB; border-radius: 20px; padding: 20px 22px; }
+.ln2 { display: flex; align-items: baseline; gap: 12px; padding: 11px 0; font-size: 16px; }
+.ln2 + .ln2 { border-top: 1px solid #F1F2F4; }
+.ln2 .k { color: #6B7280; font-size: 14px; flex: 1; white-space: nowrap; }
+.amt2 { font-variant-numeric: tabular-nums; font-weight: 500; white-space: nowrap; }
+.col-left .amt2 { width: 150px; text-align: left; }
+.col-right .amt2 { width: 150px; text-align: right; }
+.col-dec .amt2 { width: 150px; text-align: right; display: flex; justify-content: flex-end; }
+.col-dec .ced { text-align: right; }
+.col-dec .pes { width: 34px; text-align: left; color: #111827; }
+.soon { color: #9CA3AF; }
+.soon .amt2, .soon .pes { color: #9CA3AF; }
+.note2 { font-size: 13px; color: #6B7280; margin-top: 14px; line-height: 1.5; }
+.good { color: #15803D; font-weight: 500; }
+.bad { color: #B45309; font-weight: 500; }
+.rule { position: absolute; }
+.wrap { position: relative; }
+.cap b { color: #111827; }
+h1 small { font-size: 15px; font-weight: 400; color: #6B7280; }
+</style>
+</head>
+<body>
+<div class="board">
+<h1>The money column · where should it line up? <small>— the last row is a bigger number, the way it would come later</small></h1>
+<div class="grid">
+
+<div>
+<div class="cap">Left start — every amount begins at the same place</div>
+<div class="card2 col-left">
+  <div class="ln2"><span class="k">Cash drawer</span><span class="amt2">₵5,160</span></div>
+  <div class="ln2"><span class="k">MoMo</span><span class="amt2">₵13,033.50</span></div>
+  <div class="ln2"><span class="k">Bank</span><span class="amt2">₵57,785</span></div>
+  <div class="ln2 soon"><span class="k">Bank, a year on</span><span class="amt2">₵123,456.78</span></div>
+</div>
+<div class="note2"><span class="bad">The place values slide.</span> The cedis unit of each amount — 0, 3, 5, 6 — sits in a different column on every line, so no two amounts can be compared by eye.</div>
+</div>
+
+<div>
+<div class="cap">Right edge — what the app does now</div>
+<div class="card2 col-right">
+  <div class="ln2"><span class="k">Cash drawer</span><span class="amt2">₵5,160</span></div>
+  <div class="ln2"><span class="k">MoMo</span><span class="amt2">₵13,033.50</span></div>
+  <div class="ln2"><span class="k">Bank</span><span class="amt2">₵57,785</span></div>
+  <div class="ln2 soon"><span class="k">Bank, a year on</span><span class="amt2">₵123,456.78</span></div>
+</div>
+<div class="note2"><span class="bad">Nearly right.</span> Tens stack under tens — but only on the lines with no pesewas. The ".50" pushes its cedis one column left, so 13,033 does not sit under 57,785.</div>
+</div>
+
+<div>
+<div class="cap"><b>Decimal point — cedis one side, pesewas the other</b></div>
+<div class="card2 col-dec">
+  <div class="ln2"><span class="k">Cash drawer</span><span class="amt2"><span class="ced">₵5,160</span><span class="pes"></span></span></div>
+  <div class="ln2"><span class="k">MoMo</span><span class="amt2"><span class="ced">₵13,033</span><span class="pes">.50</span></span></div>
+  <div class="ln2"><span class="k">Bank</span><span class="amt2"><span class="ced">₵57,785</span><span class="pes"></span></span></div>
+  <div class="ln2 soon"><span class="k">Bank, a year on</span><span class="amt2"><span class="ced">₵123,456</span><span class="pes">.78</span></span></div>
+</div>
+<div class="note2"><span class="good">Every digit in its own column.</span> The pesewas keep their slot even when a line has none, and a longer number grows leftwards into the room the label gives up — the column itself never moves.</div>
+</div>
+
+</div>
+</div>
+</body>
+</html>
