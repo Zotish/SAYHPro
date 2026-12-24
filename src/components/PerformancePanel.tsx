@@ -7,7 +7,8 @@ import BottomSheet from "./BottomSheet";
 import CustomPeriodSheet, { daysText } from "./CustomPeriodSheet";
 import { daysInRange, rangeText } from "./DateRangeCalendar";
 import { lastDays, periodRange, type Period } from "./PeriodSheet";
-import { HBar, Seg, plain } from "./PlainPage";
+import PeriodWords from "./PeriodWords";
+import { HBar, Seg, UTabs, plain } from "./PlainPage";
 import {
   ComparisonPreset,
   ImprovementMetric,
@@ -20,7 +21,7 @@ import { useBooks } from "../context/useBooks";
 
 interface PerformancePanelProps {
   lang: "en" | "bn";
-  /** On its own screen the period chooser is an icon in the phone app bar; inside Reports it is a line with a link. */
+  /** On its own screen the period chooser is an icon in the phone app bar; inside Reports it is a row of words, as on the statements. */
   periodInBar?: boolean;
 }
 
@@ -30,8 +31,8 @@ const PRESETS: Array<{ id: PresetId; label: string; labelBn: string; short: stri
   { id: "month", label: "This month vs last month", labelBn: "Bosome yi vs nea atwam", short: "Month", shortBn: "Bosome" },
   { id: "30days", label: "Last 30 days vs 30 before", labelBn: "Nna 30", short: "30 days", shortBn: "Nna 30" },
   { id: "quarter", label: "Last 90 days vs 90 before", labelBn: "Nna 90", short: "90 days", shortBn: "Nna 90" },
-  { id: "year", label: "This year vs last year", labelBn: "Afe yi vs afe a atwam", short: "Year", shortBn: "Afe" },
-  { id: "custom", label: "Custom", labelBn: "Wo ankasa", short: "Custom", shortBn: "Foforɔ" },
+  { id: "year", label: "This year vs last year", labelBn: "Afe yi vs afe a atwam", short: "Year", shortBn: "Afe yi" },
+  { id: "custom", label: "Custom", labelBn: "Wo ankasa", short: "Custom", shortBn: "Pɔtee" },
 ];
 
 const METRICS: Array<{ id: ImprovementMetric; label: string; labelBn: string }> = [
@@ -83,6 +84,7 @@ export default function PerformancePanel({ lang, periodInBar = false }: Performa
   );
 
   const metricLabel = METRICS.find(m => m.id === metric)!;
+  const metrics = METRICS.map(m => ({ id: m.id, label: isBn ? m.labelBn : m.label }));
   const prevValue = metric === "revenue" ? previous.revenue : metric === "grossProfit" ? previous.grossProfit : previous.netProfit;
 
   // `own`: a per-sale figure, drawn against its own pair instead of the period's totals
@@ -105,6 +107,14 @@ export default function PerformancePanel({ lang, periodInBar = false }: Performa
   const customDays = daysInRange(custom.from, custom.to);
   const customText = rangeText(custom.from, custom.to) + (isBn ? "" : customDays === 1 ? " vs the day before" : ` vs ${customDays} days before`);
   const periodText = preset === "custom" ? customText : isBn ? presetInfo.labelBn : presetInfo.label;
+  // Inside Reports: how the chosen word reads, and the days it is compared with
+  const wordOn: Partial<Record<PresetId, string>> = {
+    month: new Date().toLocaleDateString("en-GB", { month: "long" }),
+    year: String(new Date().getFullYear()),
+    custom: daysText(custom, isBn),
+  };
+  const shown = rangeText(ranges.current.start, ranges.current.end - 1);
+  const before = `vs ${rangeText(ranges.previous.start, ranges.previous.end - 1)}`;
   // Steps are drawn against the largest one
   const topLever = Math.max(1, ...plan.levers.map(l => l.amount));
   // "Now vs before": the three the owner looks at first, the rest behind "See all"
@@ -125,7 +135,7 @@ export default function PerformancePanel({ lang, periodInBar = false }: Performa
 
   return (
     <>
-      {/* Period: an icon in the app bar on its own screen, a line with a link when it sits inside Reports */}
+      {/* The figure to look at, and the period: an icon in the app bar on its own screen, words under the tabs inside Reports */}
       {periodInBar ? (
         <>
           {barEl && createPortal(periodButton, barEl)}
@@ -135,17 +145,21 @@ export default function PerformancePanel({ lang, periodInBar = false }: Performa
               {isBn ? "Sesa" : "Change"}
             </button>
           </div>
+          <Seg items={metrics} value={metric} onChange={setMetric} />
         </>
       ) : (
-        <div className="flex items-center justify-between gap-3 text-[13px] font-medium">
-          <span className="text-ink/55 min-w-0 truncate">{periodText}</span>
-          <button onClick={() => setChoosing("period")} className={`${plain.link} flex-shrink-0`}>
-            {isBn ? "Sesa" : "Change"}
-          </button>
-        </div>
+        <>
+          <UTabs fit className={plain.edge} items={metrics} value={metric} onChange={setMetric} />
+          <PeriodWords
+            isBn={isBn}
+            items={PRESETS.map(p => ({ id: p.id, label: isBn ? p.shortBn : p.short, on: wordOn[p.id] }))}
+            value={preset}
+            onChange={id => (id === "custom" ? setChoosing("custom") : setPreset(id))}
+            dates={preset === "custom" ? `${shown} ${before}` : before}
+            onPaper={`${shown} ${before}`}
+          />
+        </>
       )}
-
-      <Seg items={METRICS.map(m => ({ id: m.id, label: isBn ? m.labelBn : m.label }))} value={metric} onChange={setMetric} />
 
       {/* Where it stands, and where it should get to */}
       <div className="grid grid-cols-2 gap-2">
@@ -264,7 +278,7 @@ export default function PerformancePanel({ lang, periodInBar = false }: Performa
             setChoosing(null);
           }}
           onClose={() => setChoosing(null)}
-          onBack={() => setChoosing("period")}
+          onBack={periodInBar ? () => setChoosing("period") : undefined}
         />
       )}
 

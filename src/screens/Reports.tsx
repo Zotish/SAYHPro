@@ -589,7 +589,7 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
 
       {/* ---------------- Compare (Feature 7) ---------------- */}
       {activeTab === "comparison" && (
-        <div className={`${card} px-4 sm:px-6 py-4 sm:py-5 flex flex-col gap-5 max-w-2xl`}>
+        <div className="flex flex-col gap-5">
           <PerformancePanel lang={lang} />
         </div>
       )}

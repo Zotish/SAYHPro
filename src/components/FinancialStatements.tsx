@@ -6,6 +6,7 @@ import { useBooks } from "../context/useBooks";
 import BottomSheet from "./BottomSheet";
 import CustomPeriodSheet, { daysText } from "./CustomPeriodSheet";
 import { lastDays, type Period } from "./PeriodSheet";
+import PeriodWords, { underTabs } from "./PeriodWords";
 import { BarRow, UTabs, plain } from "./PlainPage";
 import {
   buildProfitAndLoss,
@@ -395,21 +396,15 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
     { id: "balance", en: "Balance sheet", bn: "Gyinabea" },
     { id: "cash", en: "Cash flow", bn: "Sika akɔneaba" },
   ];
-  /** `on`: how the word reads while its period shows, so it is plain which month or year that is. */
-  const PERIODS: Array<{ id: StatementPeriod; en: string; bn: string; on?: string }> = [
-    { id: "month", en: "Month", bn: "Bosome", on: monthName(0) },
+  const PERIODS: Array<{ id: StatementPeriod; label: string; on?: string }> = [
+    { id: "month", label: isBn ? "Bosome" : "Month", on: monthName(0) },
     // In Twi by its name from the start: "Bosome a atwam" is too long for this row on a phone
-    { id: "lastMonth", en: "Last month", bn: monthName(1), on: monthName(1) },
-    { id: "year", en: "Year", bn: "Afe yi", on: String(new Date().getFullYear()) },
-    { id: "all", en: "All", bn: "Nyinaa" },
-    { id: "custom", en: "Custom", bn: "Pɔtee", on: daysText(custom, isBn) },
+    { id: "lastMonth", label: isBn ? monthName(1) : "Last month", on: monthName(1) },
+    { id: "year", label: isBn ? "Afe yi" : "Year", on: String(new Date().getFullYear()) },
+    { id: "all", label: isBn ? "Nyinaa" : "All" },
+    { id: "custom", label: isBn ? "Pɔtee" : "Custom", on: daysText(custom, isBn) },
   ];
-  /** The line right under the tabs: what the statement below covers. */
-  const underTabs = "num -mt-3.5 -mb-1 h-10 flex items-center text-[13px]";
-  /**
-   * The periods as words in a row, as on Home. `since` is the first day when the books start later than the period does.
-   * The words do not tell that day, nor which days were picked, so those stand under them. On paper the period's name does.
-   */
+  /** `since`: the first day, when the books start later than the period does. */
   const periodRow = (since: number | null = null) => {
     const from = since ?? range?.start ?? 0;
     const dates =
@@ -419,27 +414,14 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
           ? `${isBn ? "Firi" : "Since"} ${dayFmt(since)}`
           : null;
     return (
-      <>
-        <div className={`${underTabs} justify-between gap-2 overflow-x-auto no-scrollbar print:hidden`} role="tablist" aria-label={isBn ? "Bere" : "Period"}>
-          {PERIODS.map(p => {
-            const on = p.id === period;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                role="tab"
-                aria-selected={on}
-                onClick={() => (p.id === "custom" ? setSheet("custom") : setPeriod(p.id))}
-                className={`h-full whitespace-nowrap cursor-pointer ${on ? "text-ink font-medium" : "text-ink/55 hover:text-ink"}`}
-              >
-                {(on && p.on) || (isBn ? p.bn : p.en)}
-              </button>
-            );
-          })}
-        </div>
-        {dates && <div className="num mt-1 text-[13px] text-ink/55 print:hidden">{dates}</div>}
-        <div className="hidden print:block num text-[13px] text-ink/55">{dates ?? periodLabel}</div>
-      </>
+      <PeriodWords
+        isBn={isBn}
+        items={PERIODS}
+        value={period}
+        onChange={id => (id === "custom" ? setSheet("custom") : setPeriod(id))}
+        dates={dates}
+        onPaper={dates ?? periodLabel}
+      />
     );
   };
   const seg = (active: boolean) =>
