@@ -1,7 +1,8 @@
-import { useState, useEffect } from "react";
+import { Fragment, useState, useEffect } from "react";
 import Layout from "./components/Layout";
 import { ToastProvider } from "./components/Toast";
 import { AppProvider, useApp } from "./context/AppContext";
+import { StopProvider, useTrail } from "./context/Trail";
 
 import Login from "./screens/Login";
 import Onboarding from "./screens/Onboarding";
@@ -84,42 +85,20 @@ function MainApp() {
     clearSession();
     setAppState("login");
   };
-  const [screenRaw, setScreenRaw] = useState<Screen>(() => {
+  // Every page opened is a stop on a trail, so "back" returns to where it was opened from, as it was left
+  const { here, canGoBack, openPage, openView, goBack, setMoreOpen } = useTrail<Screen>(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const urlScreen = params.get("screen");
       if (urlScreen) return urlScreen as Screen;
     }
     return "dashboard";
-  });
-  // A plain history stack so every screen can offer a real "back", not just
-  // "return to home" — every setScreen call that actually changes screen
-  // pushes the screen it left.
-  const [screenHistory, setScreenHistory] = useState<Screen[]>([]);
+  }, "dashboard");
+  const screenRaw = here.screen;
   const isMobile = useIsMobile();
 
-  // One customer or supplier the next screen should open straight away (Home's "Collect" and "Pay" rows)
-  const [focusId, setFocusId] = useState<number | null>(null);
-
-  const setScreen = (s: string, focus?: number) => {
-    const next = s as Screen;
-    if (next === screenRaw) return;
-    setFocusId(typeof focus === "number" ? focus : null);
-    setScreenHistory(h => [...h, screenRaw]);
-    setScreenRaw(next);
-  };
-
-  const goBack = () => {
-    setFocusId(null);
-    setScreenHistory(h => {
-      if (h.length === 0) {
-        setScreenRaw("dashboard");
-        return h;
-      }
-      setScreenRaw(h[h.length - 1]);
-      return h.slice(0, -1);
-    });
-  };
+  /** `focus`: one customer or supplier the page should open straight away */
+  const setScreen = (s: string, focus?: number) => openPage(s as Screen, focus);
 
   // Every view below gets the limit popup on top (Sell included)
   const renderBody = () => {
@@ -128,8 +107,8 @@ function MainApp() {
     return (
       <CustomerStorefront
         lang={lang}
-        onBack={screenHistory.length > 0 ? goBack : () => setScreen("website")}
-        previewMode={screenHistory.length > 0}
+        onBack={canGoBack ? goBack : () => setScreen("website")}
+        previewMode={canGoBack}
       />
     );
   }
@@ -170,8 +149,8 @@ function MainApp() {
   // Full-page mobile / invoice screens (if viewed standalone)
   if (screenRaw === "invoice") {
     return (
-      <Layout currentScreen={screenRaw} setScreen={setScreen} onLogout={logout} onBack={goBack}>
-        <Invoice lang={lang} setScreen={setScreen} onBack={goBack} />
+      <Layout currentScreen={screenRaw} setScreen={setScreen} onLogout={logout} onBack={goBack} moreOpen={here.moreOpen} setMoreOpen={setMoreOpen}>
+        <Invoice key={here.id} lang={lang} setScreen={setScreen} onBack={goBack} />
       </Layout>
     );
   }
@@ -187,7 +166,7 @@ function MainApp() {
   // doubling up on chrome. Desktop keeps the wide analytics dashboard.
   if (screenRaw === "mobile-dashboard" || (screenRaw === "dashboard" && isMobile)) {
     return (
-      <MobileDashboard lang={lang} setScreen={setScreen} />
+      <MobileDashboard key={here.id} lang={lang} setScreen={setScreen} moreOpen={here.moreOpen} setMoreOpen={setMoreOpen} />
     );
   }
 
@@ -203,13 +182,13 @@ function MainApp() {
       case "inventory":
         return <Inventory lang={lang} onBack={goBack} />;
       case "dues":
-        return <CustomerDue lang={lang} setScreen={setScreen} onBack={goBack} focusId={focusId ?? undefined} />;
+        return <CustomerDue lang={lang} setScreen={setScreen} onBack={goBack} focusId={here.focus} />;
       case "customerdetail":
         return <CustomerDue lang={lang} showDetail setScreen={setScreen} onBack={goBack} />;
       case "customers":
         return <Customers lang={lang} setScreen={setScreen} onBack={goBack} />;
       case "suppliers":
-        return <Suppliers lang={lang} setScreen={setScreen} onBack={goBack} focusId={focusId ?? undefined} />;
+        return <Suppliers lang={lang} setScreen={setScreen} onBack={goBack} focusId={here.focus} />;
       case "purchases":
         return <Purchases lang={lang} setScreen={setScreen} onBack={goBack} />;
       case "expenses":
@@ -241,7 +220,7 @@ function MainApp() {
       case "alerts":
         return <MonitoringAlerts lang={lang} setScreen={setScreen} onBack={goBack} />;
       case "messages":
-        return <Messaging lang={lang} setScreen={setScreen} />;
+        return <Messaging lang={lang} setScreen={setScreen} onBack={goBack} />;
       case "advisory":
         return <BuyAdvisory lang={lang} setScreen={setScreen} onBack={goBack} />;
       case "stockvelocity":
@@ -266,15 +245,15 @@ function MainApp() {
   };
 
   return (
-    <Layout currentScreen={screenRaw} setScreen={setScreen} onLogout={logout} onBack={goBack}>
-      {renderScreen()}
+    <Layout currentScreen={screenRaw} setScreen={setScreen} onLogout={logout} onBack={goBack} moreOpen={here.moreOpen} setMoreOpen={setMoreOpen}>
+      <Fragment key={here.id}>{renderScreen()}</Fragment>
     </Layout>
   );
   };
 
   return (
     <>
-      {renderBody()}
+      <StopProvider value={{ kept: here.kept, openView }}>{renderBody()}</StopProvider>
       {appState === "app" && <LimitAlertPopup setScreen={setScreen} />}
       {appState === "app" && screenRaw !== "storefront" && <PWAInstallPrompt lang={lang} />}
     </>

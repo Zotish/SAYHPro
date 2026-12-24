@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Phone, Check, ChevronRight } from "lucide-react";
 import { useApp, CourierParcel } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
 import PlainPage, { Seg, plain } from "../components/PlainPage";
 import PlainSheet, { BareInput, Field, PersonLine, Row, Words, mainButton, rawAmount } from "../components/SheetKit";
@@ -48,7 +49,7 @@ export default function DeliveryAggregator({ lang }: DeliveryAggregatorProps) {
   const { courierParcels, updateParcelStatus, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
-  const [filter, setFilter] = useState<"active" | "delivered" | "returned" | "all">("active");
+  const [filter, setFilter] = useKept<"active" | "delivered" | "returned" | "all">("delivery.filter", "active");
   const [openId, setOpenId] = useState<string | null>(null);
 
   const [showBook, setShowBook] = useState(false);

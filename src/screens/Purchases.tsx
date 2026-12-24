@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Plus, Search, ChevronRight, Check, X } from "lucide-react";
 import { useApp, PriceChange, Purchase, cleanProductName } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import { priceForMargin, productMarginHistory } from "../utils/erpCalculations";
 import BottomSheet from "../components/BottomSheet";
 import { dayStart, shortDay } from "../components/DateRangeCalendar";
@@ -51,13 +52,13 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
   const [draft, setDraft] = useState<{ supplier: string; lines: Line[] } | null>(null);
 
   // ---- Lists ----
-  const [search, setSearch] = useState("");
-  const [searching, setSearching] = useState(false);
-  const [showAll, setShowAll] = useState(false);
+  const [search, setSearch] = useKept("purchases.search", "");
+  const [searching, setSearching] = useState(!!search);
+  const [showAll, setShowAll] = useKept("purchases.all", false);
   // The phone app bar's slot for this page's own icons
   const [barEl, setBarEl] = useState<HTMLElement | null>(null);
   useEffect(() => setBarEl(document.getElementById("mobile-bar-actions")), []);
-  const [statusFilter, setStatusFilter] = useState<"all" | "unpaid" | "paid">("all");
+  const [statusFilter, setStatusFilter] = useKept<"all" | "unpaid" | "paid">("purchases.filter", "all");
   const [openOrderId, setOpenOrderId] = useState<string | null>(null);
   // Products whose buying cost changed with the last purchase → offer new selling prices
   const [priceChanges, setPriceChanges] = useState<PriceChange[]>([]);
@@ -131,7 +132,7 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
         value={search}
         onChange={e => setSearch(e.target.value)}
         type="text"
-        autoFocus={searching}
+        autoFocus={searching && !search}
         aria-label={isBn ? "Hwehwɛ" : "Search"}
         placeholder={isBn ? "Hwehwɛ agorɔfoɔ anaa order" : "Search supplier or order no."}
         className="w-full h-[46px] pl-10 pr-3 text-[15px] bg-white border border-nv-200 rounded-xl placeholder:text-ink/40 focus:border-ink focus:outline-hidden focus:shadow-none!"

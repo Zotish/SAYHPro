@@ -1,12 +1,14 @@
 import { useState, useRef, useEffect } from "react";
 import { Search, Send, Phone, ArrowLeft, CheckCheck } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import { UTabs, plain } from "../components/PlainPage";
 
 interface MessagingProps {
   lang: "en" | "bn";
   setScreen: (s: string) => void;
   initialChatId?: string;
+  onBack: () => void;
 }
 
 interface Message {
@@ -184,20 +186,20 @@ const defaultConversations: Conversation[] = [
 export const unreadMessages = (read: string[]) =>
   defaultConversations.reduce((n, c) => n + (read.includes(c.id) ? 0 : c.unreadCount), 0);
 
-export default function Messaging({ lang, setScreen }: MessagingProps) {
+export default function Messaging({ lang, setScreen, onBack }: MessagingProps) {
   const { customers, settings, tNum, formatTaka, messagesRead, markMessagesRead } = useApp();
   const isBn = lang === "bn";
 
   // A conversation opened on an earlier visit stays read
-  const [conversations, setConversations] = useState<Conversation[]>(() =>
+  const [conversations, setConversations] = useKept<Conversation[]>("messages.chats", () =>
     defaultConversations.map(c => (messagesRead.includes(c.id) ? { ...c, unreadCount: 0 } : c))
   );
-  const [activeTab, setActiveTab] = useState<"all" | "customer" | "supplier" | "other">("all");
-  const [activeConvId, setActiveConvId] = useState<string>(defaultConversations[0].id);
-  const [search, setSearch] = useState("");
+  const [activeTab, setActiveTab] = useKept<"all" | "customer" | "supplier" | "other">("messages.tab", "all");
+  const [activeConvId, setActiveConvId] = useKept<string>("messages.chat", defaultConversations[0].id);
+  const [search, setSearch] = useKept("messages.search", "");
   const [inputText, setInputText] = useState("");
-  const [channel, setChannel] = useState<"chat" | "whatsapp" | "sms">(defaultConversations[0].channel);
-  const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [channel, setChannel] = useKept<"chat" | "whatsapp" | "sms">("messages.channel", defaultConversations[0].channel);
+  const [mobileChatOpen, setMobileChatOpen] = useKept("messages.open", false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const activeConv = conversations.find(c => c.id === activeConvId) || conversations[0];
@@ -272,8 +274,8 @@ export default function Messaging({ lang, setScreen }: MessagingProps) {
         <div className={`${mobileChatOpen ? "hidden sm:flex" : "flex"} w-full sm:w-80 md:w-96 border-r border-nv-200 bg-white flex-col flex-shrink-0`}>
           <div className="flex items-center gap-1 px-2 h-14 border-b border-nv-200 bg-white sm:hidden flex-shrink-0">
             <button
-              onClick={() => setScreen("dashboard")}
-              aria-label={isBn ? "San kɔ fie" : "Back to Home"}
+              onClick={onBack}
+              aria-label={isBn ? "San Kɔ Akyi" : "Go back"}
               className="w-10 h-10 rounded-full flex items-center justify-center text-ink active:bg-nv-100 flex-shrink-0 cursor-pointer"
             >
               <ArrowLeft size={20} />

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { useApp, FarmCrop, Sale } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
 import PlainPage, { BarRow, Seg, plain } from "../components/PlainPage";
 import PlainSheet, { AmountInput, Ends, Field, HeroField, Icons, PersonLine, Row, Stack, Words, canType, mainButton } from "../components/SheetKit";
@@ -56,7 +57,7 @@ export default function Farm({ lang }: FarmProps) {
   const { farmCrops, updateFarmCrop, addFarmCost, addFarmHarvest, deleteFarmCrop, accounts, formatTaka, tNum } = useApp();
   const isBn = lang === "bn";
 
-  const [tab, setTab] = useState<"active" | "closed">("active");
+  const [tab, setTab] = useKept<"active" | "closed">("farm.tab", "active");
   const [openId, setOpenId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"none" | "new" | "cost" | "harvest" | "sell">("none");
   const [confirmDelete, setConfirmDelete] = useState(false);

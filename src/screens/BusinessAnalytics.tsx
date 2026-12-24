@@ -2,7 +2,10 @@ import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { BarChart, Bar, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { useApp, cleanProductName, paymentLabel } from "../context/AppContext";
-import PeriodTabs from "../components/PeriodTabs";
+import { useKept } from "../context/Trail";
+import PeriodTabs, { type PeriodChoice } from "../components/PeriodTabs";
+import { periodRange } from "../components/PeriodSheet";
+import { daysInRange, rangeText } from "../components/DateRangeCalendar";
 import BottomSheet from "../components/BottomSheet";
 import DonutBreakdown from "../components/DonutBreakdown";
 import { inRange, recordTime, startOfDay, lastDaysRange, isNonOperationalExpense, itemMatchesProduct, DateRange, saleCost as bookedCost, saleVat } from "../utils/erpCalculations";
@@ -26,11 +29,14 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
   const { sales, products, expenses, tNum, formatTaka } = useApp();
   const books = useBooks();
   const isBn = lang === "bn";
-  const [days, setDays] = useState(7);
+  const [period, setPeriod] = useKept<PeriodChoice>("analytics.period", 7);
   const [sheet, setSheet] = useState<null | "profit" | "items">(null);
 
   const todayStart = startOfDay(new Date()).getTime();
-  const range: DateRange = days === 1 ? { start: todayStart, end: todayStart + DAY } : lastDaysRange(days);
+  // The days picked under "Custom", or null on a usual span
+  const custom = typeof period === "number" ? null : period;
+  const days = typeof period === "number" ? period : daysInRange(period.from, period.to);
+  const range: DateRange = custom ? periodRange(custom) : days === 1 ? { start: todayStart, end: todayStart + DAY } : lastDaysRange(days);
   const prevRange: DateRange = { start: range.start - (range.end - range.start), end: range.start };
   const periodSales = sales.filter(s => inRange(recordTime(s), range));
   const prevSales = sales.filter(s => inRange(recordTime(s), prevRange));
@@ -57,18 +63,22 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
 
 
   // Chart: one bar per day up to a month, one bar per week beyond that.
+  // One day alone is shown at the end of its week.
   const weekly = days > 31;
   const bucket = weekly ? 7 * DAY : DAY;
-  const bars = weekly ? Math.ceil(days / 7) : Math.max(7, days);
-  const lastStart = weekly ? range.end - bucket : todayStart;
+  const bars = weekly ? Math.ceil(days / 7) : custom && days > 1 ? days : Math.max(7, days);
+  const lastStart = range.end - bucket;
   const chartData = Array.from({ length: bars }, (_, idx) => {
-    const start = lastStart - (bars - 1 - idx) * bucket;
+    const from = lastStart - (bars - 1 - idx) * bucket;
+    const end = from + bucket;
+    // The first week of picked days can be a short one
+    const start = weekly ? Math.max(from, range.start) : from;
     const d = new Date(start);
-    const isLast = idx === bars - 1;
+    const isToday = start === todayStart;
     const label = weekly
       ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })
       : bars === 7
-        ? isLast
+        ? isToday
           ? isBn ? "Ɛnnɛ" : "Today"
           : isBn ? TWI_DAYS[d.getDay()] : d.toLocaleDateString("en-US", { weekday: "short" })
         : String(d.getDate());
@@ -76,9 +86,10 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
       key: start,
       label,
       sales: Math.round(
-        sales.filter(s => inRange(recordTime(s), { start, end: start + bucket })).reduce((sum, s) => sum + s.grandTotal, 0)
+        sales.filter(s => inRange(recordTime(s), { start, end })).reduce((sum, s) => sum + s.grandTotal, 0)
       ),
-      isLast,
+      // The dark bar: the one with today in it, or the one day that was picked
+      isLast: idx === bars - 1 && (end > todayStart || days === 1),
     };
   });
 
@@ -167,9 +178,8 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
       {/* Period */}
       <PeriodTabs
         lang={lang}
-        value={days}
-        onChange={setDays}
-        customPresets={[14, 60, 90, 180]}
+        value={period}
+        onChange={setPeriod}
         fullWidth
         options={[
           { days: 1, label: "Today", labelBn: "Ɛnnɛ" },
@@ -226,8 +236,8 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
             {weekly ? (isBn ? "Dapɛn biara tɔn" : "Weekly sales") : isBn ? "Da biara tɔn" : "Daily sales"}
           </h3>
           <span className="text-xs text-ink/50">
-            {weekly
-              ? isBn ? `Dapɛn ${bars} a atwam` : `Last ${bars} weeks`
+            {custom
+              ? rangeText(chartData[0].key, range.end - DAY)
               : isBn ? `Nna ${bars} a atwam` : `Last ${bars} days`}
           </span>
         </div>

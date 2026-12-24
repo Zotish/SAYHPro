@@ -1,8 +1,11 @@
-import { useState, useMemo } from "react";
+import { useMemo } from "react";
 import { Search, ChevronRight } from "lucide-react";
 import { useApp, cleanProductName, cleanProductNameBn } from "../context/AppContext";
-import { calculateStockMovements, StockMovementStatus, recordTime, itemMatchesProduct } from "../utils/erpCalculations";
-import PeriodTabs from "../components/PeriodTabs";
+import { calculateStockMovements, StockMovementStatus, recordTime, itemMatchesProduct, inRange } from "../utils/erpCalculations";
+import { useKept } from "../context/Trail";
+import PeriodTabs, { type PeriodChoice } from "../components/PeriodTabs";
+import { periodRange } from "../components/PeriodSheet";
+import { daysInRange } from "../components/DateRangeCalendar";
 import BottomSheet from "../components/BottomSheet";
 import ProductThumb from "../components/ProductThumb";
 
@@ -32,17 +35,25 @@ export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
   const { products, sales, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
-  const [activePeriodDays, setActivePeriodDays] = useState<number>(30);
-  const [statusFilter, setStatusFilter] = useState<"all" | StockMovementStatus>("all");
-  const [search, setSearch] = useState("");
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [period, setPeriod] = useKept<PeriodChoice>("movement.period", 30);
+  const [statusFilter, setStatusFilter] = useKept<"all" | StockMovementStatus>("movement.status", "all");
+  const [search, setSearch] = useKept("movement.search", "");
+  const [openId, setOpenId] = useKept<number | null>("movement.open", null);
+
+  const activePeriodDays = typeof period === "number" ? period : daysInRange(period.from, period.to);
+  // The days picked under "Custom" count only their own sales; a usual span runs up to now
+  const picked = useMemo(() => (typeof period === "number" ? null : periodRange(period)), [period]);
+  const periodSales = useMemo(() => (picked ? sales.filter(s => inRange(recordTime(s), picked)) : sales), [sales, picked]);
 
   const movementList = useMemo(
     () =>
-      calculateStockMovements({ products, sales, periodDays: activePeriodDays }).sort(
-        (a, b) => b.quantitySold - a.quantitySold || a.productName.localeCompare(b.productName)
-      ),
-    [products, sales, activePeriodDays]
+      calculateStockMovements({
+        products,
+        sales: periodSales,
+        periodDays: activePeriodDays,
+        referenceDate: picked ? new Date(picked.end) : undefined,
+      }).sort((a, b) => b.quantitySold - a.quantitySold || a.productName.localeCompare(b.productName)),
+    [products, periodSales, activePeriodDays, picked]
   );
 
   const filteredList = useMemo(() => {
@@ -62,6 +73,13 @@ export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
 
   const open = openId !== null ? movementList.find(i => i.productId === openId) : undefined;
   const openProduct = open ? products.find(p => p.id === open.productId) : undefined;
+  // The days picked can lie in the past; an item's last sale is still its latest one
+  const lastSaleDate =
+    picked && openProduct
+      ? sales
+          .filter(s => !isNaN(recordTime(s)) && s.items.some(i => itemMatchesProduct(i, openProduct)))
+          .sort((a, b) => recordTime(b) - recordTime(a))[0]?.date
+      : open?.lastSaleDate;
   const r1 = (n: number) => Math.round(n * 10) / 10;
   const nameOf = (en: string, bn?: string) => (isBn && bn ? cleanProductNameBn(bn) : cleanProductName(en));
 
@@ -85,10 +103,10 @@ export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
     const n = Math.ceil(activePeriodDays / step);
     const end = new Date();
     end.setHours(24, 0, 0, 0);
-    const endMs = end.getTime();
+    const endMs = picked ? picked.end : end.getTime();
     const bars = Array.from({ length: n }, (_, k) => {
       const start = endMs - (n - k) * step * DAY;
-      const d = new Date(start);
+      const d = new Date(picked ? Math.max(start, picked.start) : start);
       const label =
         step === 1
           ? d.toLocaleDateString("en-GB", { weekday: "short" })
@@ -97,14 +115,14 @@ export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
             : d.toLocaleDateString("en-GB", { month: "short" });
       return { start, label, qty: 0 };
     });
-    sales.forEach(sale => {
+    periodSales.forEach(sale => {
       const t = recordTime(sale);
       if (isNaN(t) || t < bars[0].start || t >= endMs) return;
       const idx = Math.min(n - 1, Math.floor((t - bars[0].start) / (step * DAY)));
       bars[idx].qty += sale.items.filter(i => itemMatchesProduct(i, openProduct)).reduce((s, i) => s + (i.qty || 0), 0);
     });
     return bars;
-  }, [openProduct, sales, activePeriodDays]);
+  }, [openProduct, periodSales, activePeriodDays, picked]);
   const barMax = Math.max(1, ...openBars.map(b => b.qty));
   const barStep = activePeriodDays <= 14 ? (isBn ? "Da biara" : "Per day") : activePeriodDays <= 120 ? (isBn ? "Dapɛn biara" : "Per week") : isBn ? "Bosome biara" : "Per month";
 
@@ -122,8 +140,8 @@ export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
         <span className="text-sm font-semibold text-ink">{isBn ? "Bere" : "Period"}</span>
         <PeriodTabs
           lang={lang}
-          value={activePeriodDays}
-          onChange={setActivePeriodDays}
+          value={period}
+          onChange={setPeriod}
           options={[
             { days: 7, label: "Week", labelBn: "Dapɛn" },
             { days: 30, label: "Month", labelBn: "Bosome" },
@@ -315,7 +333,7 @@ export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
               {line(isBn ? "Dapɛn biara" : "Per week", `${tNum(open.avgUnitsPerWeek)} ${open.unit}`)}
               {line(isBn ? "Mpɛn a wɔatɔ" : "Times sold", `${tNum(open.timesSold)}× · ${tNum(open.salesPerWeek)}/${isBn ? "dapɛn" : "wk"}`)}
               {open.freeQuantity > 0 && line(isBn ? "Kwa a wɔde maeɛ" : "Given free", `${tNum(open.freeQuantity)} ${open.unit}`)}
-              {line(isBn ? "Tɔn a ɛtwa toɔ" : "Last sale", open.lastSaleDate || (isBn ? "Ɛntɔn da" : "None yet"))}
+              {line(isBn ? "Tɔn a ɛtwa toɔ" : "Last sale", lastSaleDate || (isBn ? "Ɛntɔn da" : "None yet"))}
               {openProduct && line(isBn ? "Tɔn boɔ" : "Sell price", formatTaka(openProduct.sellPrice))}
             </div>
           </div>

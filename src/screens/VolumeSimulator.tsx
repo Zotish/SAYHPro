@@ -2,7 +2,11 @@ import { useMemo, useState } from "react";
 import { Plus, Minus, ChevronRight } from "lucide-react";
 import { useApp, Product, cleanProductName } from "../context/AppContext";
 import { predictVolumeScenario, productSalesRate, VolumeScenarioResult } from "../utils/erpCalculations";
+import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
+import CustomPeriodSheet, { daysText } from "../components/CustomPeriodSheet";
+import { dayStart, daysInRange } from "../components/DateRangeCalendar";
+import type { Period } from "../components/PeriodSheet";
 import PlainPage, { UTabs, plain } from "../components/PlainPage";
 
 interface VolumeSimulatorProps {
@@ -23,6 +27,14 @@ interface ScenarioRow {
 const rowFor = (p: Product, packs: number, key: number): ScenarioRow => {
   const unitsPerPack = Math.max(1, p.packSize || 1);
   return { key, productId: p.id, packs, unitsPerPack, costPerPack: Math.round(p.buyPrice * unitsPerPack * 100) / 100, sellPrice: p.sellPrice };
+};
+
+/** `days` days from today on. */
+const daysAhead = (days: number): Period => {
+  const from = dayStart(Date.now());
+  const to = new Date(from);
+  to.setDate(to.getDate() + days - 1);
+  return { from, to: to.getTime() };
 };
 
 const RISK_TONE: Record<VolumeScenarioResult["risk"], string> = {
@@ -52,15 +64,17 @@ export default function VolumeSimulator({ lang }: VolumeSimulatorProps) {
     return ranked[0]?.p || stocked[0];
   }, [stocked, sales]);
 
-  const [horizon, setHorizon] = useState(14);
-  const [rows, setRows] = useState<ScenarioRow[]>(() =>
+  const [span, setSpan] = useKept<"7" | "14" | "30" | "custom">("volume.span", "14");
+  // The days ahead picked under "Custom": 15 from today until the owner picks their own
+  const [custom, setCustom] = useKept<Period>("volume.custom", () => daysAhead(15));
+  const horizon = span === "custom" ? daysInRange(custom.from, custom.to) : Number(span);
+  const [rows, setRows] = useKept<ScenarioRow[]>("volume.rows", () =>
     starter ? [rowFor(starter, 1, 1), rowFor(starter, 3, 2), rowFor(starter, 6, 3)] : []
   );
   const [editKey, setEditKey] = useState<number | null>(null);
   /** The open sheet changes the item and prices of every scenario, not only one. */
   const [editAll, setEditAll] = useState(false);
-  const [daysOpen, setDaysOpen] = useState(false);
-  const [daysInput, setDaysInput] = useState("14");
+  const [customOpen, setCustomOpen] = useState(false);
 
   const cashOnHand = accounts.reduce((s, a) => s + a.balance, 0);
 
@@ -137,11 +151,7 @@ export default function VolumeSimulator({ lang }: VolumeSimulatorProps) {
     if (editAll) setRows(prev => prev.map(r => rowFor(p, r.packs, r.key)));
     else if (editing) changeProduct(editing.row.key, productId);
   };
-  const horizonTab = horizon === 7 || horizon === 14 || horizon === 30 ? String(horizon) : "custom";
-  const applyDays = (d: number) => {
-    setHorizon(Math.max(1, Math.min(180, Math.round(d))));
-    setDaysOpen(false);
-  };
+  const profitIn = isBn ? `Mfasoɔ nna ${horizon} mu` : `Profit in ${horizon} ${horizon === 1 ? "day" : "days"}`;
   /** "1 bale", "3 bales", "2 boxes": the pack's own word, in the right number. */
   const packWordOf = (product: Product | undefined, count: number) => {
     if (isBn) return product?.packLabel || "bɔkiso";
@@ -156,23 +166,10 @@ export default function VolumeSimulator({ lang }: VolumeSimulatorProps) {
           { id: "7", label: isBn ? "Dapɛn" : "Week" },
           { id: "14", label: isBn ? "Dapɛn 2" : "2 Weeks" },
           { id: "30", label: isBn ? "Bosome" : "Month" },
-          {
-            id: "custom",
-            label:
-              horizonTab === "custom" ? (
-                <>
-                  <span className="num">{tNum(horizon)}</span> {daysWord}
-                </>
-              ) : isBn ? "Foforɔ" : "Custom",
-          },
+          { id: "custom", label: span === "custom" ? daysText(custom, isBn) : isBn ? "Foforɔ" : "Custom" },
         ]}
-        value={horizonTab}
-        onChange={id => {
-          if (id === "custom") {
-            setDaysInput(String(horizon));
-            setDaysOpen(true);
-          } else setHorizon(Number(id));
-        }}
+        value={span}
+        onChange={id => (id === "custom" ? setCustomOpen(true) : setSpan(id))}
       />
 
       {/* The option that earns most in the period without locking cash for long */}
@@ -211,7 +208,7 @@ export default function VolumeSimulator({ lang }: VolumeSimulatorProps) {
 
       {/* Each quantity, and what it earns in the period */}
       <div className="flex flex-col gap-2">
-        <div className={plain.section}>{isBn ? `Mfasoɔ nna ${horizon} mu` : `Profit in ${horizon} days`}</div>
+        <div className={plain.section}>{profitIn}</div>
         <div className={plain.list}>
           {results.map(({ row, product, result }, idx) => (
             <button key={row.key} onClick={() => openScenario(row.key)} className={`${plain.row} cursor-pointer`}>
@@ -382,7 +379,7 @@ export default function VolumeSimulator({ lang }: VolumeSimulatorProps) {
                     <p className="py-2.5 text-sm text-ink/55">{isBn ? "Tɔn nsɛm nni hɔ nna 30 mu" : "No sales in the last 30 days"}</p>
                   ) : (
                     <>
-                      {line(isBn ? `Mfasoɔ nna ${horizon} mu` : `Profit in ${horizon} days`, formatTaka(editing.result.profitInHorizon), "text-em-700")}
+                      {line(profitIn, formatTaka(editing.result.profitInHorizon), "text-em-700")}
                       {line(isBn ? "Bɛtɔn" : "Expected to sell", `${tNum(editing.result.unitsSoldInHorizon)} ${unitsWord}`)}
                       {line(isBn ? "Deɛ ɛbɛka" : "Left on the shelf", `${tNum(editing.result.leftoverUnits)} · ${formatTaka(editing.result.capitalTiedAtHorizon)}`)}
                       {line(isBn ? "Bɛtɔn nyinaa wɔ" : "Sells out in", `~${tNum(editing.result.sellOutDays)} ${daysWord}`)}
@@ -403,42 +400,21 @@ export default function VolumeSimulator({ lang }: VolumeSimulatorProps) {
         )}
       </BottomSheet>
 
-      {/* ---------------- Custom number of days ---------------- */}
-      <BottomSheet open={daysOpen} onClose={() => setDaysOpen(false)} title={isBn ? "Nna" : "Days"}>
-        <div>
-          <div className="flex items-center gap-2">
-            <input
-              type="number"
-              min="1"
-              max="180"
-              value={daysInput}
-              onChange={e => setDaysInput(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === "Enter" && Number(daysInput) > 0) applyDays(Number(daysInput));
-              }}
-              aria-label={isBn ? "Nna" : "Days"}
-              className={`${field} flex-1 min-w-0`}
-            />
-            <button
-              onClick={() => Number(daysInput) > 0 && applyDays(Number(daysInput))}
-              className="h-11 px-4 rounded-xl bg-em-50 border border-em-200 text-em-800 text-sm font-semibold cursor-pointer"
-            >
-              {isBn ? "Fa" : "Apply"}
-            </button>
-          </div>
-          <div className="flex flex-wrap gap-2 mt-3">
-            {[10, 21, 45, 60, 90].map(d => (
-              <button
-                key={d}
-                onClick={() => applyDays(d)}
-                className={`h-9 px-3 rounded-full border text-[13px] cursor-pointer ${horizon === d ? "border-ink text-ink font-medium" : "border-nv-200 text-ink/70 hover:bg-nv-50"}`}
-              >
-                <span className="num">{d}</span> {daysWord}
-              </button>
-            ))}
-          </div>
-        </div>
-      </BottomSheet>
+      {/* ---------------- Custom: the days ahead, up to half a year ---------------- */}
+      {customOpen && (
+        <CustomPeriodSheet
+          isBn={isBn}
+          value={custom}
+          min={Date.now()}
+          max={daysAhead(180).to}
+          onShow={days => {
+            setCustom(days);
+            setSpan("custom");
+            setCustomOpen(false);
+          }}
+          onClose={() => setCustomOpen(false)}
+        />
+      )}
     </PlainPage>
   );
 }

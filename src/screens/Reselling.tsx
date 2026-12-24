@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Search, Star } from "lucide-react";
 import { useApp, ResellProduct } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import ProductThumb from "../components/ProductThumb";
 import BottomSheet from "../components/BottomSheet";
 
@@ -21,9 +22,9 @@ export default function Reselling({ lang }: ResellingProps) {
   const { resellProducts, toggleResellProduct, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
-  const [tab, setTab] = useState<"all" | "mine">("all");
-  const [category, setCategory] = useState("all");
-  const [query, setQuery] = useState("");
+  const [tab, setTab] = useKept<"all" | "mine">("reselling.tab", "all");
+  const [category, setCategory] = useKept("reselling.category", "all");
+  const [query, setQuery] = useKept("reselling.search", "");
   const [openId, setOpenId] = useState<string | null>(null);
   const [price, setPrice] = useState("");
 

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Phone, MessageCircle, Check, Trash2, Camera } from "lucide-react";
 import { useApp, Employee } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
 import PlainPage, { BarRow, HBar, Seg, plain } from "../components/PlainPage";
 import PlainSheet, { Bars, Field, Hero, Row, mainButton } from "../components/SheetKit";
@@ -50,7 +51,7 @@ export default function Employees({ lang }: EmployeesProps) {
   const monthName = new Date().toLocaleDateString("en-US", { month: "long" });
 
   const [openId, setOpenId] = useState<number | null>(null);
-  const [filter, setFilter] = useState<"all" | "unpaid" | "paid">("all");
+  const [filter, setFilter] = useKept<"all" | "unpaid" | "paid">("employees.filter", "all");
 
   const [showAdd, setShowAdd] = useState(false);
 

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import {
   BarChart2, Landmark, Truck, MessageSquare,
   Store, ShieldAlert, UserCheck, Settings, X, LucideIcon,
@@ -6,6 +6,7 @@ import {
   Box, Calculator, Clock
 } from "lucide-react";
 import { useApp, businessKindOf } from "../context/AppContext";
+import { useStop } from "../context/Trail";
 import { calculateRestockAdvisory } from "../utils/erpCalculations";
 
 export interface MobileServiceItem {
@@ -134,6 +135,15 @@ export default function MobileMoreSheet({
     },
   ];
 
+  // On a short phone the list scrolls: "back" opens it again where the page was picked
+  const { kept } = useStop();
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!isOpen || !list.current || !("more.scroll" in kept)) return;
+    list.current.scrollTop = kept["more.scroll"] as number;
+    delete kept["more.scroll"];
+  }, [isOpen, kept]);
+
   if (!isOpen) return null;
 
   return (
@@ -144,7 +154,7 @@ export default function MobileMoreSheet({
         aria-label="Close"
         onClick={onClose}
       />
-      <div className="bg-white rounded-t-[28px] p-5 max-h-[calc(85vh-5rem)] overflow-y-auto space-y-3 shadow-2xl border-t border-nv-200 animate-in slide-in-from-bottom duration-200">
+      <div ref={list} className="bg-white rounded-t-[28px] p-5 max-h-[calc(85vh-5rem)] overflow-y-auto space-y-3 shadow-2xl border-t border-nv-200 animate-in slide-in-from-bottom duration-200">
         {/* Header with pill handle and circular close button */}
         <div className="relative flex items-center justify-center pt-0.5 pb-2">
           <div className="w-12 h-1 bg-nv-200 rounded-full" />
@@ -165,7 +175,9 @@ export default function MobileMoreSheet({
               key={item.label}
               type="button"
               onClick={() => {
+                kept["more.scroll"] = list.current?.scrollTop ?? 0;
                 setScreen(item.id);
+                // Closes it over the page now showing; the page left keeps it open for "back"
                 onClose();
               }}
               className="relative flex flex-col items-center justify-center gap-2 py-2 px-1 rounded-2xl active:bg-nv-100/60 active:scale-95 transition-all group cursor-pointer"

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Check, RefreshCw, ExternalLink } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
 import PlainPage, { UTabs, plain } from "../components/PlainPage";
 import PlainSheet, { Ends, Field, LongField, Row, Tap, Words, greenLink, mainButton } from "../components/SheetKit";
@@ -41,7 +42,7 @@ export default function Marketing({ lang }: MarketingProps) {
   const isBn = lang === "bn";
   const shop = settings.shopName || "our shop";
 
-  const [tab, setTab] = useState<"campaigns" | "templates" | "facebook">("campaigns");
+  const [tab, setTab] = useKept<"campaigns" | "templates" | "facebook">("marketing.tab", "campaigns");
   /** The new SMS being written, and the ready message it starts from. */
   const [writing, setWriting] = useState<{ start: number | null } | null>(null);
   const [buying, setBuying] = useState(false);

@@ -57,7 +57,8 @@ interface Props {
  * Tapping a day before the start moves the start instead.
  */
 export default function DateRangeCalendar({ from, to, onPick, max, min }: Props) {
-  const anchor = new Date(to ?? from ?? Date.now());
+  // Opens on the month of the last day, or of the first one when the days are still to come
+  const anchor = new Date((min === undefined ? to : from) ?? from ?? Date.now());
   const [view, setView] = useState({ year: anchor.getFullYear(), month: anchor.getMonth() });
 
   const first = new Date(view.year, view.month, 1);

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useApp, NotificationItem } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import PlainPage, { plain } from "../components/PlainPage";
 
 interface NotificationsProps {
@@ -27,7 +28,7 @@ export default function Notifications({ lang, setScreen }: NotificationsProps) {
   const { notifications, markNotificationRead, markAllNotificationsRead, clearNotifications, tNum } = useApp();
   const isBn = lang === "bn";
 
-  const [filter, setFilter] = useState<"all" | "unread">("all");
+  const [filter, setFilter] = useKept<"all" | "unread">("notifications.filter", "all");
   const [confirmClear, setConfirmClear] = useState(false);
   // The phone app bar's slot for this page's own action
   const [barEl, setBarEl] = useState<HTMLElement | null>(null);

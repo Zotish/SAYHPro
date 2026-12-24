@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ChevronRight, Copy, Landmark, Share2, Smartphone } from "lucide-react";
 import { useApp, BankAccountApplication, SMELoanOffer, PaymentLinkItem } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import { loanBalances } from "../utils/financialStatements";
 import { toast } from "../components/Toast";
 import BottomSheet from "../components/BottomSheet";
@@ -52,7 +53,7 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
     formatTaka,
   } = useApp();
   const isBn = lang === "bn";
-  const [tab, setTab] = useState<Tab>("accounts");
+  const [tab, setTab] = useKept<Tab>("banking.tab", "accounts");
 
   // Sheets
   const [openAccount, setOpenAccount] = useState<BankAccountApplication | null>(null);

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ShoppingBag } from "lucide-react";
 import { useApp, cleanProductName, type NewPurchase } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import ProductThumb from "../components/ProductThumb";
 import { daysInRange } from "../components/DateRangeCalendar";
 import PeriodSheet, { lastDays, periodLabel, periodRange, type Period } from "../components/PeriodSheet";
@@ -28,10 +29,10 @@ const TIER_TEXT: Record<RestockTier, { en: string; bn: string; tone: string }> =
 export default function BuyAdvisory({ lang }: BuyAdvisoryProps) {
   const { products, sales, formatTaka, tNum } = useApp();
   const isBn = lang === "bn";
-  const [filter, setFilter] = useState<"buy" | "safe" | "slow">("buy");
+  const [filter, setFilter] = useKept<"buy" | "safe" | "slow">("advisory.filter", "buy");
 
   // Selling rate is measured over these days
-  const [period, setPeriod] = useState<Period>(() => lastDays(30));
+  const [period, setPeriod] = useKept<Period>("advisory.period", () => lastDays(30));
   const [showPeriod, setShowPeriod] = useState(false);
   const [buying, setBuying] = useState(false);
 

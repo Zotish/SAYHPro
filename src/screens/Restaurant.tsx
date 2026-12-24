@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Plus, Minus, X, Send, Check, Trash2, ChevronRight } from "lucide-react";
 import { useApp, MenuItem, OrderLine, RestaurantOrder, KitchenStatus, Sale, cleanProductName } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import { recordTime, startOfDay } from "../utils/erpCalculations";
 import BottomSheet from "../components/BottomSheet";
 import PlainSheet, { Field, Hero, HeroField, OtherAmount, Pair, Part, Row, Stack, Stepper, Tap, TapHead, Words, canType, greenLink, mainButton, rawAmount } from "../components/SheetKit";
@@ -52,7 +53,7 @@ function Segmented<T extends string | number>({
 export default function Restaurant({ lang, setScreen }: RestaurantProps) {
   const { menuItems, restaurantTables, restaurantOrders, kitchenTickets, sales, settings, formatTaka, tNum, openRestaurantOrder, setTicketStatus } = useApp();
   const isBn = lang === "bn";
-  const [tab, setTab] = useState<Tab>("tables");
+  const [tab, setTab] = useKept<Tab>("restaurant.tab", "tables");
   const [activeOrderId, setActiveOrderId] = useState<string | null>(null);
   // The order disappears once paid, so the "paid" screen lives here, not in the panel
   const [paidSale, setPaidSale] = useState<Sale | null>(null);

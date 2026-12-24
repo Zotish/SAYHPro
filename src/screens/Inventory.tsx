@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Search, Download, AlertTriangle, X, RotateCcw, Plus, Minus, ArrowRight, Sparkles, ChevronRight, PackagePlus } from "lucide-react";
 import { useApp, Product } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import AddStockSheet from "../components/AddStockSheet";
 import RestockSheet from "../components/RestockSheet";
 import ProductThumb from "../components/ProductThumb";
@@ -16,7 +17,7 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
   const { addProduct, products, adjustStock, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useKept("stock.search", "");
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [adjustType, setAdjustType] = useState<"in" | "damage" | "return">("in");
   const [adjustQty, setAdjustQty] = useState("");
@@ -58,7 +59,7 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
 
   const goods = products.filter(p => p.type !== "service");
   const countBy = (status: Product["status"]) => goods.filter(p => p.status === status).length;
-  const [statusFilter, setStatusFilter] = useState<"all" | "in-stock" | "low-stock" | "out-of-stock">("all");
+  const [statusFilter, setStatusFilter] = useKept<"all" | "in-stock" | "low-stock" | "out-of-stock">("stock.filter", "all");
 
   // Quantity per category, largest first (drawn as simple aligned bars)
   const categoryStockData = Array.from(new Set(goods.map(p => p.category)))

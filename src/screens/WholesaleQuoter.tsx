@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Check, Search } from "lucide-react";
 import { useApp, Product, cleanProductName } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import { toast } from "../components/Toast";
 import BottomSheet from "../components/BottomSheet";
 import PlainPage, { BarRow, Seg, plain } from "../components/PlainPage";
@@ -41,9 +42,9 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
   const isBn = lang === "bn";
   const stocked = useMemo(() => products.filter(p => p.type !== "service"), [products]);
 
-  const [view, setView] = useState<"one" | "all">("one");
-  const [basis, setBasis] = useState<Basis>("lowest");
-  const [customMargin, setCustomMargin] = useState(20);
+  const [view, setView] = useKept<"one" | "all">("prices.view", "one");
+  const [basis, setBasis] = useKept<Basis>("prices.basis", "lowest");
+  const [customMargin, setCustomMargin] = useKept("prices.margin", 20);
   const [basisOpen, setBasisOpen] = useState(false);
 
   const history = useMemo(() => {
@@ -78,16 +79,16 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
   };
 
   // ---------- one item ----------
-  const [productId, setProductId] = useState<number>(() => stocked[0]?.id ?? 0);
+  const [productId, setProductId] = useKept<number>("prices.item", () => stocked[0]?.id ?? 0);
   const product = stocked.find(p => p.id === productId) || stocked[0];
-  const [newCostInput, setNewCostInput] = useState<string>("");
+  const [newCostInput, setNewCostInput] = useKept<string>("prices.cost", "");
   const newCost = newCostInput !== "" ? Math.max(0, Number(newCostInput) || 0) : product?.buyPrice ?? 0;
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState("");
 
   // ---------- all items ----------
-  const [batchCosts, setBatchCosts] = useState<Record<number, string>>({});
-  const [onlyFlagged, setOnlyFlagged] = useState(true);
+  const [batchCosts, setBatchCosts] = useKept<Record<number, string>>("prices.costs", {});
+  const [onlyFlagged, setOnlyFlagged] = useKept("prices.flagged", true);
   const [rowId, setRowId] = useState<number | null>(null);
   /** The items being repriced one after another, as they stood when the button was tapped. */
   const [repricing, setRepricing] = useState<PriceRow[] | null>(null);

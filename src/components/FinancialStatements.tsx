@@ -1,8 +1,11 @@
 import { useMemo, useState, type MutableRefObject, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, Plus } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import { useBooks } from "../context/useBooks";
 import BottomSheet from "./BottomSheet";
+import CustomPeriodSheet, { daysText } from "./CustomPeriodSheet";
+import { lastDays, type Period } from "./PeriodSheet";
 import { BarRow, UTabs } from "./PlainPage";
 import {
   buildProfitAndLoss,
@@ -13,7 +16,7 @@ import {
   assetValue,
   type StatementPeriod,
 } from "../utils/financialStatements";
-import { todayInputValue, parseDateInput, recordTime } from "../utils/erpCalculations";
+import { recordTime } from "../utils/erpCalculations";
 
 export type StatementKind = "pl" | "balance" | "cash";
 export type StatementExport = () => { name: string; rows: Array<Array<string | number>> };
@@ -24,7 +27,7 @@ interface FinancialStatementsProps {
   exportRef?: MutableRefObject<StatementExport | null>;
 }
 
-type Sheet = null | "period" | "pl" | "equipment" | "loans" | "capital" | "bills" | "vat";
+type Sheet = null | "period" | "custom" | "pl" | "equipment" | "loans" | "capital" | "bills" | "vat";
 
 const field =
   "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
@@ -165,19 +168,19 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
   const data = useBooks();
   const isBn = lang === "bn";
 
-  const [statement, setStatement] = useState<StatementKind>("pl");
-  const [period, setPeriod] = useState<StatementPeriod>("all");
-  const [from, setFrom] = useState(() => todayInputValue(new Date(new Date().getFullYear(), new Date().getMonth(), 1)));
-  const [to, setTo] = useState(() => todayInputValue());
+  const [statement, setStatement] = useKept<StatementKind>("statement.kind", "pl");
+  const [period, setPeriod] = useKept<StatementPeriod>("statement.period", "all");
+  /** The days picked under "Custom". */
+  const [custom, setCustom] = useKept<Period>("statement.custom", () => lastDays(15));
   const [sheet, setSheet] = useState<Sheet>(null);
   /** Cash flow group whose lines are showing. */
   const [openGroup, setOpenGroup] = useState<"operating" | "investing" | "financing" | null>(null);
   /** Profit & loss: show every expense line, not only the largest three. */
-  const [showAllCosts, setShowAllCosts] = useState(false);
+  const [showAllCosts, setShowAllCosts] = useKept("statement.allCosts", false);
 
   const range = useMemo(
-    () => statementRange(period, { from: parseDateInput(from), to: parseDateInput(to) }),
-    [period, from, to]
+    () => statementRange(period, { from: new Date(custom.from), to: new Date(custom.to) }),
+    [period, custom]
   );
   const pl = useMemo(() => buildProfitAndLoss(data, range), [data, range]);
   const bs = useMemo(() => buildBalanceSheet(data), [data]);
@@ -395,6 +398,10 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
     { id: "year", en: "This year", bn: "Afe yi" },
     { id: "all", en: "All time", bn: "Bere nyinaa" },
   ];
+  const periodChip = (active: boolean) =>
+    `h-11 rounded-xl border text-sm cursor-pointer ${
+      active ? "border-em-600 bg-em-50 text-ink font-semibold" : "border-nv-200 bg-white hover:bg-nv-50 text-ink font-medium"
+    }`;
   /** The period a statement covers, with the link that changes it. */
   const periodRow = (text: ReactNode) => (
     <div className="flex items-center justify-between gap-3 text-[13px] font-medium">
@@ -751,51 +758,38 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
       </BottomSheet>
 
       {/* ---------------- Period ---------------- */}
-      <BottomSheet
-        open={sheet === "period"}
-        onClose={() => setSheet(null)}
-        title={isBn ? "Bere" : "Period"}
-        footer={
-          <button
-            onClick={() => {
-              setPeriod("custom");
-              setSheet(null);
-            }}
-            className={primaryBtn}
-          >
-            <Check size={18} /> {isBn ? "Fa da no" : "Show these dates"}
+      <BottomSheet open={sheet === "period"} onClose={() => setSheet(null)} title={isBn ? "Bere" : "Period"}>
+        <div className="grid grid-cols-2 gap-2">
+          {PERIODS.map(p => (
+            <button
+              key={p.id}
+              onClick={() => {
+                setPeriod(p.id);
+                setSheet(null);
+              }}
+              className={periodChip(period === p.id)}
+            >
+              {isBn ? p.bn : p.en}
+            </button>
+          ))}
+          <button onClick={() => setSheet("custom")} className={`col-span-2 ${periodChip(period === "custom")}`}>
+            {period === "custom" ? daysText(custom, isBn) : isBn ? "Pɔtee" : "Custom"}
           </button>
-        }
-      >
-        <div className="space-y-5">
-          <div className="grid grid-cols-2 gap-2">
-            {PERIODS.map(p => (
-              <button
-                key={p.id}
-                onClick={() => {
-                  setPeriod(p.id);
-                  setSheet(null);
-                }}
-                className={`h-11 rounded-xl border text-sm cursor-pointer ${
-                  period === p.id ? "border-em-600 bg-em-50 text-ink font-semibold" : "border-nv-200 bg-white hover:bg-nv-50 text-ink font-medium"
-                }`}
-              >
-                {isBn ? p.bn : p.en}
-              </button>
-            ))}
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="min-w-0">
-              <label className={labelCls}>{isBn ? "Firi" : "From"}</label>
-              <input type="date" value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} className={field} />
-            </div>
-            <div className="min-w-0">
-              <label className={labelCls}>{isBn ? "Kɔsi" : "To"}</label>
-              <input type="date" value={to} min={from} onChange={e => e.target.value && setTo(e.target.value)} className={field} />
-            </div>
-          </div>
         </div>
       </BottomSheet>
+      {sheet === "custom" && (
+        <CustomPeriodSheet
+          isBn={isBn}
+          value={custom}
+          onShow={days => {
+            setCustom(days);
+            setPeriod("custom");
+            setSheet(null);
+          }}
+          onClose={() => setSheet(null)}
+          onBack={() => setSheet("period")}
+        />
+      )}
 
       {/* ---------------- Equipment ---------------- */}
       <BottomSheet

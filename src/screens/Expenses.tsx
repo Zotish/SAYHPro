@@ -4,6 +4,7 @@ import {
   Trash2, Search, HeartHandshake, GraduationCap, AlertCircle, Check, Wallet, Ellipsis, type LucideIcon,
 } from "lucide-react";
 import { useApp, Expense } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import { summarizeNonOperationalExpenses, monthRange, inRange, recordTime, startOfDay } from "../utils/erpCalculations";
 import BottomSheet from "../components/BottomSheet";
 import { dayStart, daysInRange, shortDay } from "../components/DateRangeCalendar";
@@ -61,8 +62,8 @@ export default function Expenses({ lang }: ExpensesProps) {
   const { expenses, deleteExpense, payExpense, accounts, sales, settings, updateSettings, checkPersonalLimit, formatTaka } = useApp();
   const isBn = lang === "bn";
 
-  const [filterType, setFilterType] = useState<"all" | "operational" | "non-operational">("all");
-  const [search, setSearch] = useState("");
+  const [filterType, setFilterType] = useKept<"all" | "operational" | "non-operational">("expenses.filter", "all");
+  const [search, setSearch] = useKept("expenses.search", "");
   const [openId, setOpenId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -87,7 +88,7 @@ export default function Expenses({ lang }: ExpensesProps) {
   );
 
   // Period shown in the summary card and the "Where it went" chart
-  const [period, setPeriod] = useState<Period>(() => lastDays(30));
+  const [period, setPeriod] = useKept<Period>("expenses.period", () => lastDays(30));
   const [showPeriod, setShowPeriod] = useState(false);
   const periodExpenses = useMemo(() => expenses.filter(e => inRange(recordTime(e), periodRange(period))), [expenses, period]);
   const card = useMemo(

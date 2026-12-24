@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
-  Bell, Headphones, User, Check,
+  Bell, Headphones, User,
   ShoppingCart, ShoppingBag, CreditCard, Boxes, Wallet, Receipt, Users,
   Home, Menu, MessageCircle,
   Building2, FileText
@@ -11,9 +11,10 @@ import { calculateRestockAdvisory, isNonOperationalExpense, saleCost, saleVat, l
 import { otherProfitItems } from "../utils/financialStatements";
 import { useBooks } from "../context/useBooks";
 import { useApp } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import MobileMoreSheet from "../components/MobileMoreSheet";
-import BottomSheet from "../components/BottomSheet";
-import DateRangeCalendar, { dayStart, daysInRange, dayText } from "../components/DateRangeCalendar";
+import CustomPeriodSheet from "../components/CustomPeriodSheet";
+import { dayStart, daysInRange } from "../components/DateRangeCalendar";
 import Ring from "../components/Ring";
 import type { RingPart } from "../components/Ring";
 import { initialsOf } from "../utils/avatar";
@@ -24,6 +25,9 @@ interface MobileProps {
   lang: "en" | "bn";
   /** Opens a screen. `focusId` asks it to open one customer or supplier straight away. */
   setScreen: (s: string, focusId?: number) => void;
+  /** The More menu is open over Home. */
+  moreOpen: boolean;
+  setMoreOpen: (open: boolean) => void;
 }
 
 interface ServiceItem {
@@ -366,23 +370,20 @@ function JobRing({
   );
 }
 
-export default function MobileDashboard({ lang, setScreen }: MobileProps) {
+export default function MobileDashboard({ lang, setScreen, moreOpen, setMoreOpen }: MobileProps) {
   const { sales, customers, suppliers, expenses, products, accounts, settings, notifications, messagesRead, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
   const books = useBooks();
 
-  const [period, setPeriod] = useState<Period>("day");
+  const [period, setPeriod] = useKept<Period>("home.period", "day");
   // The custom period: the last 15 days until the owner picks their own on the calendar
-  const [custom, setCustom] = useState<DayWindow>(() => {
+  const [custom, setCustom] = useKept<DayWindow>("home.custom", () => {
     const to = dayStart(Date.now());
     return { from: to - 14 * DAY_MS, to };
   });
-  // What is picked on the open calendar; `to` is null between the two taps
-  const [draft, setDraft] = useState<{ from: number; to: number | null }>(custom);
   const [customOpen, setCustomOpen] = useState(false);
   // The bar the owner tapped, to read its amount
   const [picked, setPicked] = useState<number | null>(null);
-  const [moreOpen, setMoreOpen] = useState(false);
 
   const unreadNotifs = notifications.filter(n => !n.read).length;
   const unreadMsgs = unreadMessages(messagesRead);
@@ -450,7 +451,6 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
 
   const choosePeriod = (id: Period) => {
     if (id === "custom") {
-      setDraft(custom);
       setCustomOpen(true);
       return;
     }
@@ -458,15 +458,8 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
     setPeriod(id);
   };
 
-  // First tap sets the start, the next one the end. A day before the start moves the start.
-  const pickDay = (day: number) =>
-    setDraft(d => (d.to !== null || day < d.from ? { from: day, to: null } : { from: d.from, to: day }));
-
-  const draftTo = draft.to ?? draft.from;
-  const draftDays = daysInRange(draft.from, draftTo);
-
-  const showRange = () => {
-    setCustom({ from: draft.from, to: draftTo });
+  const showRange = (days: DayWindow) => {
+    setCustom(days);
     setPicked(null);
     setPeriod("custom");
     setCustomOpen(false);
@@ -978,38 +971,7 @@ export default function MobileDashboard({ lang, setScreen }: MobileProps) {
       </nav>
 
       {/* ---------- Custom period: pick the two days on a calendar ---------- */}
-      <BottomSheet
-        open={customOpen}
-        onClose={() => setCustomOpen(false)}
-        title={isBn ? "Bere" : "Custom period"}
-        footer={
-          <button
-            onClick={showRange}
-            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-[15px] font-medium flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Check size={18} />
-            {isBn
-              ? `Kyerɛ nna ${tNum(draftDays)}`
-              : `Show ${tNum(draftDays)} ${draftDays === 1 ? "day" : "days"}`}
-          </button>
-        }
-      >
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-xl border border-nv-200 px-3 py-2">
-              <div className="text-xs text-ink/55 mb-0.5">{isBn ? "Firi" : "From"}</div>
-              <div className="text-sm text-ink num">{dayText(draft.from, now)}</div>
-            </div>
-            <div className={`rounded-xl border px-3 py-2 ${draft.to === null ? "border-em-600 bg-em-50" : "border-nv-200"}`}>
-              <div className="text-xs text-ink/55 mb-0.5">{isBn ? "Kɔsi" : "To"}</div>
-              <div className={`text-sm ${draft.to === null ? "text-ink/45" : "text-ink num"}`}>
-                {draft.to === null ? (isBn ? "Paw da" : "Pick a day") : dayText(draft.to, now)}
-              </div>
-            </div>
-          </div>
-          <DateRangeCalendar from={draft.from} to={draft.to} onPick={pickDay} max={now} />
-        </div>
-      </BottomSheet>
+      {customOpen && <CustomPeriodSheet isBn={isBn} value={custom} onShow={showRange} onClose={() => setCustomOpen(false)} />}
 
       {/* ---------- More sheet ---------- */}
       <MobileMoreSheet

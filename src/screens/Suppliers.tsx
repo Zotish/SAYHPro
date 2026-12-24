@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Search, Plus, Phone, MessageCircle, MessagesSquare, Check, CalendarClock, X, ShoppingBasket, CupSoda, House, Sprout, Ellipsis } from "lucide-react";
 import { useApp, Supplier } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
 import { shortDay } from "../components/DateRangeCalendar";
 import PlainPage, { BarRow, Seg, plain } from "../components/PlainPage";
@@ -38,13 +39,13 @@ export default function Suppliers({ lang, setScreen, focusId }: SuppliersProps) 
   const { suppliers, purchases, recordSupplierPayment, accounts, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
-  const [search, setSearch] = useState("");
-  const [searching, setSearching] = useState(false);
+  const [search, setSearch] = useKept("suppliers.search", "");
+  const [searching, setSearching] = useState(!!search);
   // The phone app bar's slot for this page's own icons
   const [barEl, setBarEl] = useState<HTMLElement | null>(null);
   useEffect(() => setBarEl(document.getElementById("mobile-bar-actions")), []);
-  const [filter, setFilter] = useState<"all" | "owed" | "clear">("all");
-  const [openId, setOpenId] = useState<number | null>(focusId ?? null);
+  const [filter, setFilter] = useKept<"all" | "owed" | "clear">("suppliers.filter", "all");
+  const [openId, setOpenId] = useKept<number | null>("suppliers.open", focusId ?? null);
 
   const [showAdd, setShowAdd] = useState(false);
 
@@ -72,7 +73,7 @@ export default function Suppliers({ lang, setScreen, focusId }: SuppliersProps) 
         value={search}
         onChange={e => setSearch(e.target.value)}
         type="text"
-        autoFocus={searching}
+        autoFocus={searching && !search}
         aria-label={isBn ? "Hwehwɛ" : "Search"}
         placeholder={isBn ? "Hwehwɛ din anaa fon nɔma" : "Search name or phone"}
         className="w-full h-[46px] pl-10 pr-3 text-[15px] bg-white border border-nv-200 rounded-xl placeholder:text-ink/40 focus:border-ink focus:outline-hidden focus:shadow-none!"

@@ -61,9 +61,12 @@ interface LayoutProps {
   children: React.ReactNode;
   onLogout?: () => void;
   onBack?: () => void;
+  /** The More menu is open over this page. */
+  moreOpen: boolean;
+  setMoreOpen: (open: boolean) => void;
 }
 
-export default function Layout({ currentScreen, setScreen, children, onLogout, onBack }: LayoutProps) {
+export default function Layout({ currentScreen, setScreen, children, onLogout, onBack, moreOpen: mobileMoreOpen, setMoreOpen: setMobileMoreOpen }: LayoutProps) {
   const {
     lang,
     setLang,
@@ -80,7 +83,6 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
-  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
 
   const notifRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);

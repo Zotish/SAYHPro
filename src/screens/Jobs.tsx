@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, MessageCircle, Phone, Trash2 } from "lucide-react";
 import { useApp, Job, JobStatus, Sale } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
 import { WEEKDAYS, dayStart, daysInRange, shortDay } from "../components/DateRangeCalendar";
 import PlainPage, { UTabs, plain } from "../components/PlainPage";
@@ -39,7 +40,7 @@ export default function Jobs({ lang }: JobsProps) {
   const { jobs, updateJob, addJobPayment, deleteJob, formatTaka, tNum, settings } = useApp();
   const isBn = lang === "bn";
 
-  const [tab, setTab] = useState<"open" | "ready" | "done">("open");
+  const [tab, setTab] = useKept<"open" | "ready" | "done">("jobs.tab", "open");
   const [openId, setOpenId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"none" | "new" | "pay" | "handover">("none");
   const [confirmDelete, setConfirmDelete] = useState(false);

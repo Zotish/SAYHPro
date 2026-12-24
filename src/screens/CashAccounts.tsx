@@ -4,7 +4,8 @@ import {
   ArrowDown,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
-import { useApp, Sale, paymentLabel } from "../context/AppContext";
+import { useApp, paymentLabel } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import { toast } from "../components/Toast";
 import BottomSheet from "../components/BottomSheet";
 import DonutBreakdown from "../components/DonutBreakdown";
@@ -38,8 +39,9 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
   const isBn = lang === "bn";
 
   const [sheet, setSheet] = useState<"income" | "add" | "transfer" | null>(null);
-  const [selectedSale, setSelectedSale] = useState<Sale | null>(null);
-  const [activeTab, setActiveTab] = useState<"income" | "all">("income");
+  const [saleId, setSaleId] = useKept<string | null>("money.sale", null);
+  const selectedSale = sales.find(s => s.id === saleId) ?? null;
+  const [activeTab, setActiveTab] = useKept<"income" | "all">("money.tab", "income");
 
   // Shared form state (each sheet resets what it uses when it opens)
   const [amount, setAmount] = useState("");
@@ -304,7 +306,7 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
                 sales.map(sale => (
                   <button
                     key={sale.id}
-                    onClick={() => setSelectedSale(sale)}
+                    onClick={() => setSaleId(sale.id)}
                     className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 active:bg-nv-50 cursor-pointer"
                   >
                     <div className="w-10 h-10 rounded-full bg-white border border-nv-200 text-ink/60 flex items-center justify-center flex-shrink-0">
@@ -454,14 +456,13 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
       {/* ---------------- One sale ---------------- */}
       <BottomSheet
         open={!!selectedSale}
-        onClose={() => setSelectedSale(null)}
+        onClose={() => setSaleId(null)}
         title={selectedSale?.customer || ""}
         footer={
           setScreen && selectedSale ? (
             <button
               onClick={() => {
                 setCurrentInvoice(selectedSale);
-                setSelectedSale(null);
                 setScreen("invoice");
               }}
               className="w-full h-12 rounded-xl bg-ink hover:bg-ink/90 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"

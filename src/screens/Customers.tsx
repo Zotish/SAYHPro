@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Search, Plus, Phone, MessageCircle, MessagesSquare, Check, ChevronRight, Trash2 } from "lucide-react";
 import { useApp, Customer, Sale } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
 import PlainSheet, { Ends, Field, Hero, Stack, mainButton } from "../components/SheetKit";
 import { initialsOf } from "../utils/avatar";
@@ -19,9 +20,9 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
   const { customers, sales, deleteCustomer, recordCustomerPayment, accounts, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"all" | "owe" | "vip">("all");
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [search, setSearch] = useKept("customers.search", "");
+  const [filter, setFilter] = useKept<"all" | "owe" | "vip">("customers.filter", "all");
+  const [openId, setOpenId] = useKept<number | null>("customers.open", null);
 
   const [showAdd, setShowAdd] = useState(false);
 

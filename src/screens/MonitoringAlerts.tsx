@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ChevronRight, Check } from "lucide-react";
 import { useApp, cleanProductName, MonitoringRule } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import ProductThumb from "../components/ProductThumb";
 import BottomSheet from "../components/BottomSheet";
 import {
@@ -67,7 +68,7 @@ function readStoredLimit(): number | null {
 export default function MonitoringAlerts({ lang, setScreen }: MonitoringAlertsProps) {
   const { monitoringRules, toggleMonitoringRule, products, customers, sales, expenses, accounts, settings, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
-  const [tab, setTab] = useState<"attention" | "checks">("attention");
+  const [tab, setTab] = useKept<"attention" | "checks">("alerts.tab", "attention");
 
   // Debt limit editor
   const [storedLimit, setStoredLimit] = useState<number | null>(readStoredLimit);

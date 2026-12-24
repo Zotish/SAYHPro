@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Printer, Download, Check, ChevronRight, MoreVertical, Landmark, Smartphone } from "lucide-react";
 import { useApp, paymentLabel } from "../context/AppContext";
+import { useKept, useStop } from "../context/Trail";
 import { toast } from "../components/Toast";
 import PerformancePanel from "../components/PerformancePanel";
 import FinancialStatements, { type StatementExport } from "../components/FinancialStatements";
@@ -192,7 +193,7 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
   const [barEl, setBarEl] = useState<HTMLElement | null>(null);
   useEffect(() => setBarEl(document.getElementById("mobile-bar-actions")), []);
 
-  const [activeTab, setActiveTab] = useState<"pl" | "sales" | "expenses" | "dues" | "tax" | "discounts" | "comparison">(() => {
+  const [activeTab] = useKept<"pl" | "sales" | "expenses" | "dues" | "tax" | "discounts" | "comparison">("reports.view", () => {
     // The limit popup can ask for a tab (e.g. Discounts)
     try {
       const asked = sessionStorage.getItem(REPORTS_TAB_KEY);
@@ -208,7 +209,7 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
   );
 
   // Feature 3 & 4: Discounts Tracking State
-  const [discountPeriod, setDiscountPeriod] = useState<"today" | "week" | "month" | "all">("month");
+  const [discountPeriod, setDiscountPeriod] = useKept<"today" | "week" | "month" | "all">("reports.discounts", "month");
   const [showDiscountThresholdModal, setShowDiscountThresholdModal] = useState(false);
   const [cashThresholdInput, setCashThresholdInput] = useState((settings.cashDiscountMonthlyThreshold || 1000).toString());
   const [nonCashThresholdInput, setNonCashThresholdInput] = useState((settings.nonCashDiscountMonthlyThreshold || 500).toString());
@@ -345,7 +346,7 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
     });
   };
 
-  const [showAllSales, setShowAllSales] = useState(false);
+  const [showAllSales, setShowAllSales] = useKept("reports.allSales", false);
   const owedToYou = customers.filter(c => c.due > 0).sort((a, b) => b.due - a.due);
   const youOwe = suppliers.filter(x => x.due > 0).sort((a, b) => b.due - a.due);
   const sortedExpenses = [...expenses].sort((a, b) => (new Date(b.date).getTime() || 0) - (new Date(a.date).getTime() || 0));
@@ -399,10 +400,11 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
     </div>
   );
 
-  // Picking a report from the menu starts it at the top of the page
+  // A report picked from the menu is a view of its own, at the top of the page: "back" returns to the one before it
+  const { openView } = useStop();
   const openReport = (id: (typeof TABS)[number]["id"]) => {
-    setActiveTab(id);
-    document.querySelector("main")?.scrollTo({ top: 0 });
+    if (id === activeTab) document.querySelector("main")?.scrollTo({ top: 0 });
+    else openView({ "reports.view": id });
   };
 
   const actions = (shape: string, size: number, withMenu = false) => (

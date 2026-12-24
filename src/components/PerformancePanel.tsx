@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Calendar, Check, ChevronDown } from "lucide-react";
+import { Calendar, Check, ChevronDown, ChevronRight } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import BottomSheet from "./BottomSheet";
+import CustomPeriodSheet, { daysText } from "./CustomPeriodSheet";
+import { daysInRange, rangeText } from "./DateRangeCalendar";
+import { lastDays, periodRange, type Period } from "./PeriodSheet";
 import { HBar, Seg, plain } from "./PlainPage";
 import {
   ComparisonPreset,
@@ -10,7 +14,6 @@ import {
   buildImprovementPlan,
   comparisonRanges,
   computePeriodMetrics,
-  lastDaysRange,
 } from "../utils/erpCalculations";
 import { otherProfitItems } from "../utils/financialStatements";
 import { useBooks } from "../context/useBooks";
@@ -46,32 +49,24 @@ export default function PerformancePanel({ lang, periodInBar = false }: Performa
   const books = useBooks();
   const isBn = lang === "bn";
 
-  const [preset, setPreset] = useState<PresetId>("month");
-  // Custom = last N days vs the N days before, picked like the Home screen's Custom
-  const [customDays, setCustomDays] = useState(45);
-  const [customOpen, setCustomOpen] = useState(false);
-  const [customInput, setCustomInput] = useState("45");
-  const [metric, setMetric] = useState<ImprovementMetric>("netProfit");
-  const [targetPct, setTargetPct] = useState(15);
+  const [preset, setPreset] = useKept<PresetId>("compare.period", "month");
+  // Custom = the days picked on the calendar, against as many days just before them
+  const [custom, setCustom] = useKept<Period>("compare.custom", () => lastDays(15));
+  const [choosing, setChoosing] = useState<null | "period" | "custom">(null);
+  const [metric, setMetric] = useKept<ImprovementMetric>("compare.metric", "netProfit");
+  const [targetPct, setTargetPct] = useKept("compare.target", 15);
   const [growOpen, setGrowOpen] = useState(false);
-  const [showAllRows, setShowAllRows] = useState(false);
+  const [showAllRows, setShowAllRows] = useKept("compare.all", false);
   // The phone app bar's slot for the period icon
   const [barEl, setBarEl] = useState<HTMLElement | null>(null);
   useEffect(() => setBarEl(document.getElementById("mobile-bar-actions")), []);
 
   const ranges = useMemo(() => {
     if (preset !== "custom") return comparisonRanges(preset);
-    const current = lastDaysRange(customDays);
+    const current = periodRange(custom);
     const span = current.end - current.start;
     return { current, previous: { start: current.start - span, end: current.start } };
-  }, [preset, customDays]);
-  const applyCustom = (d: number) => {
-    const days = Math.max(1, Math.min(730, Math.round(d)));
-    setCustomDays(days);
-    setCustomInput(String(days));
-    setPreset("custom");
-    setCustomOpen(false);
-  };
+  }, [preset, custom]);
   // Net profit is the Profit & Loss statement's figure for the same days
   const current = useMemo(() => {
     const m = computePeriodMetrics({ sales, expenses, range: ranges.current });
@@ -107,7 +102,9 @@ export default function PerformancePanel({ lang, periodInBar = false }: Performa
   const isLoss = plan.baseline < 0;
   const money = (v: number) => formatTaka(Math.round(v)).replace("-", "−");
   const presetInfo = PRESETS.find(x => x.id === preset)!;
-  const periodText = preset === "custom" ? (isBn ? `Nna ${customDays}` : `Last ${customDays} days vs ${customDays} before`) : isBn ? presetInfo.labelBn : presetInfo.label;
+  const customDays = daysInRange(custom.from, custom.to);
+  const customText = rangeText(custom.from, custom.to) + (isBn ? "" : customDays === 1 ? " vs the day before" : ` vs ${customDays} days before`);
+  const periodText = preset === "custom" ? customText : isBn ? presetInfo.labelBn : presetInfo.label;
   // Steps are drawn against the largest one
   const topLever = Math.max(1, ...plan.levers.map(l => l.amount));
   // "Now vs before": the three the owner looks at first, the rest behind "See all"
@@ -118,10 +115,7 @@ export default function PerformancePanel({ lang, periodInBar = false }: Performa
 
   const periodButton = (
     <button
-      onClick={() => {
-        setCustomInput(String(customDays));
-        setCustomOpen(true);
-      }}
+      onClick={() => setChoosing("period")}
       aria-label={`${isBn ? "Bere" : "Period"}: ${periodText}`}
       className="w-10 h-10 rounded-full flex items-center justify-center text-ink hover:bg-nv-100 active:bg-nv-100 cursor-pointer"
     >
@@ -137,7 +131,7 @@ export default function PerformancePanel({ lang, periodInBar = false }: Performa
           {barEl && createPortal(periodButton, barEl)}
           <div className="hidden lg:flex items-center justify-between gap-3 text-[13px] font-medium">
             <span className="text-ink/55">{periodText}</span>
-            <button onClick={() => setCustomOpen(true)} className={plain.link}>
+            <button onClick={() => setChoosing("period")} className={plain.link}>
               {isBn ? "Sesa" : "Change"}
             </button>
           </div>
@@ -145,7 +139,7 @@ export default function PerformancePanel({ lang, periodInBar = false }: Performa
       ) : (
         <div className="flex items-center justify-between gap-3 text-[13px] font-medium">
           <span className="text-ink/55 min-w-0 truncate">{periodText}</span>
-          <button onClick={() => setCustomOpen(true)} className={`${plain.link} flex-shrink-0`}>
+          <button onClick={() => setChoosing("period")} className={`${plain.link} flex-shrink-0`}>
             {isBn ? "Sesa" : "Change"}
           </button>
         </div>
@@ -238,63 +232,41 @@ export default function PerformancePanel({ lang, periodInBar = false }: Performa
       </div>
 
       {/* ---------------- Period ---------------- */}
-      <BottomSheet open={customOpen} onClose={() => setCustomOpen(false)} title={isBn ? "Bere" : "Period"}>
-        <div className="space-y-5">
-          <div className="-my-1">
-            {PRESETS.filter(x => x.id !== "custom").map(x => (
-              <button
-                key={x.id}
-                onClick={() => {
-                  setPreset(x.id);
-                  setCustomOpen(false);
-                }}
-                className="w-full flex items-center justify-between gap-3 py-3 border-b border-nv-100 text-[15px] text-ink text-left cursor-pointer"
-              >
-                <span>{isBn ? x.labelBn : x.label}</span>
-                {preset === x.id && <Check size={17} className="text-em-700 flex-shrink-0" />}
-              </button>
-            ))}
-          </div>
-          <div>
-            <label htmlFor="pp-days" className="block text-xs font-semibold text-ink/70 mb-1.5">
-              {isBn ? "Nna pɔtee" : "Custom days"}
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                id="pp-days"
-                type="number"
-                min="1"
-                max="730"
-                value={customInput}
-                onChange={e => setCustomInput(e.target.value)}
-                onKeyDown={e => {
-                  if (e.key === "Enter" && Number(customInput) > 0) applyCustom(Number(customInput));
-                }}
-                className="num flex-1 min-w-0 h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
-              />
-              <button
-                onClick={() => Number(customInput) > 0 && applyCustom(Number(customInput))}
-                className="h-11 px-4 rounded-xl bg-em-50 border border-em-200 text-em-800 text-sm font-semibold cursor-pointer"
-              >
-                {isBn ? "Fa" : "Apply"}
-              </button>
-            </div>
-            <div className="flex flex-wrap gap-2 mt-3">
-              {[7, 15, 60, 180, 365].map(d => (
-                <button
-                  key={d}
-                  onClick={() => applyCustom(d)}
-                  className={`h-9 px-3 rounded-full border text-[13px] cursor-pointer ${
-                    preset === "custom" && customDays === d ? "border-ink text-ink font-medium" : "border-nv-200 text-ink/70 hover:bg-nv-50"
-                  }`}
-                >
-                  <span className="num">{d}</span> {isBn ? "nna" : "days"}
-                </button>
-              ))}
-            </div>
-          </div>
+      <BottomSheet open={choosing === "period"} onClose={() => setChoosing(null)} title={isBn ? "Bere" : "Period"}>
+        <div className="-my-1">
+          {PRESETS.map(x => (
+            <button
+              key={x.id}
+              onClick={() => {
+                if (x.id === "custom") return setChoosing("custom");
+                setPreset(x.id);
+                setChoosing(null);
+              }}
+              className="w-full flex items-center justify-between gap-3 py-3 border-b border-nv-100 text-[15px] text-ink text-left cursor-pointer"
+            >
+              <span>{x.id === "custom" && preset === "custom" ? daysText(custom, isBn) : isBn ? x.labelBn : x.label}</span>
+              {preset === x.id ? (
+                <Check size={17} className="text-em-700 flex-shrink-0" />
+              ) : x.id === "custom" ? (
+                <ChevronRight size={17} className="text-ink/30 flex-shrink-0" />
+              ) : null}
+            </button>
+          ))}
         </div>
       </BottomSheet>
+      {choosing === "custom" && (
+        <CustomPeriodSheet
+          isBn={isBn}
+          value={custom}
+          onShow={days => {
+            setCustom(days);
+            setPreset("custom");
+            setChoosing(null);
+          }}
+          onClose={() => setChoosing(null)}
+          onBack={() => setChoosing("period")}
+        />
+      )}
 
       {/* ---------------- Grow by ---------------- */}
       <BottomSheet open={growOpen} onClose={() => setGrowOpen(false)} title={isBn ? "Botae" : "Grow by"}>

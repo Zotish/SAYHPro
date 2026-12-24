@@ -1,10 +1,10 @@
-import { useState } from "react";
 import { ShoppingCart, Plus, Receipt, CreditCard, ChevronRight } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import { calculateRestockAdvisory, isNonOperationalExpense, inRange, recordTime, startOfDay, monthRange, lastDaysRange, DateRange, saleCost as bookedCost, saleVat } from "../utils/erpCalculations";
 import { otherProfitItems } from "../utils/financialStatements";
 import { useBooks } from "../context/useBooks";
 import { useApp } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import ProductThumb from "../components/ProductThumb";
 import DonutBreakdown from "../components/DonutBreakdown";
 import { paymentLabel } from "../context/AppContext";
@@ -19,7 +19,7 @@ export default function Dashboard({ lang, setScreen }: DashboardProps) {
   const books = useBooks();
   const isBn = lang === "bn";
 
-  const [period, setPeriod] = useState<"today" | "week" | "month">("today");
+  const [period, setPeriod] = useKept<"today" | "week" | "month">("dashboard.period", "today");
 
   // The Today / This Week / This Month toggle drives every money figure and is
   // compared with the equal period just before it.

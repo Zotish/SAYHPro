@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Search, Phone, MessageCircle, MessageSquare, Check, X, UserPlus } from "lucide-react";
 import { useApp, Customer } from "../context/AppContext";
+import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
 import PlainPage, { BarRow, plain } from "../components/PlainPage";
 import PlainSheet, { Field, Hero, Row, Stack, canType, greenLink, mainButton } from "../components/SheetKit";
@@ -27,13 +28,13 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
   const { customers, recordCustomerPayment, accounts, settings, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
-  const [search, setSearch] = useState("");
-  const [searching, setSearching] = useState(false);
-  const [showAll, setShowAll] = useState(false);
+  const [search, setSearch] = useKept("dues.search", "");
+  const [searching, setSearching] = useState(!!search);
+  const [showAll, setShowAll] = useKept("dues.all", false);
   // The phone app bar's slot for this page's own icon
   const [barEl, setBarEl] = useState<HTMLElement | null>(null);
   useEffect(() => setBarEl(document.getElementById("mobile-bar-actions")), []);
-  const [openId, setOpenId] = useState<number | null>(focusId ?? null);
+  const [openId, setOpenId] = useKept<number | null>("dues.open", focusId ?? null);
 
   const [showAdd, setShowAdd] = useState(false);
 
@@ -73,7 +74,7 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
         value={search}
         onChange={e => setSearch(e.target.value)}
         type="text"
-        autoFocus={searching}
+        autoFocus={searching && !search}
         aria-label={isBn ? "Hwehwɛ" : "Search"}
         placeholder={isBn ? "Hwehwɛ din anaa fon nɔma" : "Search name or phone"}
         className="w-full h-[46px] pl-10 pr-3 text-[15px] bg-white border border-nv-200 rounded-xl placeholder:text-ink/40 focus:border-ink focus:outline-hidden focus:shadow-none!"
