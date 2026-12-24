@@ -51,3 +51,11 @@ The dark part of each job's graph is what comes first: debts older than 30 days 
 
 1. `node tools/snap.mjs "$PWD/now" tools/scn-restock.mjs`: retakes `now/restock-today.jpg` and prints the low-stock advice, suppliers, past purchases and accounts.
 2. `node tools/render.mjs "$PWD" Restock`: renders to `png/` and reports anything cut off.
+
+## Toasts
+
+Ten ways the app can answer "done", "deleted" and "that failed", each drawn on the same three real screens of the demo shop (`toast/bg/`, taken on Dec 24, 2026 at 360 x 760).
+
+`node tools/make-toast.mjs` writes `toast/*.html` and `toast/png/*.png`: `Toast-Now` (today), `Toast-All` (all ten on one page) and `Toast-01` to `Toast-10`. Give names (`All 03`) to redo only those. It reports text that wraps, touches or leaves its box, and anything that covers the bottom bar.
+
+The one picked from them is 1 and 10 together, a black pill whose green line is the time left to undo: `Toast-New` (money in, deleted, saved, problem), `Toast-Steps` (what happens when Undo is pressed, and when it is not) and `Toast-Motion.gif` (the same thing moving, 7 seconds; `node tools/make-toast.mjs Motion`, needs ffmpeg). The line shows only where there is something to undo.
