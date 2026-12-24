@@ -4,6 +4,7 @@ import {
   RotateCcw, Sparkles, ScanBarcode, CameraOff, Loader2, Check,
 } from "lucide-react";
 import { useApp, Product } from "../context/AppContext";
+import { useBack } from "../context/Trail";
 import ProductThumb from "./ProductThumb";
 import {
   barcodeDetectorAvailable, detectBarcode, matchBarcode, matchProductsFromText, readLabelText, warmUpLabelReader, ProductMatch,
@@ -232,6 +233,9 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
     }
   };
 
+  const showBack = (product && !initialProductId) || (!product && step === "list");
+  useBack(!isOpen ? 0 : !showBack ? 1 : product && step === "list" ? 3 : 2, showBack ? back : onClose);
+
   if (!isOpen) return null;
 
   const quick = product
@@ -239,8 +243,6 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
       ? [1, 2, 5].map(n => ({ value: n * product.packSize!, label: `${n} ${product.packLabel || (isBn ? "bɔkiso" : "pack")}${n > 1 && product.packLabel ? "s" : ""}` }))
       : [5, 10, 20, 50].map(n => ({ value: n, label: `${n}` }))
     : [];
-
-  const showBack = (product && !initialProductId) || (!product && step === "list");
 
   return (
     <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-4 bg-black/50 backdrop-blur-xs" onClick={onClose}>

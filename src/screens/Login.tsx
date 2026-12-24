@@ -15,6 +15,7 @@ import {
   sendCode,
   verifyCode,
 } from "../utils/auth";
+import { useBack } from "../context/Trail";
 
 interface LoginProps {
   lang: "en" | "bn";
@@ -249,6 +250,10 @@ export default function Login({ lang, isKnown, initialPhone, onVerified }: Login
     if (step === "code" || step === "create") go(codeFor === "reset" ? "password" : "phone");
     else go("phone");
   };
+  // Steps back to the number. A forgotten password goes back through Login; on the fingerprint
+  // question back is "Not now", on to the shop's page, which takes a step itself
+  const viaLogin = codeFor === "reset" ? 2 : 1;
+  useBack({ phone: 0, password: 1, code: viaLogin, create: viaLogin, passkey: 2 }[step], step === "passkey" ? () => onVerified(p) : back);
 
   const switchMode = () => {
     setMode(mode === "signup" ? "login" : "signup");

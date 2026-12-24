@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, X } from "lucide-react";
+import { useBack } from "../context/Trail";
 
 interface BottomSheetProps {
   open: boolean;
@@ -12,6 +13,8 @@ interface BottomSheetProps {
   plain?: boolean;
   /** Puts a back arrow before the title, for sheets with steps. */
   onBack?: () => void;
+  /** On its how-manieth page the sheet is, for the phone's back button. Known by itself up to the second. */
+  depth?: number;
   /** Which of its pages the sheet is showing. Each one keeps its own scroll place. */
   page?: string;
   children: ReactNode;
@@ -22,7 +25,9 @@ interface BottomSheetProps {
  * grab handle), a centred dialog on larger screens. Title + close on top,
  * scrolling body, actions pinned at the bottom.
  */
-export default function BottomSheet({ open, onClose, title, footer, size = "md", plain = false, onBack, page = "", children }: BottomSheetProps) {
+export default function BottomSheet({ open, onClose, title, footer, size = "md", plain = false, onBack, depth = onBack ? 2 : 1, page = "", children }: BottomSheetProps) {
+  useBack(open ? depth : 0, onBack ?? onClose);
+
   // Escape closes; the page behind doesn't scroll while the sheet is open
   useEffect(() => {
     if (!open) return;

@@ -6,7 +6,7 @@ import {
   Box, Calculator, Clock
 } from "lucide-react";
 import { useApp, businessKindOf } from "../context/AppContext";
-import { useStop } from "../context/Trail";
+import { useBack, useStop } from "../context/Trail";
 import { calculateRestockAdvisory } from "../utils/erpCalculations";
 
 export interface MobileServiceItem {
@@ -143,6 +143,8 @@ export default function MobileMoreSheet({
     list.current.scrollTop = kept["more.scroll"] as number;
     delete kept["more.scroll"];
   }, [isOpen, kept]);
+
+  useBack(isOpen ? 1 : 0, onClose);
 
   if (!isOpen) return null;
 

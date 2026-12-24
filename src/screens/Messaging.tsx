@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Search, Send, Phone, ArrowLeft, CheckCheck } from "lucide-react";
 import { useApp } from "../context/AppContext";
-import { useKept } from "../context/Trail";
+import { useBack, useKept } from "../context/Trail";
 import { UTabs, plain } from "../components/PlainPage";
 
 interface MessagingProps {
@@ -200,6 +200,8 @@ export default function Messaging({ lang, setScreen, onBack }: MessagingProps) {
   const [inputText, setInputText] = useState("");
   const [channel, setChannel] = useKept<"chat" | "whatsapp" | "sms">("messages.channel", defaultConversations[0].channel);
   const [mobileChatOpen, setMobileChatOpen] = useKept("messages.open", false);
+  // Only a phone shows the chat instead of the list
+  useBack(mobileChatOpen && window.innerWidth < 640 ? 1 : 0, () => setMobileChatOpen(false));
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const activeConv = conversations.find(c => c.id === activeConvId) || conversations[0];

@@ -8,6 +8,7 @@ import {
   Package, CheckSquare, Zap, Eye, HelpCircle, Gift, Navigation, Store, Download
 } from "lucide-react";
 import { useApp, Product } from "../context/AppContext";
+import { useBack } from "../context/Trail";
 import { toast } from "../components/Toast";
 
 interface CustomerStorefrontProps {
@@ -317,6 +318,13 @@ export default function CustomerStorefront({
     setCheckoutStep("details");
   };
 
+  // The phone's back button: what is open closes, any other tab goes back to Home
+  useBack(activeTab === "home" ? 0 : 1, () => setActiveTab("home"));
+  useBack(quickViewProduct ? 1 : 0, () => setQuickViewProduct(null));
+  useBack(isLocationModalOpen ? 1 : 0, () => setIsLocationModalOpen(false));
+  useBack(isEditProfileOpen ? 1 : 0, () => setIsEditProfileOpen(false));
+  useBack(isMediaSearchOpen ? 1 : 0, () => setIsMediaSearchOpen(null));
+  useBack(isCheckoutOpen ? 1 : 0, checkoutStep === "success" ? resetCheckout : () => setIsCheckoutOpen(false));
 
 
   return (

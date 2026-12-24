@@ -728,6 +728,8 @@ interface PlainSheetProps {
   children?: ReactNode;
   /** Steps back inside the sheet. */
   onBack?: () => void;
+  /** On which of its steps it is (see BottomSheet). */
+  depth?: number;
   /** Shown in place of the form while one of its lines is being chosen. */
   list?: PickList | null;
   calendar?: PickDay | null;
@@ -735,11 +737,11 @@ interface PlainSheetProps {
   isBn: boolean;
 }
 
-export default function PlainSheet({ open = true, onClose, title, footer, children, onBack, list, calendar, onPickClose, isBn }: PlainSheetProps) {
+export default function PlainSheet({ open = true, onClose, title, footer, children, onBack, depth = onBack ? 2 : 1, list, calendar, onPickClose, isBn }: PlainSheetProps) {
   const pick = list || calendar;
   if (open && pick) {
     return (
-      <BottomSheet plain open onClose={onPickClose || onClose} title={pick.title} page={pick.title}>
+      <BottomSheet plain open onClose={onPickClose || onClose} depth={depth + 1} title={pick.title} page={pick.title}>
         {list ? <ListPage key={list.title} pick={list} isBn={isBn} /> : null}
         {!list && calendar ? (
           <>
@@ -755,7 +757,7 @@ export default function PlainSheet({ open = true, onClose, title, footer, childr
     );
   }
   return (
-    <BottomSheet plain open={open} onClose={onClose} title={title} footer={footer} onBack={onBack}>
+    <BottomSheet plain open={open} onClose={onClose} title={title} footer={footer} onBack={onBack} depth={depth}>
       {children}
     </BottomSheet>
   );

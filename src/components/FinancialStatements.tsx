@@ -1,7 +1,7 @@
 import { useMemo, useState, type MutableRefObject, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, Plus } from "lucide-react";
 import { useApp } from "../context/AppContext";
-import { useKept } from "../context/Trail";
+import { useBack, useKept } from "../context/Trail";
 import { useBooks } from "../context/useBooks";
 import BottomSheet from "./BottomSheet";
 import CustomPeriodSheet, { daysText } from "./CustomPeriodSheet";
@@ -340,6 +340,7 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
   const [life, setLife] = useState(5);
   const [mode, setMode] = useState<"list" | "add">("list");
   const [pickId, setPickId] = useState<string | null>(null);
+  useBack(sheet && mode === "add" ? 1 : 0, () => setMode("list"));
   const num = (v: string) => Math.max(0, Number(v) || 0);
 
   const openSheet = (s: Sheet) => {

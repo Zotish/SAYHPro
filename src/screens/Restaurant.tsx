@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Plus, Minus, X, Send, Check, Trash2, ChevronRight } from "lucide-react";
 import { useApp, MenuItem, OrderLine, RestaurantOrder, KitchenStatus, Sale, cleanProductName } from "../context/AppContext";
-import { useKept } from "../context/Trail";
+import { useBack, useKept } from "../context/Trail";
 import { recordTime, startOfDay } from "../utils/erpCalculations";
 import BottomSheet from "../components/BottomSheet";
 import PlainSheet, { Field, Hero, HeroField, OtherAmount, Pair, Part, Row, Stack, Stepper, Tap, TapHead, Words, canType, greenLink, mainButton, rawAmount } from "../components/SheetKit";
@@ -265,6 +265,7 @@ function OrderPanel({
   const { updateOrderLines, sendOrderToKitchen, cancelRestaurantOrder, formatTaka, tNum } = useApp();
   const [billing, setBilling] = useState(false);
   const [category, setCategory] = useState("All");
+  useBack(1, onClose);
 
   const lines = order.lines;
   const categories = ["All", ...Array.from(new Set(menuItems.map(m => m.category)))];

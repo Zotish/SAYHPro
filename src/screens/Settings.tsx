@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import { ChevronRight, Check, Store, ReceiptText, Globe, Database, LogOut } from "lucide-react";
 import { BUSINESS_TYPES, GHANA_TAX_RATES, useApp } from "../context/AppContext";
+import { useBack } from "../context/Trail";
 import { toast } from "../components/Toast";
 import BottomSheet from "../components/BottomSheet";
 import PlainPage, { plain } from "../components/PlainPage";
@@ -90,6 +91,9 @@ export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
   const installMode = useInstallMode();
 
   const [sheet, setSheet] = useState<"shop" | "app" | "tax" | "data" | "footer" | "tin" | "reset" | null>(null);
+  // Opened from another sheet: the phone's back button returns to that one
+  const from = sheet === "footer" || sheet === "tin" ? "tax" : sheet === "reset" ? "data" : null;
+  useBack(from ? 1 : 0, () => setSheet(from));
 
   // Shop details form (filled when the sheet opens)
   const [shopName, setShopName] = useState(settings.shopName);

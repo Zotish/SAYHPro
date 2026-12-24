@@ -291,6 +291,7 @@ export default function Jobs({ lang }: JobsProps) {
       <BottomSheet
         open={!!job && sheet === "pay"}
         onClose={() => setSheet("none")}
+        depth={2}
         title={isBn ? "Gye sika" : "Add payment"}
         footer={
           <button
@@ -362,6 +363,7 @@ function HandOverSheet({ job, isBn, onClose, onDone }: { job: Job; isBn: boolean
     <PlainSheet
       isBn={isBn}
       onClose={onClose}
+      depth={2}
       title={isBn ? "De ma otɔfoɔ no" : "Hand over"}
       footer={
         <button
@@ -433,6 +435,7 @@ function NewJobSheet({ isBn, onClose, onSaved }: { isBn: boolean; onClose: () =>
       isBn={isBn}
       onClose={onClose}
       onBack={step > 1 ? () => setStep(step - 1) : undefined}
+      depth={step}
       title={step > 1 ? title.trim() : isBn ? "Adwuma foforɔ" : "New job"}
       footer={
         <button onClick={next} disabled={!ready} className={mainButton}>

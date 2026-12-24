@@ -242,6 +242,7 @@ function NewSupplierSheet({ isBn, onClose }: { isBn: boolean; onClose: () => voi
       isBn={isBn}
       onClose={onClose}
       onBack={step > 1 ? () => setStep(step - 1) : undefined}
+      depth={step}
       title={(step > 1 && name.trim()) || (isBn ? "Agorɔfoɔ foforɔ" : "New supplier")}
       footer={
         <button onClick={next} disabled={!ready} className={mainButton}>

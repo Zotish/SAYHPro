@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { X, Search, ChevronRight, ArrowLeft, Minus, Plus } from "lucide-react";
 import { useApp, Product } from "../context/AppContext";
+import { useBack } from "../context/Trail";
 import { calculateRestockAdvisory } from "../utils/erpCalculations";
 import ProductThumb from "./ProductThumb";
 
@@ -133,6 +134,17 @@ export default function RestockSheet({ isOpen, onClose, lang }: RestockSheetProp
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [isOpen, onClose]);
+
+  const back = () => {
+    if (editingMoney) {
+      setEditingMoney(false);
+      setMoneyNeed(null);
+    } else {
+      setProductId(null);
+    }
+  };
+
+  useBack(!isOpen ? 0 : editingMoney ? 3 : product ? 2 : 1, product ? back : onClose);
 
   if (!isOpen) return null;
 
@@ -273,15 +285,6 @@ export default function RestockSheet({ isOpen, onClose, lang }: RestockSheetProp
       paymentMethod: payFrom === CREDIT ? "" : payFrom,
     });
     onClose();
-  };
-
-  const back = () => {
-    if (editingMoney) {
-      setEditingMoney(false);
-      setMoneyNeed(null);
-    } else {
-      setProductId(null);
-    }
   };
 
   const title = editingMoney ? (isBn ? "Akatua" : "Payment") : isBn ? "San fa ka ho" : "Restock";

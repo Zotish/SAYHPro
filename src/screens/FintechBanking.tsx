@@ -567,6 +567,7 @@ function NewBankSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void })
       isBn={isBn}
       onClose={onClose}
       onBack={step > 1 ? () => setStep(step - 1) : undefined}
+      depth={step}
       title={step > 1 ? shortBank(bank) : isBn ? "Bue akawnt foforɔ" : "New bank account"}
       footer={
         <button onClick={next} disabled={!ready} className={mainButton}>

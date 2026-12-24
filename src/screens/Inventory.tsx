@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Search, Download, AlertTriangle, X, RotateCcw, Plus, Minus, ArrowRight, Sparkles, ChevronRight, PackagePlus } from "lucide-react";
 import { useApp, Product } from "../context/AppContext";
-import { useKept } from "../context/Trail";
+import { useBack, useKept } from "../context/Trail";
 import AddStockSheet from "../components/AddStockSheet";
 import RestockSheet from "../components/RestockSheet";
 import ProductThumb from "../components/ProductThumb";
@@ -34,6 +34,8 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
   // New Product — goods with stock, or a service (tailoring, repairs…) with no stock
   const emptyItem = { type: "goods" as "goods" | "service", name: "", category: "", buyPrice: "", sellPrice: "", stock: "", min: "5", unit: "pcs", packSize: "" };
   const [newItem, setNewItem] = useState<typeof emptyItem | null>(null);
+  useBack(selectedProduct ? 1 : 0, () => setSelectedProduct(null));
+  useBack(newItem ? 1 : 0, () => setNewItem(null));
   const handleCreateItem = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newItem || !newItem.name.trim() || !(Number(newItem.sellPrice) > 0)) return;

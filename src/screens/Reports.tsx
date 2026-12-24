@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Printer, Download, Check, ChevronRight, MoreVertical, Landmark, Smartphone } from "lucide-react";
 import { useApp, paymentLabel } from "../context/AppContext";
-import { useKept, useStop } from "../context/Trail";
+import { useBack, useKept, useStop } from "../context/Trail";
 import { toast } from "../components/Toast";
 import PerformancePanel from "../components/PerformancePanel";
 import FinancialStatements, { type StatementExport } from "../components/FinancialStatements";
@@ -124,6 +124,7 @@ function ReportMenu<T extends string>({
   const btn = useRef<HTMLButtonElement>(null);
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
   const close = () => setPos(null);
+  useBack(pos ? 1 : 0, close);
   useEffect(() => {
     if (!pos) return;
     const onKey = (e: KeyboardEvent) => {

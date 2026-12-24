@@ -223,6 +223,7 @@ function NewDueSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void }) 
       isBn={isBn}
       // Closing the customer list goes back to the form, so nothing typed there is lost
       onClose={picking ? () => setPicking(false) : onClose}
+      depth={picking ? 2 : 1}
       title={picking ? (isBn ? "Paw otɔfoɔ" : "Choose customer") : isBn ? "Ka foforɔ" : "New due"}
       footer={
         picking ? undefined : (

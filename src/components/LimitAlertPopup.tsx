@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { AlertTriangle } from "lucide-react";
 import { LimitAlert, useApp } from "../context/AppContext";
+import { useBack } from "../context/Trail";
 
 /** Picked up by Reports to open on the Discounts tab. */
 export const REPORTS_TAB_KEY = "haid-reports-tab";
@@ -25,6 +26,8 @@ export default function LimitAlertPopup({ setScreen }: { setScreen: (s: string) 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [limitAlert, dismissLimitAlert]);
+
+  useBack(limitAlert ? 1 : 0, dismissLimitAlert);
 
   if (!limitAlert) return null;
   const c = COPY[limitAlert.key];

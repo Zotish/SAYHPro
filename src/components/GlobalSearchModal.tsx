@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { Search, X, Package, Users, Receipt, LayoutDashboard, Scan, ShoppingCart, Truck, CreditCard, Wallet, UserCheck, BarChart2, Settings, ArrowRight, Sparkles, MessageSquare, Landmark, Store, Globe2, ShieldAlert, Target, UtensilsCrossed, Scissors, Sprout
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { useBack } from "../context/Trail";
 import ProductThumb from "./ProductThumb";
 
 interface GlobalSearchModalProps {
@@ -29,6 +30,8 @@ export default function GlobalSearchModal({ isOpen, onClose, setScreen }: Global
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onClose]);
+
+  useBack(isOpen ? 1 : 0, onClose);
 
   if (!isOpen) return null;
 

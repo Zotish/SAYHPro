@@ -2,7 +2,7 @@ import { Fragment, useState, useEffect } from "react";
 import Layout from "./components/Layout";
 import { ToastProvider } from "./components/Toast";
 import { AppProvider, useApp } from "./context/AppContext";
-import { StopProvider, useTrail } from "./context/Trail";
+import { StopProvider, useBack, usePhoneBack, useTrail } from "./context/Trail";
 
 import Login from "./screens/Login";
 import Onboarding from "./screens/Onboarding";
@@ -42,6 +42,7 @@ import Jobs from "./screens/Jobs";
 import Farm from "./screens/Farm";
 import LimitAlertPopup from "./components/LimitAlertPopup";
 import PWAInstallPrompt from "./components/PWAInstallPrompt";
+import SellPopups from "./components/SellPopups";
 import { clearSession, getLastPhone, getSession, isKnownAccount, localGhPhone, rememberAccount, setSession } from "./utils/auth";
 
 type AppState = "login" | "onboarding" | "app";
@@ -85,17 +86,21 @@ function MainApp() {
     clearSession();
     setAppState("login");
   };
+  const isMobile = useIsMobile();
   // Every page opened is a stop on a trail, so "back" returns to where it was opened from, as it was left
-  const { here, canGoBack, openPage, openView, goBack, setMoreOpen } = useTrail<Screen>(() => {
+  const { here, canGoBack, steps, openPage, openView, goBack, setMoreOpen } = useTrail<Screen>(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const urlScreen = params.get("screen");
       if (urlScreen) return urlScreen as Screen;
     }
     return "dashboard";
-  }, "dashboard");
+  }, "dashboard", isMobile);
   const screenRaw = here.screen;
-  const isMobile = useIsMobile();
+
+  // The phone's back button. Signed out there is no way back into the shop's pages
+  usePhoneBack(appState === "app" || screenRaw === "storefront" ? steps : 0, goBack);
+  useBack(appState === "onboarding" ? 1 : 0, () => setAppState("login"));
 
   /** `focus`: one customer or supplier the page should open straight away */
   const setScreen = (s: string, focus?: number) => openPage(s as Screen, focus);
@@ -176,7 +181,11 @@ function MainApp() {
         return <Dashboard lang={lang} setScreen={setScreen} />;
       case "pos":
       case "sales":
-        return <POS lang={lang} setScreen={setScreen} onBack={goBack} />;
+        return (
+          <SellPopups>
+            <POS lang={lang} setScreen={setScreen} onBack={goBack} />
+          </SellPopups>
+        );
       case "products":
       case "addproduct":
       case "inventory":

@@ -180,6 +180,7 @@ export default function Marketing({ lang }: MarketingProps) {
       <BottomSheet
         open={buying}
         onClose={() => setBuying(false)}
+        depth={writing ? 2 : 1}
         title={isBn ? "Tɔ SMS" : "Buy SMS credits"}
         footer={
           <button

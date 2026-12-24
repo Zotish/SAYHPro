@@ -280,6 +280,7 @@ export default function Farm({ lang }: FarmProps) {
       <BottomSheet
         open={!!crop && sheet === "cost"}
         onClose={() => setSheet("none")}
+        depth={2}
         title={isBn ? "Ka" : "Add cost"}
         footer={
           <button
@@ -327,6 +328,7 @@ export default function Farm({ lang }: FarmProps) {
       <BottomSheet
         open={!!crop && sheet === "harvest"}
         onClose={() => setSheet("none")}
+        depth={2}
         title={isBn ? "Twaeɛ" : "Add harvest"}
         footer={
           <button
@@ -471,6 +473,7 @@ function SellHarvestSheet({ crop, left, costPerUnit, isBn, onClose }: { crop: Fa
     <PlainSheet
       isBn={isBn}
       onClose={onClose}
+      depth={2}
       title={isBn ? `Tɔn ${crop.crop}` : `Sell ${crop.crop.toLowerCase()}`}
       footer={
         <button onClick={save} disabled={!ready} className={mainButton}>
