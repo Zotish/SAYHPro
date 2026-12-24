@@ -568,14 +568,14 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
       <div className={card}>
         <div className="grid grid-cols-2 divide-x divide-nv-100">
           <div className="p-4 sm:p-5 min-w-0">
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Tɔn nyinaa" : "Sales"}</div>
+            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Tɔn nyinaa" : "Total sales"}</div>
             <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(totalRevenue)}</div>
             <div className="text-xs text-ink/55 mt-1.5 truncate">
               VAT <span className="num">{formatTaka(currentNetVatPayable)}</span>
             </div>
           </div>
           <div className="p-4 sm:p-5 min-w-0">
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Mfasoɔ pɔtee" : "Net profit"}</div>
+            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Mfasoɔ nyinaa" : "Total net profit"}</div>
             <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(Math.round(netProfit))}</div>
             <div className="text-xs text-ink/55 mt-1.5 truncate">
               {isBn ? "Mfasoɔ" : "Margin"} <span className="num">{tNum(netMargin)}%</span>

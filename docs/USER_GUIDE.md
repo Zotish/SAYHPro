@@ -132,7 +132,7 @@ Open **Reports**. It opens on **Statements** (or tap **⋮ → Statements**), wh
 | **Balance sheet** | What the business owns and owes today, and your capital |
 | **Cash flow** | Cash received and cash paid, grouped as operating, investing and financing |
 
-- **Period:** tap **Change** on Profit & loss or Cash flow, and choose **This month**, **Last month**, **This year**, **All time** or your own dates. The balance sheet always shows today.
+- **Period:** on Profit & loss and Cash flow, tap **Month**, **Last month**, **Year** or **All** under the names of the statements. **Custom** opens a calendar for your own dates. The balance sheet always shows today, and **Total sales** and **Total net profit** at the top always cover all your records.
 - **Every line:** on Profit & loss, tap **Full statement**. On Cash flow, tap **Operating**, **Investing** or **Financing** to see what is inside it.
 - **Download:** the download button at the top of Reports saves the open statement as a CSV file.
 

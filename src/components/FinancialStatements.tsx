@@ -6,7 +6,7 @@ import { useBooks } from "../context/useBooks";
 import BottomSheet from "./BottomSheet";
 import CustomPeriodSheet, { daysText } from "./CustomPeriodSheet";
 import { lastDays, type Period } from "./PeriodSheet";
-import { BarRow, UTabs } from "./PlainPage";
+import { BarRow, UTabs, plain } from "./PlainPage";
 import {
   buildProfitAndLoss,
   buildBalanceSheet,
@@ -27,7 +27,7 @@ interface FinancialStatementsProps {
   exportRef?: MutableRefObject<StatementExport | null>;
 }
 
-type Sheet = null | "period" | "custom" | "pl" | "equipment" | "loans" | "capital" | "bills" | "vat";
+type Sheet = null | "custom" | "pl" | "equipment" | "loans" | "capital" | "bills" | "vat";
 
 const field =
   "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
@@ -200,11 +200,13 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
     if (d1.getMonth() !== d2.getMonth()) return `${d1.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} – ${dayFmt(b)}`;
     return d1.getDate() === d2.getDate() ? dayFmt(b) : `${d1.getDate()}–${dayFmt(b)}`;
   };
+  const monthOf = (back: number) => new Date(new Date().getFullYear(), new Date().getMonth() - back, 1);
+  const monthName = (back: number) => monthOf(back).toLocaleDateString("en-GB", { month: "long" });
   const periodLabel =
     period === "all"
       ? isBn ? "Bere nyinaa" : "All time"
       : period === "month" || period === "lastMonth"
-        ? new Date(new Date().getFullYear(), new Date().getMonth() - (period === "lastMonth" ? 1 : 0), 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" })
+        ? monthOf(period === "lastMonth" ? 1 : 0).toLocaleDateString("en-GB", { month: "long", year: "numeric" })
         : period === "year"
           ? String(new Date().getFullYear())
           : range
@@ -393,25 +395,53 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
     { id: "balance", en: "Balance sheet", bn: "Gyinabea" },
     { id: "cash", en: "Cash flow", bn: "Sika akɔneaba" },
   ];
-  const PERIODS: Array<{ id: StatementPeriod; en: string; bn: string }> = [
-    { id: "month", en: "This month", bn: "Bosome yi" },
-    { id: "lastMonth", en: "Last month", bn: "Bosome a atwam" },
-    { id: "year", en: "This year", bn: "Afe yi" },
-    { id: "all", en: "All time", bn: "Bere nyinaa" },
+  /** `on`: how the word reads while its period shows, so it is plain which month or year that is. */
+  const PERIODS: Array<{ id: StatementPeriod; en: string; bn: string; on?: string }> = [
+    { id: "month", en: "Month", bn: "Bosome", on: monthName(0) },
+    // In Twi by its name from the start: "Bosome a atwam" is too long for this row on a phone
+    { id: "lastMonth", en: "Last month", bn: monthName(1), on: monthName(1) },
+    { id: "year", en: "Year", bn: "Afe yi", on: String(new Date().getFullYear()) },
+    { id: "all", en: "All", bn: "Nyinaa" },
+    { id: "custom", en: "Custom", bn: "Pɔtee", on: daysText(custom, isBn) },
   ];
-  const periodChip = (active: boolean) =>
-    `h-11 rounded-xl border text-sm cursor-pointer ${
-      active ? "border-em-600 bg-em-50 text-ink font-semibold" : "border-nv-200 bg-white hover:bg-nv-50 text-ink font-medium"
-    }`;
-  /** The period a statement covers, with the link that changes it. */
-  const periodRow = (text: ReactNode) => (
-    <div className="flex items-center justify-between gap-3 text-[13px] font-medium">
-      <span className="text-ink/55 min-w-0 truncate">{text}</span>
-      <button onClick={() => setSheet("period")} className="text-em-700 hover:text-em-800 cursor-pointer flex-shrink-0">
-        {isBn ? "Sesa" : "Change"}
-      </button>
-    </div>
-  );
+  /** The line right under the tabs: what the statement below covers. */
+  const underTabs = "num -mt-3.5 -mb-1 h-10 flex items-center text-[13px]";
+  /**
+   * The periods as words in a row, as on Home. `since` is the first day when the books start later than the period does.
+   * The words do not tell that day, nor which days were picked, so those stand under them. On paper the period's name does.
+   */
+  const periodRow = (since: number | null = null) => {
+    const from = since ?? range?.start ?? 0;
+    const dates =
+      period === "custom" && range && from < range.end
+        ? spanFmt(from, range.end - 1)
+        : since !== null
+          ? `${isBn ? "Firi" : "Since"} ${dayFmt(since)}`
+          : null;
+    return (
+      <>
+        <div className={`${underTabs} justify-between gap-2 overflow-x-auto no-scrollbar print:hidden`} role="tablist" aria-label={isBn ? "Bere" : "Period"}>
+          {PERIODS.map(p => {
+            const on = p.id === period;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => (p.id === "custom" ? setSheet("custom") : setPeriod(p.id))}
+                className={`h-full whitespace-nowrap cursor-pointer ${on ? "text-ink font-medium" : "text-ink/55 hover:text-ink"}`}
+              >
+                {(on && p.on) || (isBn ? p.bn : p.en)}
+              </button>
+            );
+          })}
+        </div>
+        {dates && <div className="num mt-1 text-[13px] text-ink/55 print:hidden">{dates}</div>}
+        <div className="hidden print:block num text-[13px] text-ink/55">{dates ?? periodLabel}</div>
+      </>
+    );
+  };
   const seg = (active: boolean) =>
     `py-1.5 rounded-xl border text-xs text-center whitespace-nowrap cursor-pointer ${active ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"}`;
 
@@ -469,14 +499,20 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
   const moneyOut = cf.toSuppliers + cf.expensesPaid + cf.vatPaid + cf.interestPaid + cf.equipmentBought + cf.ownerOut + cf.loansRepaid;
 
   return (
-    <div className="space-y-5 max-w-2xl">
+    <div className="space-y-5">
       {/* Which statement */}
-      <UTabs items={STATEMENTS.map(s => ({ id: s.id, label: isBn ? s.bn : s.en }))} value={statement} onChange={setStatement} />
+      <UTabs
+        fit
+        className={`${plain.edge} ${isBn ? "max-[345px]:text-[13px]" : ""}`}
+        items={STATEMENTS.map(s => ({ id: s.id, label: isBn ? s.bn : s.en }))}
+        value={statement}
+        onChange={setStatement}
+      />
 
       {/* ================= Profit & loss ================= */}
       {statement === "pl" && (
         <div>
-          {periodRow(periodLabel)}
+          {periodRow()}
 
           {/* Income, what it cost, what was spent, and the profit left */}
           <Waterfall
@@ -551,7 +587,7 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
       {/* ================= Balance sheet ================= */}
       {statement === "balance" && (
         <div>
-          <div className="text-[13px] font-medium text-ink/55">{dayFmt(bs.asAt)}</div>
+          <div className={`${underTabs} font-medium text-ink`}>{dayFmt(bs.asAt)}</div>
 
           {/* What the business owns: a thin ring with the total in the middle */}
           <div className="mt-4 flex flex-wrap items-center justify-center gap-x-[18px] gap-y-3">
@@ -590,15 +626,7 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
       {/* ================= Cash flow ================= */}
       {statement === "cash" && (
         <div>
-          {periodRow(
-            cf.startsAtOpening !== null ? (
-              <>
-                {isBn ? "Firi" : "Since"} <span className="num">{dayFmt(cf.startsAtOpening)}</span>
-              </>
-            ) : (
-              periodLabel
-            )
-          )}
+          {periodRow(cf.startsAtOpening)}
 
           {/* Cash at the start, the three movements, cash at the end */}
           <Waterfall
@@ -758,26 +786,7 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
         )}
       </BottomSheet>
 
-      {/* ---------------- Period ---------------- */}
-      <BottomSheet open={sheet === "period"} onClose={() => setSheet(null)} title={isBn ? "Bere" : "Period"}>
-        <div className="grid grid-cols-2 gap-2">
-          {PERIODS.map(p => (
-            <button
-              key={p.id}
-              onClick={() => {
-                setPeriod(p.id);
-                setSheet(null);
-              }}
-              className={periodChip(period === p.id)}
-            >
-              {isBn ? p.bn : p.en}
-            </button>
-          ))}
-          <button onClick={() => setSheet("custom")} className={`col-span-2 ${periodChip(period === "custom")}`}>
-            {period === "custom" ? daysText(custom, isBn) : isBn ? "Pɔtee" : "Custom"}
-          </button>
-        </div>
-      </BottomSheet>
+      {/* ---------------- Period: any days, from the calendar ---------------- */}
       {sheet === "custom" && (
         <CustomPeriodSheet
           isBn={isBn}
@@ -788,7 +797,6 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
             setSheet(null);
           }}
           onClose={() => setSheet(null)}
-          onBack={() => setSheet("period")}
         />
       )}
 
