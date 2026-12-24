@@ -5,6 +5,7 @@ import { useKept } from "../context/Trail";
 import ProductThumb from "../components/ProductThumb";
 import { daysInRange } from "../components/DateRangeCalendar";
 import PeriodSheet, { lastDays, periodLabel, periodRange, type Period } from "../components/PeriodSheet";
+import { UTabs } from "../components/PlainPage";
 import PlainSheet, { AmountInput, Row, TickBox, mainButton } from "../components/SheetKit";
 import { calculateRestockAdvisory, inRange, recordTime, type RestockAdvice, type RestockTier } from "../utils/erpCalculations";
 import { itemKey, usualSuppliers } from "../utils/purchaseHistory";
@@ -89,26 +90,18 @@ export default function BuyAdvisory({ lang }: BuyAdvisoryProps) {
 
       {/* List */}
       <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-nv-100">
-          <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Nneɛma" : "Items"}</h3>
-          <div className="inline-flex items-center gap-4 border-b border-nv-200">
-            {([
-              { id: "buy", label: isBn ? "Tɔ" : "To buy" },
-              { id: "safe", label: isBn ? "Ɛdɔɔso" : "Enough" },
-              { id: "slow", label: isBn ? "Brɛoo" : "Slow" },
-            ] as const).map(f => (
-              <button
-                key={f.id}
-                onClick={() => setFilter(f.id)}
-                className={`pb-2 -mb-px text-xs whitespace-nowrap border-b-2 cursor-pointer ${
-                  filter === f.id ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-        </div>
+        <h3 className="hidden lg:block px-4 pt-3.5 font-display font-bold text-sm text-ink">{isBn ? "Nneɛma" : "Items"}</h3>
+        <UTabs
+          fit
+          className="px-4 pt-3"
+          items={[
+            { id: "buy", label: isBn ? "Tɔ" : "To buy" },
+            { id: "safe", label: isBn ? "Ɛdɔɔso" : "Enough" },
+            { id: "slow", label: isBn ? "Brɛoo" : "Slow" },
+          ]}
+          value={filter}
+          onChange={setFilter}
+        />
 
         {shown.length === 0 ? (
           <div className="p-10 text-center text-sm text-ink/55">

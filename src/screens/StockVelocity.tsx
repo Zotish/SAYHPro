@@ -4,6 +4,7 @@ import { useApp, cleanProductName, cleanProductNameBn } from "../context/AppCont
 import { calculateStockMovements, StockMovementStatus, recordTime, itemMatchesProduct, inRange } from "../utils/erpCalculations";
 import { useKept } from "../context/Trail";
 import PeriodTabs, { type PeriodChoice } from "../components/PeriodTabs";
+import { UTabs } from "../components/PlainPage";
 import { periodRange } from "../components/PeriodSheet";
 import { daysInRange } from "../components/DateRangeCalendar";
 import BottomSheet from "../components/BottomSheet";
@@ -136,19 +137,16 @@ export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
   return (
     <div className="max-w-3xl mx-auto p-3 sm:p-5 space-y-4 pb-6 lg:pb-8">
       {/* Period */}
-      <div className="flex items-center justify-between gap-3 px-1">
-        <span className="text-sm font-semibold text-ink">{isBn ? "Bere" : "Period"}</span>
-        <PeriodTabs
-          lang={lang}
-          value={period}
-          onChange={setPeriod}
-          options={[
-            { days: 7, label: "Week", labelBn: "Dapɛn" },
-            { days: 30, label: "Month", labelBn: "Bosome" },
-            { days: 90, label: "3 Months", labelBn: "Bosome 3" },
-          ]}
-        />
-      </div>
+      <PeriodTabs
+        lang={lang}
+        value={period}
+        onChange={setPeriod}
+        options={[
+          { days: 7, label: "Week", labelBn: "Dapɛn" },
+          { days: 30, label: "Month", labelBn: "Bosome" },
+          { days: 90, label: "3 Months", labelBn: "Bosome 3" },
+        ]}
+      />
 
       {/* Summary — the item count already sits on the list header below */}
       <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden">
@@ -177,7 +175,7 @@ export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
 
       {/* List */}
       <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-        <div className="p-3 space-y-2.5 border-b border-nv-100">
+        <div className="p-3 pb-2.5 space-y-2.5">
           <div className="flex items-baseline justify-between px-1">
             <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Nneɛma" : "Items"}</h3>
             <span className="num text-xs text-ink/50">{tNum(filteredList.length)}</span>
@@ -192,22 +190,8 @@ export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
               className="w-full h-11 pl-9 pr-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
             />
           </div>
-          <div className="overflow-x-auto -mx-3 px-3" style={{ scrollbarWidth: "none" }}>
-            <div className="inline-flex items-center gap-4 border-b border-nv-200">
-              {FILTERS.map(f => (
-                <button
-                  key={f.id}
-                  onClick={() => setStatusFilter(f.id)}
-                  className={`pb-2 -mb-px text-xs whitespace-nowrap border-b-2 cursor-pointer ${
-                    statusFilter === f.id ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
-                  }`}
-                >
-                  {isBn ? f.bn : f.en}
-                </button>
-              ))}
-            </div>
-          </div>
         </div>
+        <UTabs fit className="px-4" items={FILTERS.map(f => ({ id: f.id, label: isBn ? f.bn : f.en }))} value={statusFilter} onChange={setStatusFilter} />
 
         {filteredList.length === 0 ? (
           <div className="p-10 text-center text-sm text-ink/55">

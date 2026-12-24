@@ -180,7 +180,6 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
         lang={lang}
         value={period}
         onChange={setPeriod}
-        fullWidth
         options={[
           { days: 1, label: "Today", labelBn: "Ɛnnɛ" },
           { days: 7, label: "Week", labelBn: "Dapɛn" },

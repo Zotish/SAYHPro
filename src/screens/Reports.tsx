@@ -10,7 +10,7 @@ import { useBooks } from "../context/useBooks";
 import { buildProfitAndLoss } from "../utils/financialStatements";
 import { REPORTS_TAB_KEY } from "../components/LimitAlertPopup";
 import BottomSheet from "../components/BottomSheet";
-import PlainPage, { BarRow, plain } from "../components/PlainPage";
+import PlainPage, { BarRow, UTabs, plain } from "../components/PlainPage";
 import PlainSheet, { Field, Hero, Part, Row, Tap, greenLink, mainButton } from "../components/SheetKit";
 import { shortName } from "../utils/avatar";
 import {
@@ -725,34 +725,21 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
       {/* ---------------- Discounts (Features 3 & 4) ---------------- */}
       {activeTab === "discounts" && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-4 border-b border-nv-200">
-              {(["today", "week", "month", "all"] as const).map(p => (
-                <button
-                  key={p}
-                  onClick={() => setDiscountPeriod(p)}
-                  className={`pb-2 -mb-px text-xs whitespace-nowrap border-b-2 cursor-pointer ${
-                    discountPeriod === p ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
-                  }`}
-                >
-                  {p === "today" ? (isBn ? "Ɛnnɛ" : "Today") : p === "week" ? (isBn ? "Nna 7" : "7 days") : p === "month" ? (isBn ? "Bosome" : "Month") : isBn ? "Nyinaa" : "All"}
-                </button>
-              ))}
-            </div>
-            <button
-              onClick={() => {
-                setCashThresholdInput(String(settings.cashDiscountMonthlyThreshold || 1000));
-                setNonCashThresholdInput(String(settings.nonCashDiscountMonthlyThreshold || 500));
-                setShowDiscountThresholdModal(true);
-              }}
-              className="text-xs font-semibold text-em-700 hover:text-em-800 cursor-pointer whitespace-nowrap"
-            >
-              {isBn ? "Sesa botae" : "Edit limits"}
-            </button>
-          </div>
+          <UTabs
+            fit
+            className={plain.edge}
+            items={[
+              { id: "today", label: isBn ? "Ɛnnɛ" : "Today" },
+              { id: "week", label: isBn ? "Nna 7" : "7 days" },
+              { id: "month", label: isBn ? "Bosome" : "Month" },
+              { id: "all", label: isBn ? "Nyinaa" : "All" },
+            ]}
+            value={discountPeriod}
+            onChange={setDiscountPeriod}
+          />
 
           {/* Totals + monthly limits in one card */}
-          <div className={card}>
+          <div className={`${card} overflow-hidden`}>
             <div className="grid grid-cols-2 divide-x divide-nv-100">
               {[
                 {
@@ -790,6 +777,16 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
                 </div>
               ))}
             </div>
+            <button
+              onClick={() => {
+                setCashThresholdInput(String(settings.cashDiscountMonthlyThreshold || 1000));
+                setNonCashThresholdInput(String(settings.nonCashDiscountMonthlyThreshold || 500));
+                setShowDiscountThresholdModal(true);
+              }}
+              className="w-full py-3 border-t border-nv-100 text-sm font-semibold text-em-700 hover:bg-nv-50 cursor-pointer"
+            >
+              {isBn ? "Sesa botae" : "Edit limits"}
+            </button>
           </div>
 
           {/* Last 7 days */}

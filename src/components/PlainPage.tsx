@@ -16,6 +16,8 @@ export const plain = {
   link: "text-[13px] font-medium text-em-700 hover:text-em-800 cursor-pointer",
   btn: "w-full h-12 flex-shrink-0 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-[15px] font-medium flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed",
   avatar: "w-9 h-9 rounded-full border border-nv-200 flex items-center justify-center text-xs font-medium text-ink/70 flex-shrink-0",
+  /** Takes a line past the page's side padding, to both edges. */
+  edge: "-mx-5 px-5 lg:-mx-6 lg:px-6",
 };
 
 interface PlainPageProps {
@@ -38,13 +40,27 @@ export default function PlainPage({ children, footer, wide }: PlainPageProps) {
   );
 }
 
+interface UTabsProps<T extends string> {
+  items: Array<{ id: T; label: ReactNode }>;
+  value: T;
+  onChange: (id: T) => void;
+  /** Like the row on the home screen: the words spread evenly over the whole width. */
+  fit?: boolean;
+  /** The room around the words, so that the line runs from edge to edge. */
+  className?: string;
+}
+
 /** Underline tabs. */
-export function UTabs<T extends string>({ items, value, onChange }: { items: Array<{ id: T; label: ReactNode }>; value: T; onChange: (id: T) => void }) {
+export function UTabs<T extends string>({ items, value, onChange, fit, className = "" }: UTabsProps<T>) {
   return (
-    <div className="flex gap-[18px] border-b border-nv-200 text-sm overflow-x-auto no-scrollbar" role="tablist">
+    <div
+      className={`flex border-b border-nv-200 text-sm ${fit ? "justify-between gap-4" : "gap-[18px] overflow-x-auto no-scrollbar"} ${className}`}
+      role="tablist"
+    >
       {items.map(t => (
         <button
           key={t.id}
+          type="button"
           role="tab"
           aria-selected={value === t.id}
           onClick={() => onChange(t.id)}

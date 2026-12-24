@@ -5,6 +5,7 @@ import { otherProfitItems } from "../utils/financialStatements";
 import { useBooks } from "../context/useBooks";
 import { useApp } from "../context/AppContext";
 import { useKept } from "../context/Trail";
+import { UTabs } from "../components/PlainPage";
 import ProductThumb from "../components/ProductThumb";
 import DonutBreakdown from "../components/DonutBreakdown";
 import { paymentLabel } from "../context/AppContext";
@@ -86,28 +87,23 @@ export default function Dashboard({ lang, setScreen }: DashboardProps) {
   const owingCount = customers.filter(c => c.due > 0).length;
   const profitRate = totalSalesAmount > 0 ? (netProfit / totalSalesAmount) * 100 : 0;
 
-  const seg = (on: boolean) =>
-    `pb-2 -mb-px text-xs border-b-2 cursor-pointer ${on ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"}`;
   const card = "bg-white rounded-2xl border border-nv-200";
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 space-y-4 sm:space-y-5 pb-24 lg:pb-8">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="space-y-3">
         <h1 className="font-display text-base sm:text-lg font-bold text-ink">{isBn ? "Adwumayɛ Nhwɛso" : "Business Overview"}</h1>
-        <div className="flex items-center gap-2">
-          <div className="inline-flex gap-4 border-b border-nv-200">
-            {([
-              { id: "today", en: "Today", bn: "Ɛnnɛ" },
-              { id: "week", en: "This week", bn: "Dapɛn yi" },
-              { id: "month", en: "This month", bn: "Bosome yi" },
-            ] as const).map(p => (
-              <button key={p.id} onClick={() => setPeriod(p.id)} className={seg(period === p.id)}>
-                {isBn ? p.bn : p.en}
-              </button>
-            ))}
-          </div>
-        </div>
+        <UTabs
+          fit
+          items={[
+            { id: "today", label: isBn ? "Ɛnnɛ" : "Today" },
+            { id: "week", label: isBn ? "Dapɛn yi" : "This week" },
+            { id: "month", label: isBn ? "Bosome yi" : "This month" },
+          ]}
+          value={period}
+          onChange={setPeriod}
+        />
       </div>
 
       {/* Summary */}

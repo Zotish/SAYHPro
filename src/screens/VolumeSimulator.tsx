@@ -162,6 +162,8 @@ export default function VolumeSimulator({ lang }: VolumeSimulatorProps) {
   return (
     <PlainPage>
       <UTabs
+        fit
+        className={plain.edge}
         items={[
           { id: "7", label: isBn ? "Dapɛn" : "Week" },
           { id: "14", label: isBn ? "Dapɛn 2" : "2 Weeks" },

@@ -3,6 +3,7 @@ import { Search, Plus, Phone, MessageCircle, MessagesSquare, Check, ChevronRight
 import { useApp, Customer, Sale } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
+import { UTabs } from "../components/PlainPage";
 import PlainSheet, { Ends, Field, Hero, Stack, mainButton } from "../components/SheetKit";
 import { initialsOf } from "../utils/avatar";
 import { toWhatsAppNumber } from "../utils/receiptPdf";
@@ -75,28 +76,20 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
 
       {/* List */}
       <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-        <div className="p-3 sm:p-4 space-y-3 border-b border-nv-100">
-          <div className="flex items-center justify-between gap-3">
-            <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Atɔfoɔ" : "Customers"}</h3>
-            <div className="inline-flex items-center gap-4 border-b border-nv-200">
-              {([
-                { id: "all", label: "All", labelBn: "Nyinaa" },
-                { id: "owe", label: "Owe you", labelBn: "Wɔde ka" },
-                { id: "vip", label: "VIP", labelBn: "VIP" },
-              ] as const).map(f => (
-                <button
-                  key={f.id}
-                  onClick={() => setFilter(f.id)}
-                  className={`pb-2 -mb-px text-xs border-b-2 transition-colors cursor-pointer ${
-                    filter === f.id ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
-                  }`}
-                >
-                  {isBn ? f.labelBn : f.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="relative">
+        <div className="border-b border-nv-100">
+          <h3 className="hidden lg:block px-4 pt-3.5 font-display font-bold text-sm text-ink">{isBn ? "Atɔfoɔ" : "Customers"}</h3>
+          <UTabs
+            fit
+            className="px-4 pt-3"
+            items={[
+              { id: "all", label: isBn ? "Nyinaa" : "All" },
+              { id: "owe", label: isBn ? "Wɔde ka" : "Owe you" },
+              { id: "vip", label: "VIP" },
+            ]}
+            value={filter}
+            onChange={setFilter}
+          />
+          <div className="relative m-3 sm:m-4">
             <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/45" />
             <input
               value={search}

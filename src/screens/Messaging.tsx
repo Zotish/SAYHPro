@@ -406,21 +406,17 @@ export default function Messaging({ lang, setScreen, onBack }: MessagingProps) {
 
           {/* Composer */}
           <div className="px-3 sm:px-4 pt-2 bg-white border-t border-nv-200 flex-shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2">
-            <div className="inline-flex gap-4 border-b border-nv-200">
-              {([
-                { id: "chat", en: "App", bn: "App" },
-                { id: "whatsapp", en: "WhatsApp", bn: "WhatsApp" },
-                { id: "sms", en: "SMS", bn: "SMS" },
-              ] as const).map(ch => (
-                <button
-                  key={ch.id}
-                  onClick={() => setChannel(ch.id)}
-                  className={`pb-2 -mb-px text-xs border-b-2 cursor-pointer ${channel === ch.id ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"}`}
-                >
-                  {isBn ? ch.bn : ch.en}
-                </button>
-              ))}
-            </div>
+            <UTabs
+              fit
+              className="-mx-3 px-4 sm:-mx-4"
+              items={[
+                { id: "chat", label: "App" },
+                { id: "whatsapp", label: "WhatsApp" },
+                { id: "sms", label: "SMS" },
+              ]}
+              value={channel}
+              onChange={setChannel}
+            />
             <form
               onSubmit={e => {
                 e.preventDefault();

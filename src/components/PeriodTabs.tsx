@@ -1,6 +1,7 @@
 import { useState } from "react";
 import CustomPeriodSheet, { daysText } from "./CustomPeriodSheet";
 import { lastDays, type Period } from "./PeriodSheet";
+import { UTabs } from "./PlainPage";
 
 export interface PeriodOption {
   days: number;
@@ -16,15 +17,15 @@ interface PeriodTabsProps {
   options: PeriodOption[];
   value: PeriodChoice;
   onChange: (choice: PeriodChoice) => void;
-  /** Stretch the control across its container with equal-width segments. */
-  fullWidth?: boolean;
 }
 
 /**
- * The home screen's Day / Week / Month / Custom segmented control, shared so
- * every period picker in the app looks and behaves the same way.
+ * The home screen's Today / Week / Month / Custom row, shared so every period
+ * picker in the app looks and behaves the same way. It goes first on a page
+ * padded with `p-3 sm:p-5`: on a phone it is white up to the header and its
+ * line reaches both edges of the screen, as on the home screen.
  */
-export default function PeriodTabs({ lang, options, value, onChange, fullWidth = false }: PeriodTabsProps) {
+export default function PeriodTabs({ lang, options, value, onChange }: PeriodTabsProps) {
   const isBn = lang === "bn";
   const custom = typeof value === "number" ? null : value;
   // The calendar opens on the days picked last; the last 15 until the owner picks their own
@@ -33,31 +34,16 @@ export default function PeriodTabs({ lang, options, value, onChange, fullWidth =
 
   return (
     <div>
-      <div
-        className={`${fullWidth ? "flex w-full justify-between" : "inline-flex items-center"} gap-4 border-b border-nv-200`}
-      >
-        {options.map(o => (
-          <button
-            key={o.days}
-            type="button"
-            onClick={() => onChange(o.days)}
-            className={`pb-2 -mb-px text-xs whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
-              value === o.days ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
-            }`}
-          >
-            {isBn ? o.labelBn : o.label}
-          </button>
-        ))}
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className={`pb-2 -mb-px text-xs whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
-            custom ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
-          }`}
-        >
-          {custom ? daysText(custom, isBn) : isBn ? "Pɔtee" : "Custom"}
-        </button>
-      </div>
+      <UTabs
+        fit
+        className="-mx-3 -mt-3 px-4 pt-3 bg-white sm:-mx-5 sm:-mt-5 sm:px-5 sm:pt-5 md:mx-0 md:mt-0 md:px-0 md:pt-0 md:bg-transparent"
+        items={[
+          ...options.map(o => ({ id: String(o.days), label: isBn ? o.labelBn : o.label })),
+          { id: "custom", label: custom ? daysText(custom, isBn) : isBn ? "Pɔtee" : "Custom" },
+        ]}
+        value={custom ? "custom" : String(value)}
+        onChange={id => (id === "custom" ? setOpen(true) : onChange(Number(id)))}
+      />
 
       {open && (
         <CustomPeriodSheet

@@ -10,6 +10,7 @@ import BottomSheet from "../components/BottomSheet";
 import { dayStart, daysInRange, shortDay } from "../components/DateRangeCalendar";
 import DonutBreakdown from "../components/DonutBreakdown";
 import PeriodSheet, { lastDays, periodLabel, periodRange, type Period } from "../components/PeriodSheet";
+import { UTabs } from "../components/PlainPage";
 import PlainSheet, { Field, Icons, NumberPad, PadAmount, Pair, Words, mainButton } from "../components/SheetKit";
 
 interface ExpensesProps {
@@ -231,28 +232,20 @@ export default function Expenses({ lang }: ExpensesProps) {
 
         {/* All expenses */}
         <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden min-w-0">
-          <div className="p-3 sm:p-4 space-y-3 border-b border-nv-100">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Ka" : "Expenses"}</h3>
-              <div className="inline-flex items-center gap-4 border-b border-nv-200">
-                {([
-                  { id: "all", label: "All", labelBn: "Nyinaa" },
-                  { id: "operational", label: "Shop", labelBn: "Dukan" },
-                  { id: "non-operational", label: "Personal", labelBn: "Wo ho" },
-                ] as const).map(f => (
-                  <button
-                    key={f.id}
-                    onClick={() => setFilterType(f.id)}
-                    className={`pb-2 -mb-px text-xs border-b-2 transition-colors cursor-pointer ${
-                      filterType === f.id ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
-                    }`}
-                  >
-                    {isBn ? f.labelBn : f.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="relative">
+          <div className="border-b border-nv-100">
+            <h3 className="hidden lg:block px-4 pt-3.5 font-display font-bold text-sm text-ink">{isBn ? "Ka" : "Expenses"}</h3>
+            <UTabs
+              fit
+              className="px-4 pt-3"
+              items={[
+                { id: "all", label: isBn ? "Nyinaa" : "All" },
+                { id: "operational", label: isBn ? "Dukan" : "Shop" },
+                { id: "non-operational", label: isBn ? "Wo ho" : "Personal" },
+              ]}
+              value={filterType}
+              onChange={setFilterType}
+            />
+            <div className="relative m-3 sm:m-4">
               <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/45" />
               <input
                 value={search}

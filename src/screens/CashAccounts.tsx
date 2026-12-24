@@ -8,6 +8,7 @@ import { useApp, paymentLabel } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
 import DonutBreakdown from "../components/DonutBreakdown";
+import { UTabs } from "../components/PlainPage";
 import PlainSheet, { Bars, Field, HeroField, Row as Line, greenLink, mainButton, rawAmount } from "../components/SheetKit";
 import { recordTime, startOfDay } from "../utils/erpCalculations";
 
@@ -277,25 +278,17 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
 
         {/* Income & ledger */}
         <div className="lg:col-span-2 bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden min-w-0">
-          <div className="p-3 sm:p-4 border-b border-nv-100 flex items-center justify-between gap-3">
-            <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Sika kyerɛw" : "Money register"}</h3>
-            <div className="inline-flex items-center gap-4 border-b border-nv-200">
-              {([
-                { id: "income", label: "Income", labelBn: "Sika aba" },
-                { id: "all", label: "Ledger", labelBn: "Nhoma" },
-              ] as const).map(t => (
-                <button
-                  key={t.id}
-                  onClick={() => setActiveTab(t.id)}
-                  className={`pb-2 -mb-px text-xs border-b-2 transition-colors cursor-pointer ${
-                    activeTab === t.id ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
-                  }`}
-                >
-                  {isBn ? t.labelBn : t.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          <h3 className="hidden lg:block px-4 pt-3.5 font-display font-bold text-sm text-ink">{isBn ? "Sika kyerɛw" : "Money register"}</h3>
+          <UTabs
+            fit
+            className="px-4 pt-3"
+            items={[
+              { id: "income", label: isBn ? "Sika aba" : "Income" },
+              { id: "all", label: isBn ? "Nhoma" : "Ledger" },
+            ]}
+            value={activeTab}
+            onChange={setActiveTab}
+          />
 
           <div className="divide-y divide-nv-100 overflow-y-auto max-h-[440px]">
             {activeTab === "income" ? (

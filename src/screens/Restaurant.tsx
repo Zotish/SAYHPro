@@ -4,6 +4,7 @@ import { useApp, MenuItem, OrderLine, RestaurantOrder, KitchenStatus, Sale, clea
 import { useBack, useKept } from "../context/Trail";
 import { recordTime, startOfDay } from "../utils/erpCalculations";
 import BottomSheet from "../components/BottomSheet";
+import { UTabs } from "../components/PlainPage";
 import PlainSheet, { Field, Hero, HeroField, OtherAmount, Pair, Part, Row, Stack, Stepper, Tap, TapHead, Words, canType, greenLink, mainButton, rawAmount } from "../components/SheetKit";
 
 interface RestaurantProps {
@@ -24,17 +25,13 @@ function Segmented<T extends string | number>({
   value,
   onChange,
   options,
-  full,
 }: {
   value: T;
   onChange: (v: T) => void;
   options: Array<{ id: T; label: string }>;
-  full?: boolean;
 }) {
   return (
-    <div
-      className={`${full ? "flex justify-between" : "inline-flex"} items-center gap-4 border-b border-nv-200`}
-    >
+    <div className="flex justify-between items-center gap-4 border-b border-nv-200">
       {options.map(o => (
         <button
           key={String(o.id)}
@@ -108,7 +105,6 @@ export default function Restaurant({ lang, setScreen }: RestaurantProps) {
       <Segmented
         value={tab}
         onChange={setTab}
-        full
         options={[
           { id: "tables", label: isBn ? "Pon" : "Tables" },
           { id: "kitchen", label: `${isBn ? "Gyaadeɛ" : "Kitchen"}${inKitchen ? ` ${tNum(inKitchen)}` : ""}` },
@@ -316,8 +312,14 @@ function OrderPanel({
         <div className="flex-1 min-h-0 overflow-hidden flex flex-col md:flex-row">
           {/* Menu */}
           <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-3 md:border-r border-nv-100 bg-nv-50/50">
-            <div className="-mx-3 px-3 overflow-x-auto no-scrollbar">
-              <Segmented value={category} onChange={setCategory} options={categories.map(c => ({ id: c, label: c === "All" ? (isBn ? "Nyinaa" : "All") : c }))} />
+            <div className="-mx-3 -mt-3 sm:-mx-4 sm:-mt-4 bg-white overflow-x-auto no-scrollbar">
+              <UTabs
+                fit
+                className="min-w-max px-4 pt-3"
+                items={categories.map(c => ({ id: c, label: c === "All" ? (isBn ? "Nyinaa" : "All") : c }))}
+                value={category}
+                onChange={setCategory}
+              />
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {visible.map(m => {
