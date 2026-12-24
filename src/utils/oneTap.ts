@@ -5,7 +5,7 @@ const CLOSED = 600;
 /** or this long when the popup only turned to another page: "Next, Next" is meant. */
 const TURNED = 300;
 
-const POPUP = '[role="dialog"], [role="alertdialog"], .fixed.inset-0, .toast';
+const POPUP = '[role="dialog"], [role="alertdialog"], [role="menu"], .fixed.inset-0, .toast';
 
 /**
  * A quick second tap on a popup's button lands on whatever is there once the popup

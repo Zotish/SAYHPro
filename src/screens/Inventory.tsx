@@ -6,6 +6,7 @@ import AddStockSheet from "../components/AddStockSheet";
 import RestockSheet from "../components/RestockSheet";
 import ProductThumb from "../components/ProductThumb";
 import DonutBreakdown from "../components/DonutBreakdown";
+import TitleBar, { BarAdd, BarIcon } from "../components/TitleBar";
 import { toast } from "../components/Toast";
 
 interface InventoryProps {
@@ -125,17 +126,25 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
 
   return (
     <div className="p-3 sm:p-6 space-y-3 sm:space-y-5 pb-6 lg:pb-8">
-      {/* Actions — the phone app bar (Layout) carries back + title. */}
-      <div className="flex items-center gap-2 sm:justify-end">
+      <TitleBar>
+        <BarIcon icon={Download} label={isBn ? "Export" : "Export CSV"} onClick={handleExportCSV} />
+        <BarAdd
+          items={[
+            { icon: PackagePlus, label: isBn ? "San fa ka ho" : "Restock", onClick: () => setRestockOpen(true) },
+            { icon: Plus, label: isBn ? "Adeɛ foforɔ" : "New product", onClick: () => setAddStockFor(null) },
+          ]}
+        />
+      </TitleBar>
+      <div className="hidden lg:flex items-center justify-end gap-2">
         <button
           onClick={() => setRestockOpen(true)}
-          className="flex-1 sm:flex-none h-11 sm:h-9 px-4 flex items-center justify-center gap-1.5 bg-em-700 hover:bg-em-800 active:bg-em-900 text-white rounded-xl text-sm font-bold shadow-xs transition-fast cursor-pointer whitespace-nowrap sm:order-3"
+          className="h-9 px-4 flex items-center justify-center gap-1.5 bg-em-700 hover:bg-em-800 active:bg-em-900 text-white rounded-xl text-sm font-bold shadow-xs transition-fast cursor-pointer whitespace-nowrap order-3"
         >
           <PackagePlus size={17} /> {isBn ? "San fa ka ho" : "Restock"}
         </button>
         <button
           onClick={() => setAddStockFor(null)}
-          className="flex-1 sm:flex-none h-11 sm:h-9 px-4 flex items-center justify-center gap-1.5 bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink rounded-xl text-sm font-semibold transition-fast cursor-pointer whitespace-nowrap sm:order-2"
+          className="h-9 px-4 flex items-center justify-center gap-1.5 bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink rounded-xl text-sm font-semibold transition-fast cursor-pointer whitespace-nowrap order-2"
         >
           <Plus size={16} /> {isBn ? "Adeɛ foforɔ" : "New Product"}
         </button>
@@ -143,10 +152,10 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
           onClick={handleExportCSV}
           aria-label={isBn ? "Export" : "Export CSV"}
           title={isBn ? "Export" : "Export CSV"}
-          className="h-11 w-11 sm:h-9 sm:w-auto sm:px-3 flex items-center justify-center gap-1.5 bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink rounded-xl text-sm font-semibold transition-fast cursor-pointer flex-shrink-0 sm:order-1"
+          className="h-9 px-3 flex items-center justify-center gap-1.5 bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink rounded-xl text-sm font-semibold transition-fast cursor-pointer flex-shrink-0 order-1"
         >
           <Download size={16} />
-          <span className="hidden sm:inline">{isBn ? "Export" : "Export CSV"}</span>
+          {isBn ? "Export" : "Export CSV"}
         </button>
       </div>
 

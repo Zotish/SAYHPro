@@ -7,6 +7,7 @@ import { daysInRange } from "../components/DateRangeCalendar";
 import PeriodSheet, { lastDays, periodLabel, periodRange, type Period } from "../components/PeriodSheet";
 import { UTabs } from "../components/PlainPage";
 import PlainSheet, { AmountInput, Row, TickBox, mainButton } from "../components/SheetKit";
+import TitleBar, { BarIcon, BarPeriod } from "../components/TitleBar";
 import { calculateRestockAdvisory, inRange, recordTime, type RestockAdvice, type RestockTier } from "../utils/erpCalculations";
 import { itemKey, usualSuppliers } from "../utils/purchaseHistory";
 
@@ -50,8 +51,11 @@ export default function BuyAdvisory({ lang }: BuyAdvisoryProps) {
 
   return (
     <div className="max-w-3xl mx-auto p-3 sm:p-5 space-y-4 pb-6 lg:pb-8">
-      {/* Actions */}
-      <div className="grid grid-cols-2 gap-2">
+      <TitleBar>
+        <BarPeriod period={period} isBn={isBn} onClick={() => setShowPeriod(true)} />
+        <BarIcon icon={ShoppingBag} label={isBn ? "Hyɛ ase tɔ" : "Start purchase"} onClick={() => setBuying(true)} disabled={toBuy.length === 0} />
+      </TitleBar>
+      <div className="hidden lg:grid grid-cols-2 gap-2">
         <button
           onClick={() => setBuying(true)}
           disabled={toBuy.length === 0}

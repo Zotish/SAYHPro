@@ -5,6 +5,7 @@ import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
 import { UTabs } from "../components/PlainPage";
 import PlainSheet, { Ends, Field, Hero, Stack, mainButton } from "../components/SheetKit";
+import TitleBar, { BarIcon } from "../components/TitleBar";
 import { initialsOf } from "../utils/avatar";
 import { toWhatsAppNumber } from "../utils/receiptPdf";
 
@@ -41,11 +42,13 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
 
   return (
     <div className="p-3 sm:p-6 space-y-4 sm:space-y-5 pb-6 lg:pb-8">
-      {/* Primary action */}
-      <div className="flex sm:justify-end">
+      <TitleBar>
+        <BarIcon icon={Plus} label={isBn ? "Otɔfoɔ Foforɔ" : "Add Customer"} onClick={() => setShowAdd(true)} />
+      </TitleBar>
+      <div className="hidden lg:flex justify-end">
         <button
           onClick={() => setShowAdd(true)}
-          className="w-full sm:w-auto h-12 sm:h-10 px-5 flex items-center justify-center gap-2 bg-em-700 hover:bg-em-800 active:bg-em-900 text-white rounded-xl text-sm font-bold cursor-pointer transition-colors whitespace-nowrap"
+          className="h-10 px-5 flex items-center justify-center gap-2 bg-em-700 hover:bg-em-800 active:bg-em-900 text-white rounded-xl text-sm font-bold cursor-pointer transition-colors whitespace-nowrap"
         >
           <Plus size={18} /> {isBn ? "Otɔfoɔ Foforɔ" : "Add Customer"}
         </button>

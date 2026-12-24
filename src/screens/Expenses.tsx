@@ -12,6 +12,7 @@ import DonutBreakdown from "../components/DonutBreakdown";
 import PeriodSheet, { lastDays, periodLabel, periodRange, type Period } from "../components/PeriodSheet";
 import { UTabs } from "../components/PlainPage";
 import PlainSheet, { Field, Icons, NumberPad, PadAmount, Pair, Words, mainButton } from "../components/SheetKit";
+import TitleBar, { BarIcon, BarPeriod } from "../components/TitleBar";
 
 interface ExpensesProps {
   lang: "en" | "bn";
@@ -153,18 +154,21 @@ export default function Expenses({ lang }: ExpensesProps) {
 
   return (
     <div className="p-3 sm:p-6 space-y-4 sm:space-y-5 pb-6 lg:pb-8">
-      {/* Primary action */}
-      <div className="grid grid-cols-2 gap-2 sm:w-96 sm:ml-auto">
+      <TitleBar>
+        <BarPeriod period={period} isBn={isBn} onClick={() => setShowPeriod(true)} />
+        <BarIcon icon={Plus} label={isBn ? "Ka Foforɔ" : "Add Expense"} onClick={() => setShowForm(true)} />
+      </TitleBar>
+      <div className="hidden lg:grid grid-cols-2 gap-2 w-96 ml-auto">
         <button
           onClick={() => setShowForm(true)}
-          className="h-11 sm:h-10 px-3 flex items-center justify-center gap-2 bg-em-50 hover:bg-em-100 active:bg-em-200 border border-em-200 text-em-800 rounded-xl text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap"
+          className="h-10 px-3 flex items-center justify-center gap-2 bg-em-50 hover:bg-em-100 active:bg-em-200 border border-em-200 text-em-800 rounded-xl text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap"
         >
           <Plus size={16} strokeWidth={2.5} /> {isBn ? "Ka Foforɔ" : "Add Expense"}
         </button>
         <button
           onClick={() => setShowPeriod(true)}
           aria-label={isBn ? "Bere" : "Period"}
-          className="h-11 sm:h-10 px-3 flex items-center justify-center bg-em-50 hover:bg-em-100 active:bg-em-200 border border-em-200 text-em-800 rounded-xl text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap"
+          className="h-10 px-3 flex items-center justify-center bg-em-50 hover:bg-em-100 active:bg-em-200 border border-em-200 text-em-800 rounded-xl text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap"
         >
           <span className="truncate num">{periodLabel(period, isBn, true)}</span>
         </button>

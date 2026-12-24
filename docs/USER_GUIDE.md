@@ -83,17 +83,18 @@ Stock goes down automatically after each sale. A sale on **Credit / Due** is add
 
 ## 6. Manage stock
 
-Open **Stock** to see every item, what it cost you, its selling price and how many are left. Items running low are marked.
+Open **Stock** to see every item, what it cost you, its selling price and how many are left. Items running low are marked. Tap **+** at the top and choose:
 
-- **Restock** opens the form to add a new item: name, category, buying price, selling price and opening stock. You can also add a service (for example, repairs) that has no stock.
-- **New Product** opens the screen to add more units to an item you already have. Scan the item or search for it, then enter how many arrived.
-- The download button saves your stock list as a CSV file.
+- **Restock:** pick an item you already have and enter how many arrived. It is saved as a purchase.
+- **New product:** scan an item you already have, or search for it, then enter how many arrived.
 
-> Note: the two buttons currently do the opposite of what their names suggest. Use the descriptions above.
+The download icon beside **+** saves your stock list as a CSV file.
+
+> Note: **New product** does not add an item you have never stocked. The app has no way to do that at the moment.
 
 ## 7. Customers and dues
 
-- **Customers:** tap **Add Customer** to save a name and phone number.
+- **Customers:** tap **+** at the top to save a name and phone number.
 - **Dues** shows everyone who owes you money and the total to collect.
   - Tap a customer, then **Collect payment** when they pay you.
   - Tap **Send a reminder** to send them a message.
@@ -107,11 +108,11 @@ Open **Stock** to see every item, what it cost you, its selling price and how ma
 
 ## 9. Money
 
-- **Money:** your cash and mobile money balances in one place.
-  - **Record income:** money that came in outside a sale, such as rent from a tenant.
-  - **Add money:** money you put into an account. Choose **My own money** or **Loan**, so it is not counted as income.
+- **Money:** your cash and mobile money balances in one place. Tap **+** at the top and choose:
+  - **Income:** money that came in outside a sale, such as rent from a tenant.
   - **Transfer:** move money between your own accounts.
-- **Expenses:** tap **Add Expense** for anything you spend.
+  - **Deposit:** money you put into an account. Choose **My own money** or **Loan**, so it is not counted as income.
+- **Expenses:** tap **+** at the top for anything you spend. Tap `30 days` beside it to choose which days the page shows.
   - Mark spending as **Shop** or **Family & personal**, so your profit stays accurate.
   - For a bill you have not paid yet, tap the account (such as **Cash Drawer**) and choose **Not paid yet**. It counts as a cost now. When you pay it, open the expense and tap **Pay**.
   - Set a monthly **Limit** for family and personal spending. HAID warns you at 80% and again when you reach it.

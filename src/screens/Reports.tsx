@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Printer, Download, Check, ChevronRight, MoreVertical, Landmark, Smartphone } from "lucide-react";
 import { useApp, paymentLabel } from "../context/AppContext";
-import { useBack, useKept, useStop } from "../context/Trail";
+import { useKept, useStop } from "../context/Trail";
 import { toast } from "../components/Toast";
 import PerformancePanel from "../components/PerformancePanel";
 import FinancialStatements, { type StatementExport } from "../components/FinancialStatements";
@@ -10,6 +10,7 @@ import { useBooks } from "../context/useBooks";
 import { buildProfitAndLoss } from "../utils/financialStatements";
 import { REPORTS_TAB_KEY } from "../components/LimitAlertPopup";
 import BottomSheet from "../components/BottomSheet";
+import DropMenu, { menuLine } from "../components/DropMenu";
 import PlainPage, { BarRow, UTabs, plain } from "../components/PlainPage";
 import PlainSheet, { Field, Hero, Part, Row, Tap, greenLink, mainButton } from "../components/SheetKit";
 import { shortName } from "../utils/avatar";
@@ -121,69 +122,29 @@ function ReportMenu<T extends string>({
   shape: string;
   size: number;
 }) {
-  const btn = useRef<HTMLButtonElement>(null);
-  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
-  const close = () => setPos(null);
-  useBack(pos ? 1 : 0, close);
-  useEffect(() => {
-    if (!pos) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setPos(null);
-    };
-    const onResize = () => setPos(null);
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("resize", onResize);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("resize", onResize);
-    };
-  }, [pos]);
-  const toggle = () => {
-    if (pos) return close();
-    const r = btn.current?.getBoundingClientRect();
-    if (r) setPos({ top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right) });
-  };
   return (
-    <>
-      <button
-        ref={btn}
-        onClick={toggle}
-        aria-label={label}
-        title={label}
-        aria-haspopup="menu"
-        aria-expanded={!!pos}
-        className={`${shape} flex items-center justify-center text-ink hover:bg-nv-100 active:bg-nv-100 cursor-pointer ${pos ? "bg-nv-100" : ""}`}
-      >
-        <MoreVertical size={size} />
-      </button>
-      {pos &&
-        createPortal(
-          <>
-            <div className="fixed inset-0 z-[70]" onClick={close} aria-hidden />
-            <div role="menu" aria-label={label} className="fixed z-[71] w-52 py-1.5 bg-white rounded-xl border border-nv-200 shadow-lg" style={{ top: pos.top, right: pos.right }}>
-              {items.map(it => {
-                const on = it.id === value;
-                return (
-                  <button
-                    key={it.id}
-                    role="menuitemradio"
-                    aria-checked={on}
-                    onClick={() => {
-                      close();
-                      onChange(it.id);
-                    }}
-                    className="w-full h-11 px-4 flex items-center justify-between gap-3 text-[15px] text-ink text-left hover:bg-nv-50 active:bg-nv-100 cursor-pointer"
-                  >
-                    <span className={on ? "font-medium" : ""}>{it.label}</span>
-                    {on ? <Check size={16} className="text-em-700 flex-shrink-0" /> : null}
-                  </button>
-                );
-              })}
-            </div>
-          </>,
-          document.body
-        )}
-    </>
+    <DropMenu label={label} shape={shape} icon={<MoreVertical size={size} />}>
+      {close =>
+        items.map(it => {
+          const on = it.id === value;
+          return (
+            <button
+              key={it.id}
+              role="menuitemradio"
+              aria-checked={on}
+              onClick={() => {
+                close();
+                onChange(it.id);
+              }}
+              className={`${menuLine} justify-between`}
+            >
+              <span className={on ? "font-medium" : ""}>{it.label}</span>
+              {on ? <Check size={16} className="text-em-700 flex-shrink-0" /> : null}
+            </button>
+          );
+        })
+      }
+    </DropMenu>
   );
 }
 

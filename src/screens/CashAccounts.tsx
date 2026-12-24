@@ -10,6 +10,7 @@ import BottomSheet from "../components/BottomSheet";
 import DonutBreakdown from "../components/DonutBreakdown";
 import { UTabs } from "../components/PlainPage";
 import PlainSheet, { Bars, Field, HeroField, Row as Line, greenLink, mainButton, rawAmount } from "../components/SheetKit";
+import TitleBar, { BarAdd } from "../components/TitleBar";
 import { recordTime, startOfDay } from "../utils/erpCalculations";
 
 interface CashAccountsProps {
@@ -175,23 +176,31 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
 
   return (
     <div className="p-3 sm:p-6 space-y-4 sm:space-y-5 pb-6 lg:pb-8">
-      {/* Actions — three equal buttons */}
-      <div className="grid grid-cols-3 sm:flex sm:justify-end gap-2">
+      <TitleBar>
+        <BarAdd
+          items={[
+            { icon: ArrowDownLeft, label: isBn ? "Sika aba" : "Income", onClick: () => openSheet("income") },
+            { icon: ArrowRightLeft, label: isBn ? "Mane" : "Transfer", onClick: () => openSheet("transfer") },
+            { icon: Plus, label: isBn ? "Hyɛ mu" : "Deposit", onClick: () => openSheet("add") },
+          ]}
+        />
+      </TitleBar>
+      <div className="hidden lg:flex justify-end gap-2">
         <button
           onClick={() => openSheet("income")}
-          className="h-11 sm:h-10 sm:px-4 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+          className="h-10 px-4 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
         >
           <ArrowDownLeft size={16} /> {isBn ? "Sika aba" : "Income"}
         </button>
         <button
           onClick={() => openSheet("transfer")}
-          className="h-11 sm:h-10 sm:px-4 rounded-xl bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+          className="h-10 px-4 rounded-xl bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
         >
           <ArrowRightLeft size={15} /> {isBn ? "Mane" : "Transfer"}
         </button>
         <button
           onClick={() => openSheet("add")}
-          className="h-11 sm:h-10 sm:px-4 rounded-xl bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+          className="h-10 px-4 rounded-xl bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
         >
           <Plus size={16} /> {isBn ? "Hyɛ mu" : "Deposit"}
         </button>
