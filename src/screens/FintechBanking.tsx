@@ -86,7 +86,7 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
 
   const copy = (text: string, what: string) => {
     navigator.clipboard?.writeText(text);
-    toast({ type: "success", title: isBn ? "Wɔakɔpi" : "Copied", message: what });
+    toast({ type: "success", title: isBn ? "Wɔakɔpi" : "Copied" });
   };
 
   const payDetailsText = () =>

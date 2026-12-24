@@ -6,7 +6,6 @@ import {
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import { useApp, paymentLabel } from "../context/AppContext";
 import { useKept } from "../context/Trail";
-import { toast } from "../components/Toast";
 import BottomSheet from "../components/BottomSheet";
 import DonutBreakdown from "../components/DonutBreakdown";
 import PlainSheet, { Bars, Field, HeroField, Row as Line, greenLink, mainButton, rawAmount } from "../components/SheetKit";
@@ -538,7 +537,6 @@ function MoneyInSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void })
     if (received <= 0) return;
     const payer = from.trim() || (isBn ? "Otɔfoɔ" : "Walk-in customer");
     addCashDeposit(accountId, received, `${category.label} - ${payer}${note.trim() ? ` (${note.trim()})` : ""}`, "income");
-    toast({ type: "success", title: isBn ? "Wɔakyerɛw sika no" : "Income recorded", message: `${payer}: ${formatTaka(received)}` });
     onClose();
   };
 

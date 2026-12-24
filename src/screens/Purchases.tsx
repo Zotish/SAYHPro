@@ -61,7 +61,9 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
   const [statusFilter, setStatusFilter] = useKept<"all" | "unpaid" | "paid">("purchases.filter", "all");
   const [openOrderId, setOpenOrderId] = useState<string | null>(null);
   // Products whose buying cost changed with the last purchase → offer new selling prices
-  const [priceChanges, setPriceChanges] = useState<PriceChange[]>([]);
+  const [newCosts, setPriceChanges] = useState<PriceChange[]>([]);
+  // Undoing the purchase puts the old cost back, and then there is no price left to check
+  const priceChanges = newCosts.filter(c => products.find(p => p.id === c.productId)?.buyPrice === c.newCost);
 
   const productByName = (name: string) => goods.find(p => p.name === name);
 
@@ -297,6 +299,8 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
           onPay={(amount, account) => {
             const sup = suppliers.find(s => s.name === openOrder.supplier);
             if (sup) recordSupplierPayment(sup.id, amount, account, openOrder.id);
+            // Left open, the same button would at once offer the rest of the balance to a second tap
+            setOpenOrderId(null);
           }}
           canPay={suppliers.some(s => s.name === openOrder.supplier)}
           accounts={accounts}

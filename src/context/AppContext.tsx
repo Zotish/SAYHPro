@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from "react";
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useRef } from "react";
 import {
   monthKey,
   monthRange,
@@ -12,6 +12,8 @@ import {
 import { computeOpeningCapital, loanBalances } from "../utils/financialStatements";
 import type { LedgerEntry, FixedAsset } from "../utils/financialStatements";
 import { continueDemo, removeDemoTail, addRestocks, moveMoney, runningCosts, demoCostId, DEMO_BUILD } from "../utils/demoTrading";
+import { shortName, tradingName } from "../utils/avatar";
+import { undoFields, undoRows } from "../utils/undo";
 import { toast } from "../components/Toast";
 
 export type { LedgerEntry, FixedAsset } from "../utils/financialStatements";
@@ -810,6 +812,8 @@ interface AppContextType {
   updateSettings: (s: Partial<ShopSettings>) => void;
 
   // Global search modal
+  /** For a toast's `undo`: takes back everything the tap being handled changes. */
+  undoThis: () => () => void;
   isSearchOpen: boolean;
   setIsSearchOpen: (v: boolean) => void;
   
@@ -870,6 +874,15 @@ interface AppContextType {
   // Reset demo data
   resetToDefaultData: () => void;
 }
+
+/** What the Expenses page calls the kinds that go by another name in the books. */
+const EXPENSE_NAMES: Record<string, string> = {
+  Miscellaneous: "Other",
+  "Other Non-Business": "Other",
+  "Personal Emergency": "Emergency",
+  "Donations & Gifts": "Gifts & Donations",
+  "Personal Withdrawal": "Cash for self",
+};
 
 // Helpers to keep product names short, crisp and understandable for fast POS operations
 export function cleanProductName(name: string): string {
@@ -1938,6 +1951,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  // ---------- Undo ----------
+  /** The records one tap can change, as of this render. */
+  const records = {
+    products, customers, suppliers, purchases, expenses, accounts, transactions, employees, notifications,
+    ledger, fixedAssets, vatPayments, smeLoanOffers, menuItems, restaurantOrders, kitchenTickets, jobs, farmCrops,
+    alertLog, limitAlert,
+  };
+  const latest = useRef(records);
+  /** The records on both sides of the tap being handled. */
+  const tap = useRef<{ before: typeof records; after: typeof records } | null>(null);
+  useLayoutEffect(() => {
+    if (tap.current) tap.current.after = records;
+    tap.current = null;
+    latest.current = records;
+  });
+
+  /** For a toast: takes back everything this tap changes, and leaves what comes after it. */
+  const undoThis = () => {
+    const step = (tap.current ??= { before: latest.current, after: latest.current });
+    return () => {
+      const { before, after } = step;
+      setProducts(now => undoRows(now, before.products, after.products));
+      setCustomers(now => undoRows(now, before.customers, after.customers));
+      setSuppliers(now => undoRows(now, before.suppliers, after.suppliers));
+      setPurchases(now => undoRows(now, before.purchases, after.purchases));
+      setExpenses(now => undoRows(now, before.expenses, after.expenses));
+      setAccounts(now => undoRows(now, before.accounts, after.accounts));
+      setTransactions(now => undoRows(now, before.transactions, after.transactions));
+      setEmployees(now => undoRows(now, before.employees, after.employees));
+      setNotifications(now => undoRows(now, before.notifications, after.notifications));
+      setLedger(now => undoRows(now, before.ledger, after.ledger));
+      setFixedAssets(now => undoRows(now, before.fixedAssets, after.fixedAssets));
+      setVatPayments(now => undoFields(now, before.vatPayments, after.vatPayments));
+      setSmeLoanOffers(now => undoRows(now, before.smeLoanOffers, after.smeLoanOffers));
+      setMenuItems(now => undoRows(now, before.menuItems, after.menuItems));
+      setRestaurantOrders(now => undoRows(now, before.restaurantOrders, after.restaurantOrders));
+      setKitchenTickets(now => undoRows(now, before.kitchenTickets, after.kitchenTickets));
+      setJobs(now => undoRows(now, before.jobs, after.jobs));
+      setFarmCrops(now => undoRows(now, before.farmCrops, after.farmCrops));
+      // A limit this tap reached: its popup goes, and it may warn again
+      setAlertLog(now => undoFields(now, before.alertLog, after.alertLog));
+      setLimitAlert(now => (now === after.limitAlert ? before.limitAlert : now));
+    };
+  };
+
+  const expenseName = (e: Pick<Expense, "category" | "categoryBn">) =>
+    lang === "bn" && e.categoryBn ? shortName(e.categoryBn) : EXPENSE_NAMES[e.category] || e.category;
+
+  const paidTo = (name: string, amount: number) =>
+    lang === "bn" ? { lead: `Wɔatua ${name}`, title: formatCedi(amount) } : { title: `${formatCedi(amount)} paid to ${name}` };
+
+  /** Every delete says the same, and can be taken back. */
+  const toastDeleted = (what: string) =>
+    toast({
+      type: "info",
+      ...(lang === "bn" ? { title: `Wɔapepa ${what}` } : { lead: what, title: "deleted" }),
+      undo: undoThis(),
+      undone: `${what} restored`,
+    });
+
   // ---------- Books: one place that records why money or value moved ----------
   /** Adds dated entries to the ledger. Zero amounts are skipped. */
   const post = (...entries: Array<Omit<LedgerEntry, "id" | "at"> & { at?: string }>) => {
@@ -1973,11 +2046,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setProducts(prev => [newProduct, ...prev]);
     // Stock that arrives with a new item was not bought through Purchases: the owner brought it in
     post({ kind: "capital_kind", amount: stockWorth(newProduct), ref: String(id), note: `Stock added: ${p.name}` });
-    toast({
-      type: "success",
-      title: lang === "bn" ? "Wɔde Nnoɔma Foforɔ Aka Ho!" : "Product Added!",
-      message: p.type === "service" ? p.name : `${p.name} (Stock: ${p.stock})`,
-    });
+    toast({ type: "success", lead: cleanProductName(p.name), title: lang === "bn" ? "aka ho" : "added" });
   };
 
   const updateProduct = (id: number, p: Partial<Product>) => {
@@ -2010,10 +2079,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return item;
       })
     );
-    toast({
-      type: "info",
-      title: lang === "bn" ? "Nnoɔma No Ayɛ Foforɔ!" : "Product Updated!",
-    });
+    toast({ type: "success", lead: cleanProductName(before?.name || ""), title: lang === "bn" ? "ayɛ foforɔ" : "updated" });
   };
 
   const deleteProduct = (id: number) => {
@@ -2021,11 +2087,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setProducts(prev => prev.filter(item => item.id !== id));
     // Whatever was still on the shelf is written off
     if (p) post({ kind: "stock_adjust", amount: -stockWorth(p), ref: String(id), note: `Item removed: ${p.name}` });
-    toast({
-      type: "error",
-      title: lang === "bn" ? "Wɔapepa Nnoɔma No" : "Product Deleted",
-      message: p?.name,
-    });
+    if (p) toastDeleted(cleanProductName(p.name));
   };
 
   const adjustStock = (id: number, qtyDelta: number, reason: string) => {
@@ -2049,10 +2111,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return item;
       })
     );
+    const inStock = formatNum(Math.max(0, (before?.stock || 0) + qtyDelta));
     toast({
       type: "success",
-      title: lang === "bn" ? "Akorae Nnoɔma Asiesie Pɛpɛɛpɛ" : "Stock Adjusted",
-      message: `${reason}: ${qtyDelta > 0 ? "+" : ""}${qtyDelta}`,
+      lead: cleanProductName(before?.name || ""),
+      title: lang === "bn" ? `akorae: ${inStock}` : `stock: ${inStock}`,
+      undo: undoThis(),
+      undone: "Stock put back",
     });
   };
 
@@ -2276,16 +2341,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentInvoice(newSale);
     setLastSaleIncome(saleData.grandTotal);
 
-    toast({
-      type: "success",
-      title: lang === "bn" ? "Wɔatɔ Nnoɔma Awie Pɛpɛɛpɛ!" : "Sale Completed Successfully!",
-      message: `${invoiceNumber} · ₵${saleData.grandTotal.toLocaleString()}`,
-    });
+    toast({ type: "success", lead: lang === "bn" ? "Wɔatɔ nnoɔma awie" : "Sale saved", title: `· ${formatCedi(saleData.grandTotal)}` });
 
     return newSale;
   };
 
   // Customers Actions
+  const toastOwes = (name: string, amount: number, more = false) =>
+    toast({
+      type: "success",
+      lead: name,
+      title: lang === "bn" ? `de wo ka ${formatCedi(amount)}` : more ? `+${formatCedi(amount)} due` : `owes ${formatCedi(amount)}`,
+      undo: undoThis(),
+      undone: "Due undone",
+    });
+
   const addCustomer = (c: Omit<Customer, "id" | "totalPurchases" | "visits" | "lastVisit" | "rating" | "avatar"> & { totalPurchases?: number }) => {
     const id = Date.now();
     const avatar = c.nameBn ? c.nameBn.slice(0, 1) : c.name.slice(0, 1);
@@ -2310,11 +2380,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         note: (c.totalPurchases ?? 0) > 0 ? "Goods given on credit" : "Old customer debt",
       });
     }
-    toast({
-      type: "success",
-      title: lang === "bn" ? "Wɔde Otɔfoɔ Foforɔ Aka Ho!" : "Customer Added!",
-      message: c.name,
-    });
+    if (c.due > 0) toastOwes(c.name, c.due);
+    else toast({ type: "success", lead: c.name, title: lang === "bn" ? "aka ho" : "added" });
   };
 
   const updateCustomer = (id: number, c: Partial<Customer>) => {
@@ -2331,7 +2398,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     }
     setCustomers(prev => prev.map(item => (item.id === id ? { ...item, ...c } : item)));
-    toast({ type: "info", title: lang === "bn" ? "Otɔfoɔ Nsɛm Ayɛ Foforɔ" : "Customer Updated" });
+    if (before && c.due !== undefined && c.due > before.due) toastOwes(before.name, c.due - before.due, before.due > 0);
+    else toast({ type: "success", lead: before?.name, title: lang === "bn" ? "ayɛ foforɔ" : "updated" });
   };
 
   const deleteCustomer = (id: number) => {
@@ -2339,7 +2407,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Whatever they still owed can no longer be collected
     if (gone && gone.due > 0) post({ kind: "bad_debt", amount: gone.due, ref: String(id), party: gone.name, note: "Customer removed" });
     setCustomers(prev => prev.filter(item => item.id !== id));
-    toast({ type: "error", title: lang === "bn" ? "Wɔapepa Otɔfoɔ No" : "Customer Deleted" });
+    if (gone) toastDeleted(gone.name);
   };
 
   const recordCustomerPayment = (customerId: number, amount: number, accountId: string, note?: string) => {
@@ -2389,8 +2457,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     toast({
       type: "success",
-      title: lang === "bn" ? "Sika a Wɔatua Agye!" : "Payment Collected!",
-      message: `${cust.name}: ₵${amount.toLocaleString()} (Remaining Due: ₵${newDue.toLocaleString()})`,
+      lead: cust.name,
+      title: lang === "bn" ? `atua ${formatCedi(amount)}` : `paid ${formatCedi(amount)}`,
+      undo: undoThis(),
+      undone: "Payment undone",
     });
   };
 
@@ -2408,11 +2478,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : c
       )
     );
-    toast({
-      type: "warning",
-      title: lang === "bn" ? "Aka / Bosea Ahyɛ Mu" : "Due Recorded",
-      message: `₵${amount.toLocaleString()}`,
-    });
+    const cust = customers.find(c => c.id === customerId);
+    toastOwes(cust?.name || "", amount, !!cust?.due);
   };
 
   // Suppliers Actions
@@ -2429,11 +2496,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSuppliers(prev => [newSup, ...prev]);
     // A debt that already exists when the supplier is added is an old balance, not a new cost
     post({ kind: "opening_adjust", amount: -Math.max(0, sup.due), ref: String(id), party: sup.name, note: "Old supplier debt" });
-    toast({
-      type: "success",
-      title: lang === "bn" ? "Wɔde Adwumawura Aka Ho!" : "Supplier Added!",
-      message: sup.name,
-    });
+    toast({ type: "success", lead: tradingName(sup.name), title: lang === "bn" ? "aka ho" : "added" });
   };
 
   const recordSupplierPayment = (supplierId: number, amount: number, accountId: string, purchaseId?: string) => {
@@ -2501,8 +2564,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     toast({
       type: "success",
-      title: lang === "bn" ? "Wɔatua Agorɔfoɔ No Ka!" : "Supplier Paid!",
-      message: `${sup.name}: ₵${amount.toLocaleString()}`,
+      ...paidTo(tradingName(sup.name), amount),
+      undo: undoThis(),
+      undone: "Payment undone",
     });
   };
 
@@ -2658,8 +2722,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (booked.length === 0) return [];
     toast({
       type: "success",
-      title: lang === "bn" ? "Nnoɔma a Wɔatɔ Awie!" : "Purchase Recorded!",
-      message: `${booked.map(b => b.id).join(", ")} · ${formatCedi(booked.reduce((sum, b) => sum + b.total, 0))}`,
+      lead: lang === "bn" ? "Nnoɔma a wɔatɔ" : "Purchase saved",
+      title: `· ${formatCedi(booked.reduce((sum, b) => sum + b.total, 0))}`,
+      undo: undoThis(),
+      undone: "Purchase undone",
     });
     return booked.flatMap(b => b.changes);
   };
@@ -2729,8 +2795,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     toast({
       type: "success",
-      title: unpaid ? (lang === "bn" ? "Wɔakyerɛw ka a wontuaeɛ" : "Bill recorded") : lang === "bn" ? "Ka a Wɔabɔ Ahyɛ Mu!" : "Expense Added!",
-      message: `${expense.category}: ₵${expense.amount.toLocaleString()}`,
+      lead: expenseName(expense),
+      title: `${formatCedi(expense.amount)} ${unpaid ? (lang === "bn" ? "wontuaeɛ" : "to pay") : lang === "bn" ? "akora" : "saved"}`,
+      undo: undoThis(),
+      undone: "Expense undone",
     });
   };
 
@@ -2746,7 +2814,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
       }
     }
-    toast({ type: "info", title: lang === "bn" ? "Wɔapepa Ka No" : "Expense Deleted" });
+    if (exp) toastDeleted(`${expenseName(exp)} ${formatCedi(exp.amount)}`);
   };
 
   /** Pays a bill that was recorded as not paid yet. The cost stays in the period it belongs to. */
@@ -2768,7 +2836,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
       ...prev,
     ]);
-    toast({ type: "success", title: lang === "bn" ? "Wɔatua ka no" : "Bill paid", message: `${exp.category}: ₵${exp.amount.toLocaleString()}` });
+    toast({
+      type: "success",
+      lead: expenseName(exp),
+      title: `${formatCedi(exp.amount)} ${lang === "bn" ? "wɔatua" : "paid"}`,
+      undo: undoThis(),
+      undone: "Payment undone",
+    });
   };
 
   // Cash & Accounts Actions
@@ -2802,8 +2876,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     toast({
       type: "success",
-      title: lang === "bn" ? "Sika a Wɔde Ahyɛ Mu Awie!" : "Cash Deposit Successful!",
-      message: `₵${amount.toLocaleString()}`,
+      ...(lang === "bn"
+        ? { lead: "Sika a wɔde ahyɛ mu", title: `· ${formatCedi(amount)}` }
+        : { title: `${formatCedi(amount)} ${source === "loan" ? `loan from ${tradingName(note)}` : `added to ${accounts.find(a => a.id === accountId)?.name}`}` }),
+      undo: undoThis(),
+      undone: source === "loan" ? "Loan undone" : "Deposit undone",
     });
   };
 
@@ -2812,8 +2889,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!fromAcc || fromAcc.balance < amount) {
       toast({
         type: "error",
-        title: lang === "bn" ? "Sika Nso!" : "Insufficient Balance!",
-        message: `${fromAcc?.name} balance is ₵${fromAcc?.balance.toLocaleString()}`,
+        title: lang === "bn" ? `Sika a ɛwɔ ${formatCedi(fromAcc?.balance)} wɔ ${fromAcc?.name}` : `Only ${formatCedi(fromAcc?.balance)} in ${fromAcc?.name}`,
       });
       return;
     }
@@ -2843,8 +2919,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     toast({
       type: "success",
-      title: lang === "bn" ? "Wɔatwe Sika No Awie!" : "Transfer Completed!",
-      message: `₵${amount.toLocaleString()} from ${fromAcc.name} to ${toAcc?.name}`,
+      ...(lang === "bn" ? { lead: "Wɔatwe sika no", title: `· ${formatCedi(amount)}` } : { title: `${formatCedi(amount)} moved to ${toAcc?.name}` }),
+      undo: undoThis(),
+      undone: "Transfer undone",
     });
   };
 
@@ -2870,7 +2947,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Already owned: the owner brings it into the business
       post({ kind: "capital_kind", amount: cost, ref: id, note: `Equipment brought in: ${asset.name.trim()}` });
     }
-    toast({ type: "success", title: lang === "bn" ? "Wɔde adwinnadeɛ aka ho" : "Equipment added", message: `${asset.name.trim()}: ₵${cost.toLocaleString()}` });
+    toast({ type: "success", lead: asset.name.trim(), title: `${formatCedi(cost)} ${lang === "bn" ? "aka ho" : "added"}`, undo: undoThis() });
   };
 
   const sellFixedAsset: AppContextType["sellFixedAsset"] = (id, amount, accountId) => {
@@ -2886,8 +2963,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     toast({
       type: "success",
-      title: got > 0 ? (lang === "bn" ? "Wɔatɔn adwinnadeɛ no" : "Equipment sold") : lang === "bn" ? "Wɔayi adwinnadeɛ no" : "Equipment removed",
-      message: got > 0 ? `${asset.name}: ₵${got.toLocaleString()}` : asset.name,
+      ...(got > 0
+        ? lang === "bn" ? { lead: "Wɔatɔn adwinnadeɛ no", title: `· ${formatCedi(got)}` } : { lead: asset.name, title: `sold for ${formatCedi(got)}` }
+        : lang === "bn" ? { title: "Wɔayi adwinnadeɛ no" } : { lead: asset.name, title: "removed" }),
+      undo: undoThis(),
     });
   };
 
@@ -2915,7 +2994,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : { ...off, paidInstallments: Math.min(done, (off.totalInstallments || off.tenureMonths) - 1) };
       })
     );
-    toast({ type: "success", title: lang === "bn" ? "Wɔatua bosea no bi" : "Loan payment recorded", message: `${loan.lender}: ₵${(pay + fee).toLocaleString()}` });
+    toast({
+      type: "success",
+      ...(lang === "bn" ? { lead: "Wɔatua bosea no bi", title: `· ${formatCedi(pay + fee)}` } : paidTo(tradingName(loan.lender), pay + fee)),
+      undo: undoThis(),
+      undone: "Payment undone",
+    });
   };
 
   const payVat: AppContextType["payVat"] = (amount, accountId) => {
@@ -2924,7 +3008,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     takeCash(acc.id, amount, "VAT");
     post({ kind: "vat_paid", amount, accountId: acc.id, note: "VAT paid to GRA" });
     logCash("out", "VAT paid to GRA", acc.name, amount);
-    toast({ type: "success", title: lang === "bn" ? "Wɔatua VAT" : "VAT payment recorded", message: `₵${amount.toLocaleString()}` });
+    toast({
+      type: "success",
+      ...(lang === "bn" ? { lead: "Wɔatua VAT", title: `· ${formatCedi(amount)}` } : { lead: "VAT", title: `${formatCedi(amount)} paid` }),
+      undo: undoThis(),
+      undone: "Payment undone",
+    });
   };
 
   const markVatPaid: AppContextType["markVatPaid"] = (returnId, payment) =>
@@ -2942,21 +3031,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: "active",
     };
     setEmployees(prev => [...prev, newEmp]);
-    toast({
-      type: "success",
-      title: lang === "bn" ? "Wɔde Adwumayɛfoɔ Aka Ho!" : "Employee Added!",
-      message: emp.name,
-    });
+    toast({ type: "success", lead: emp.name, title: lang === "bn" ? "aka ho" : "added" });
   };
 
   const updateEmployee = (id: number, emp: Partial<Employee>) => {
     setEmployees(prev => prev.map(item => (item.id === id ? { ...item, ...emp } : item)));
-    toast({ type: "info", title: lang === "bn" ? "Adwumayɛfoɔ Nsɛm Ayɛ Foforɔ" : "Employee Updated" });
+    toast({ type: "success", lead: employees.find(item => item.id === id)?.name, title: lang === "bn" ? "ayɛ foforɔ" : "updated" });
   };
 
   const deleteEmployee = (id: number) => {
+    const gone = employees.find(item => item.id === id);
     setEmployees(prev => prev.filter(item => item.id !== id));
-    toast({ type: "error", title: lang === "bn" ? "Wɔapepa Adwumayɛfoɔ No" : "Employee Deleted" });
+    if (gone) toastDeleted(gone.name);
   };
 
   const paySalary = (empId: number, accountId: string) => {
@@ -2979,8 +3065,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     toast({
       type: "success",
-      title: lang === "bn" ? "Wɔatua Akatua Awie!" : "Salary Paid Successfully!",
-      message: `${emp.name}: ₵${emp.salary.toLocaleString()}`,
+      ...paidTo(emp.name, emp.salary),
+      undo: undoThis(),
+      undone: "Payment undone",
     });
   };
 
@@ -2991,12 +3078,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const markAllNotificationsRead = () => {
     setNotifications(prev => prev.map(n => ({ ...n, read: true })));
-    toast({ type: "info", title: lang === "bn" ? "Wɔakenkan Nkaebɔ Nyinaa" : "All notifications marked as read" });
+    toast({ type: "success", title: lang === "bn" ? "Wɔakenkan nkaebɔ nyinaa" : "All marked as read" });
   };
 
   const clearNotifications = () => {
     setNotifications([]);
-    toast({ type: "info", title: lang === "bn" ? "Wɔapepa Nkaebɔ Nyinaa" : "All notifications cleared" });
+    toast({
+      type: "info",
+      title: lang === "bn" ? "Wɔapepa nkaebɔ nyinaa" : "Notifications cleared",
+      undo: undoThis(),
+      undone: "Notifications restored",
+    });
   };
 
   const addNotification = (item: Omit<NotificationItem, "id" | "time" | "read">) => {
@@ -3028,21 +3120,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const saveMenuItem = (item: Omit<MenuItem, "id"> & { id?: number }) => {
     if (item.id !== undefined && menuItems.some(m => m.id === item.id)) {
       setMenuItems(prev => prev.map(m => (m.id === item.id ? { ...m, ...item, id: m.id } : m)));
-      toast({ type: "info", title: lang === "bn" ? "Aduane No Ayɛ Foforɔ" : "Menu item updated", message: item.name });
+      toast({ type: "success", lead: item.name, title: lang === "bn" ? "ayɛ foforɔ" : "updated" });
     } else {
       setMenuItems(prev => [...prev, { ...item, id: Date.now() }]);
-      toast({ type: "success", title: lang === "bn" ? "Aduane Foforɔ Aka Ho" : "Menu item added", message: item.name });
+      toast({ type: "success", lead: item.name, title: lang === "bn" ? "aka ho" : "added" });
     }
   };
 
   const deleteMenuItem = (id: number) => {
+    const gone = menuItems.find(m => m.id === id);
     setMenuItems(prev => prev.filter(m => m.id !== id));
-    toast({ type: "info", title: lang === "bn" ? "Wɔapepa Aduane No" : "Menu item removed" });
+    if (gone) toastDeleted(gone.name);
   };
 
   const setTableCount = (count: number) => {
     setRestaurantTables(buildTables(count));
-    toast({ type: "success", title: lang === "bn" ? "Pon Dodoɔ Asesa" : "Tables updated", message: `${Math.max(1, Math.min(40, count))} tables` });
+    const tables = Math.max(1, Math.min(40, count));
+    toast({ type: "success", ...(lang === "bn" ? { lead: "Pon dodoɔ asesa", title: `· ${tables}` } : { title: `${tables} ${tables === 1 ? "table" : "tables"} saved` }) });
   };
 
   const openRestaurantOrder = (o: {
@@ -3083,7 +3177,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!order) return;
     const unsent = order.lines.filter(l => !l.sent && l.qty > 0);
     if (unsent.length === 0) {
-      toast({ type: "info", title: lang === "bn" ? "Biribiara Nni Hɔ Sɛ Wɔde Bɛkɔ" : "Nothing new to send" });
+      toast({ type: "info", title: lang === "bn" ? "Biribiara nni hɔ sɛ wɔde bɛkɔ" : "Nothing new to send" });
       return;
     }
     const ticket: KitchenTicket = {
@@ -3097,7 +3191,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setKitchenTickets(prev => [...prev, ticket]);
     setRestaurantOrders(prev => prev.map(o => (o.id === orderId ? { ...o, lines: o.lines.map(l => ({ ...l, sent: true })) } : o)));
-    toast({ type: "success", title: lang === "bn" ? "Akɔ Gyaadeɛ" : "Sent to kitchen", message: `${ticket.label} · ${unsent.reduce((s, l) => s + l.qty, 0)} items` });
+    toast({ type: "success", lead: ticket.label, title: lang === "bn" ? "akɔ gyaadeɛ" : "sent to kitchen" });
   };
 
   const setTicketStatus = (ticketId: string, status: KitchenStatus) => {
@@ -3107,9 +3201,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const cancelRestaurantOrder = (orderId: string) => {
+    const gone = restaurantOrders.find(o => o.id === orderId);
     setRestaurantOrders(prev => prev.filter(o => o.id !== orderId));
     setKitchenTickets(prev => prev.filter(t => t.orderId !== orderId));
-    toast({ type: "info", title: lang === "bn" ? "Wɔagyae Order No" : "Order cancelled" });
+    if (gone)
+      toast({
+        type: "info",
+        ...(lang === "bn" ? { title: "Wɔagyae order no" } : { lead: orderLabel(gone), title: "order cancelled" }),
+        undo: undoThis(),
+        undone: "Order restored",
+      });
   };
 
   const settleRestaurantOrder = (
@@ -3232,7 +3333,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return sale;
   };
 
-  const deleteJob = (id: string) => setJobs(prev => prev.filter(j => j.id !== id));
+  const deleteJob = (id: string) => {
+    const gone = jobs.find(j => j.id === id);
+    setJobs(prev => prev.filter(j => j.id !== id));
+    if (gone) toastDeleted(gone.title);
+  };
 
   // ---------- Farm ----------
   const addFarmCrop: AppContextType["addFarmCrop"] = c => {
@@ -3303,15 +3408,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return sale;
   };
 
-  const deleteFarmCrop = (id: string) => setFarmCrops(prev => prev.filter(c => c.id !== id));
+  const deleteFarmCrop = (id: string) => {
+    const gone = farmCrops.find(c => c.id === id);
+    setFarmCrops(prev => prev.filter(c => c.id !== id));
+    if (gone) toastDeleted(gone.crop);
+  };
 
   // Settings Actions
   const updateSettings = (s: Partial<ShopSettings>) => {
     setSettings(prev => ({ ...prev, ...s }));
-    toast({
-      type: "success",
-      title: lang === "bn" ? "Nhyehyɛeɛ No Akora So!" : "Settings Saved!",
-    });
+    toast({ type: "success", title: lang === "bn" ? "Nhyehyɛeɛ no akora so" : "Settings saved" });
   };
 
   const resetToDefaultData = () => {
@@ -3344,7 +3450,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.removeItem("dukan_demo_until");
     } catch {}
     setDemoEpoch(n => n + 1);
-    toast({ type: "info", title: "Demo Data Reset to Defaults" });
+    toast({ type: "success", title: "Demo data reset" });
   };
 
   return (
@@ -3459,20 +3565,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
             return w;
           }));
-          toast({
-            type: "success",
-            title: lang === "bn" ? "Wɔakyerɛw Wo Mmoa Pɛpɛɛpɛ!" : "Contribution Recorded & Impact Recognized!",
-            message: `${c.action} (+${c.vgoRewarded} VGO Value Units)`,
-          });
+          toast({ type: "success", title: lang === "bn" ? "Wɔakyerɛw wo mmoa" : "Contribution saved" });
         },
         transferVgoValue: (fromWalletId: string, toWalletId: string, amount: number, note?: string) => {
           const fromW = vgoWallets.find(w => w.id === fromWalletId);
           if (!fromW || fromW.balanceVGO < amount) {
-            toast({
-              type: "error",
-              title: lang === "bn" ? "Sika a Aka Nso!" : "Insufficient VGO Balance",
-              message: "Cannot transfer more than available wallet balance.",
-            });
+            toast({ type: "error", title: lang === "bn" ? "Sika a aka nso" : "Not enough VGO" });
             return;
           }
           setVgoWallets(prev => prev.map(w => {
@@ -3480,11 +3578,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (w.id === toWalletId) return { ...w, balanceVGO: w.balanceVGO + amount };
             return w;
           }));
-          toast({
-            type: "success",
-            title: lang === "bn" ? "Wɔatwe Sika No Awie Pɛpɛɛpɛ!" : "Value Transferred Successfully!",
-            message: `${amount} VGO moved across network (${note || "Direct Settlement"}).`,
-          });
+          toast({ type: "success", ...(lang === "bn" ? { lead: "Wɔatwe sika no", title: `· ${amount} VGO` } : { title: `${amount} VGO sent` }) });
         },
         stakeVgoTokens: (walletId: string, amount: number) => {
           const w = vgoWallets.find(w => w.id === walletId);
@@ -3494,11 +3588,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             balanceVGO: item.balanceVGO - amount,
             stakedVGO: item.stakedVGO + amount,
           } : item));
-          toast({
-            type: "success",
-            title: lang === "bn" ? "Network Staking Awie Pɛpɛɛpɛ!" : "Network Staking Completed!",
-            message: `${amount} VGO staked for collective yield sharing.`,
-          });
+          toast({ type: "success", ...(lang === "bn" ? { lead: "Network staking awie", title: `· ${amount} VGO` } : { title: `${amount} VGO staked` }) });
         },
         distributeVgoPool: (amount: number, poolType = "Community Dividends") => {
           setVgoPool(prev => ({
@@ -3513,11 +3603,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             balanceVGO: w.balanceVGO + Math.round((amount / prev.length)),
             totalEarned: w.totalEarned + Math.round((amount / prev.length)),
           })));
-          toast({
-            type: "success",
-            title: lang === "bn" ? "Wɔakyɛ Network Mfasoɔ No Awie!" : "Network Value Shared!",
-            message: `${amount} VGO distributed across connected nodes (${poolType}).`,
-          });
+          toast({ type: "success", ...(lang === "bn" ? { lead: "Wɔakyɛ network mfasoɔ no", title: `· ${amount} VGO` } : { title: `${amount} VGO shared` }) });
         },
         // 1. Marketing actions
         smsCampaigns,
@@ -3537,25 +3623,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setSmsBalance(prev => Math.max(0, prev - c.recipientCount * parts));
           toast({
             type: "success",
-            title: lang === "bn" ? "Wɔamane SMS Kampaen No!" : "SMS Campaign Sent!",
-            message: `Sent to ${c.recipientCount} customers.`,
+            ...(lang === "bn"
+              ? { lead: "Wɔamane SMS kampaen no", title: `· ${c.recipientCount}` }
+              : { title: `SMS sent to ${c.recipientCount} ${c.recipientCount === 1 ? "customer" : "customers"}` }),
           });
         },
         updateMetaSync: (sync: Partial<MetaAdSync>) => {
           setMetaAdSync(prev => ({ ...prev, ...sync }));
-          toast({
-            type: "success",
-            title: lang === "bn" ? "Meta / Facebook Nkabom Ayɛ Foforɔ!" : "Meta / Facebook Sync Updated!",
-            message: "Catalog & Pixel settings synchronized.",
-          });
+          toast({ type: "success", title: lang === "bn" ? "Facebook nkabom ayɛ foforɔ" : "Facebook synced" });
         },
         topupSMSBalance: (credits: number) => {
           setSmsBalance(prev => prev + credits);
-          toast({
-            type: "success",
-            title: lang === "bn" ? "SMS Sika No Akɔ Mu Pɛpɛɛpɛ!" : "SMS Balance Recharged!",
-            message: `+${credits} SMS added to account.`,
-          });
+          toast({ type: "success", ...(lang === "bn" ? { lead: "SMS sika no akɔ mu", title: `· +${credits}` } : { title: `${credits} SMS added` }) });
         },
 
         // 2. Delivery Aggregator actions
@@ -3573,11 +3652,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             codSettled: false,
           };
           setCourierParcels(prev => [newParcel, ...prev]);
-          toast({
-            type: "success",
-            title: lang === "bn" ? "Delivery Parcel No Akora So!" : "Courier Parcel Booked!",
-            message: `Tracking: ${trackingCode}`,
-          });
+          toast({ type: "success", lead: lang === "bn" ? "Delivery parcel no akora so" : "Parcel booked", title: `· ${trackingCode}` });
         },
         updateParcelStatus: (id: string, status: CourierParcel["status"]) => {
           setCourierParcels(prev => prev.map(p => p.id === id ? {
@@ -3585,11 +3660,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             status,
             codSettled: status === "delivered" ? true : p.codSettled,
           } : p));
-          toast({
-            type: "success",
-            title: lang === "bn" ? "Parcel Gyinabea Ayɛ Foforɔ!" : "Parcel Status Updated!",
-            message: `Status updated to ${status}.`,
-          });
+          toast({ type: "success", title: lang === "bn" ? "Parcel gyinabea ayɛ foforɔ" : `Parcel ${status.replace("_", " ")}` });
         },
 
         // 3. Fintech, Banking & Loans actions
@@ -3611,11 +3682,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             kycProgress: 100,
           };
           setBankApplications(prev => [newApp, ...prev]);
-          toast({
-            type: "success",
-            title: lang === "bn" ? "Digital Sikakorabea Akawnt No Reyɛ Adwuma!" : "Digital Bank Account Activated!",
-            message: `${bankName} A/C: ${newApp.accountNumber}`,
-          });
+          toast({ type: "success", ...(lang === "bn" ? { title: "Akawnt no reyɛ adwuma" } : { lead: bankName, title: "account ready" }) });
         },
         applySMELoan: (offerId: string, amount: number) => {
           const offer = smeLoanOffers.find(off => off.id === offerId);
@@ -3636,8 +3703,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           post({ kind: acc ? "loan_in" : "capital_kind", amount, accountId: acc?.id, ref: offerId, party: offer.bankPartner, note: offer.bankPartner });
           toast({
             type: "success",
-            title: lang === "bn" ? "SME Bosea Akɔ Sikakorabea!" : "SME Loan Disbursed!",
-            message: `₵${amount.toLocaleString()} credited to your Business Bank Account.`,
+            ...(lang === "bn" ? { lead: "SME bosea akɔ sikakorabea", title: `· ${formatCedi(amount)}` } : { title: `${formatCedi(amount)} loan received` }),
+            undo: undoThis(),
+            undone: "Loan undone",
           });
         },
         createPaymentLink: (customerName: string, amount: number, purpose: string) => {
@@ -3653,19 +3721,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             status: "pending",
           };
           setPaymentLinks(prev => [newLink, ...prev]);
-          toast({
-            type: "success",
-            title: lang === "bn" ? "Akatua Link Ayɛ Krado!" : "Payment Link Created!",
-            message: `Link ready for ${customerName} (₵${amount.toLocaleString()}).`,
-          });
+          toast({ type: "success", title: lang === "bn" ? "Akatua link ayɛ krado" : "Payment link ready" });
         },
         updatePaymentConfig: (config: Partial<DigitalPaymentConfig>) => {
           setDigitalPayments(prev => ({ ...prev, ...config }));
-          toast({
-            type: "success",
-            title: lang === "bn" ? "Akatua Nhyehyɛeɛ No Akora So!" : "Digital Payment Settings Saved!",
-            message: "GhQR & MoMo merchant gateway updated.",
-          });
+          toast({ type: "success", title: lang === "bn" ? "Akatua nhyehyɛeɛ no akora so" : "Payment settings saved" });
         },
 
         // 4. Reselling actions
@@ -3698,11 +3758,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         storefront,
         updateStorefront: (s: Partial<StorefrontConfig>) => {
           setStorefront(prev => ({ ...prev, ...s }));
-          toast({
-            type: "success",
-            title: lang === "bn" ? "Intanɛte Dukan No Akora So!" : "Online Storefront Updated!",
-            message: "Live website preview updated.",
-          });
+          toast({ type: "success", title: lang === "bn" ? "Intanɛte dukan no akora so" : "Online store saved" });
         },
 
         // 6. Monitoring & Alerts actions
@@ -3710,23 +3766,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         businessAlerts,
         toggleMonitoringRule: (id: string) => {
           setMonitoringRules(prev => prev.map(r => r.id === id ? { ...r, enabled: !r.enabled } : r));
-          toast({
-            type: "success",
-            title: lang === "bn" ? "Nhwɛsoɔ Mmara No Ayɛ Foforɔ!" : "Monitoring Rule Toggled!",
-            message: "Alert trigger rule updated.",
-          });
+          const wasOn = monitoringRules.find(r => r.id === id)?.enabled;
+          toast({ type: "success", title: lang === "bn" ? "Nhwɛsoɔ mmara no ayɛ foforɔ" : wasOn ? "Alert turned off" : "Alert turned on" });
         },
         resolveBusinessAlert: (id: string) => {
           setBusinessAlerts(prev => prev.map(a => a.id === id ? { ...a, resolved: true } : a));
-          toast({
-            type: "success",
-            title: lang === "bn" ? "Wɔasiesie Kɔkɔbɔ No!" : "Alert Resolved!",
-            message: "Marked as resolved.",
-          });
+          toast({ type: "success", title: lang === "bn" ? "Wɔasiesie kɔkɔbɔ no" : "Alert resolved" });
         },
 
         settings,
         updateSettings,
+        undoThis,
         isSearchOpen,
         setIsSearchOpen,
         quickModal,

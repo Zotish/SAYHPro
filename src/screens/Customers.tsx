@@ -154,7 +154,11 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
           accounts={accounts}
           isBn={isBn}
           onClose={() => setOpenId(null)}
-          onCollect={(amount, account) => recordCustomerPayment(open.id, amount, account)}
+          onCollect={(amount, account) => {
+            recordCustomerPayment(open.id, amount, account);
+            // Left open, the same button would at once offer the rest of the balance to a second tap
+            setOpenId(null);
+          }}
           onDelete={() => {
             deleteCustomer(open.id);
             setOpenId(null);

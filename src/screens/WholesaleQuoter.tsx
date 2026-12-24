@@ -108,7 +108,7 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
   const apply = (p: Product, cost: number, price: number, quiet = false) => {
     updateProduct(p.id, { buyPrice: cost, sellPrice: price });
     if (!quiet)
-      toast({ type: "success", title: isBn ? "Boɔ Foforɔ Akora" : "Price updated", message: `${cleanProductName(p.name)}: ${formatTaka(price)} (cost ${formatTaka(cost)})` });
+      toast({ type: "success", lead: cleanProductName(p.name), title: `${isBn ? "boɔ foforɔ" : "now"} ${formatTaka(price)}` });
   };
 
   const finishRepricing = (changed: PriceRow[]) => {
@@ -117,8 +117,9 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
     const [only] = changed;
     toast({
       type: "success",
-      title: isBn ? "Boɔ Foforɔ Akora" : changed.length === 1 ? "Price updated" : "Prices updated",
-      message: changed.length === 1 ? `${cleanProductName(only.p.name)}: ${formatTaka(only.price)}` : `${changed.length} ${isBn ? "nneɛma" : "items repriced"}`,
+      ...(changed.length === 1
+        ? { lead: cleanProductName(only.p.name), title: `${isBn ? "boɔ foforɔ" : "now"} ${formatTaka(only.price)}` }
+        : { title: isBn ? `Boɔ foforɔ akora · ${changed.length}` : `${changed.length} prices updated` }),
     });
   };
 

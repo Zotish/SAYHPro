@@ -118,11 +118,7 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
     link.click();
     document.body.removeChild(link);
 
-    toast({
-      type: "success",
-      title: isBn ? "Akorae Export Awie!" : "Stock Exported!",
-      message: `${products.length} items saved to CSV.`,
-    });
+    toast({ type: "success", title: isBn ? "Wɔde CSV akɔ" : "CSV downloaded" });
   };
 
   return (

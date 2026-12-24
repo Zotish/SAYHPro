@@ -195,7 +195,11 @@ export default function Suppliers({ lang, setScreen, focusId }: SuppliersProps) 
           orders={purchases.filter(p => p.supplier === open.name)}
           accounts={accounts}
           onClose={() => setOpenId(null)}
-          onPay={(amount, account) => recordSupplierPayment(open.id, amount, account)}
+          onPay={(amount, account) => {
+            recordSupplierPayment(open.id, amount, account);
+            // Left open, the same button would at once offer the rest of the balance to a second tap
+            setOpenId(null);
+          }}
           onChat={setScreen ? () => setScreen("messages") : undefined}
           formatTaka={formatTaka}
           tNum={tNum}

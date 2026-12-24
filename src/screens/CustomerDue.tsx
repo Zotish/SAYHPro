@@ -167,8 +167,8 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
           onClose={() => setOpenId(null)}
           onCollect={(amount, account, note) => {
             recordCustomerPayment(open.id, amount, account, note);
-            // Paid in full: nothing is left to collect or remind about, so the sheet closes
-            if (amount >= open.due - 0.005) setOpenId(null);
+            // Left open, the same button would at once offer the rest of the balance to a second tap
+            setOpenId(null);
           }}
           formatTaka={formatTaka}
         />

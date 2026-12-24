@@ -59,11 +59,7 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
       }
       return [...prev, { id: product.id, name: product.name, nameBn: product.nameBn, price: product.sellPrice, qty: 1, image: product.image || "📦" }];
     });
-    toast({
-      type: "success",
-      title: isBn ? "Wɔde Agu Kɛntɛn Mu!" : "Added to Cart!",
-      message: `${isBn ? product.nameBn || product.name : product.name} ${isBn ? "wɔde agu kɛntɛn mu." : "added to cart."}`,
-    });
+    toast({ type: "success", lead: isBn ? product.nameBn || product.name : product.name, title: isBn ? "wɔde agu kɛntɛn mu" : "added to cart" });
   };
 
   const cartTotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
@@ -129,11 +125,7 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
             onClick={() => {
               const liveUrl = `${window.location.origin}/?screen=storefront`;
               navigator.clipboard.writeText(liveUrl);
-              toast({
-                type: "success",
-                title: isBn ? "Wɔakɔpi Dukan Link No!" : "Storefront Link Copied!",
-                message: liveUrl,
-              });
+              toast({ type: "success", title: isBn ? "Wɔakɔpi link no" : "Link copied" });
             }}
             className="flex items-center justify-center gap-1.5 px-3 h-10 border border-nv-200 bg-white hover:bg-nv-50 rounded-xl text-xs sm:text-sm font-semibold text-ink transition-fast shadow-2xs cursor-pointer whitespace-nowrap"
             title={isBn ? "Kɔpi Atɔfoɔ Dukan Link" : "Copy Customer Store Link"}
@@ -403,7 +395,7 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
                       <div className="font-bold text-[11px] text-ink line-clamp-1">{isBn ? p.nameBn : p.name}</div>
                       <div className="text-[10px] font-extrabold text-ink mt-1">{formatTaka(p.sellPrice)}</div>
                       <button
-                        onClick={() => toast({ type: "success", title: "Order Added!", message: `${p.name} added to online cart.` })}
+                        onClick={() => toast({ type: "success", lead: p.name, title: isBn ? "wɔde agu kɛntɛn mu" : "added to cart" })}
                         style={{ backgroundColor: themeColor }}
                         className="w-full py-1 text-white text-[10px] font-bold rounded-lg mt-2 transition-transform active:scale-95"
                       >
@@ -686,11 +678,7 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
                     rel="noreferrer"
                     onClick={(e) => {
                       e.preventDefault();
-                      toast({
-                        type: "success",
-                        title: "WhatsApp Chat Triggered!",
-                        message: `Connecting to merchant WhatsApp: ${whatsAppNumber}`,
-                      });
+                      toast({ type: "success", title: "Opening WhatsApp" });
                     }}
                     className="pointer-events-auto flex items-center gap-2 bg-[#25D366] hover:bg-[#1EBE5D] text-white px-4 py-2.5 rounded-full shadow-lg font-bold text-xs transition-transform active:scale-95"
                   >
@@ -840,20 +828,10 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
             <button
               onClick={() => {
                 if (!customerName || !customerPhone || !customerAddress) {
-                  toast({
-                    type: "warning",
-                    title: isBn ? "Nsɛm bi akyi aka" : "Missing Details",
-                    message: isBn ? "Yɛsrɛ wo hyehyɛ wo din, fon nɔma ne beaeɛ pɛpɛɛpɛ." : "Please enter your name, phone and address.",
-                  });
+                  toast({ type: "warning", title: isBn ? "Nsɛm bi akyi aka" : "Add your name, phone and address" });
                   return;
                 }
-                toast({
-                  type: "success",
-                  title: isBn ? "🎉 Wo Ntɔdeɛ No Akɔ Pɛpɛɛpɛ!" : "🎉 Order Placed Successfully!",
-                  message: isBn
-                    ? `Medaase ${customerName}, wo ntɔdeɛ no akɔ ${settings.shopName} pɛpɛɛpɛ. Yɛbɛfrɛ wo berɛ a yɛde reba.`
-                    : `Thank you ${customerName}, your order has been received by ${settings.shopName}!`,
-                });
+                toast({ type: "success", title: isBn ? "Wo ntɔdeɛ no akɔ" : "Order placed" });
                 setCart([]);
                 setShowCheckoutModal(false);
                 setShowLiveModal(false);

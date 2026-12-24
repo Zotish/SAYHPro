@@ -1,80 +1,173 @@
-import { useState, useEffect, useCallback } from "react";
-import { CheckCircle, AlertCircle, Info, X, AlertTriangle } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Check, Undo2, X } from "lucide-react";
 
 export type ToastType = "success" | "error" | "warning" | "info";
 
 export interface Toast {
-  id: string;
+  /** success shows a check, error and warning a "!", info (something deleted) neither. */
   type: ToastType;
+  /** What happened, in a few words. */
   title: string;
+  /** Written before the title: a name, for one. Cut when it is too long, so the title always fits. */
+  lead?: string;
+  /** Sell still sends a second line; see oneLine. */
   message?: string;
+  /** Takes it back. The green line is the time left to press it. */
+  undo?: () => void;
+  /** What it says once taken back (in Twi there is one word for all). */
+  undone?: string;
+  /** Has another go at what went wrong. The toast then stays until it is pressed. */
+  again?: () => void;
 }
 
-let addToastExternal: ((toast: Omit<Toast, "id">) => void) | null = null;
+let show: ((t: Toast) => void) | null = null;
 
-export function toast(t: Omit<Toast, "id">) {
-  addToastExternal?.(t);
+/** Shows one short message. A new one takes the place of the last. */
+export function toast(t: Toast) {
+  show?.(t);
 }
 
-const icons = {
-  success: CheckCircle,
-  error: AlertCircle,
-  warning: AlertTriangle,
-  info: Info,
-};
+/** Sell still sends a heading and a sentence. How many are left is the part worth showing. */
+const oneLine = ({ type, title, message }: Toast, isBn: boolean) =>
+  (type === "warning" && !isBn && message && /\d/.test(message) ? message : title).replace(/[!.]+$/, "");
 
-const styles = {
-  success: "border-em-200 bg-em-50",
-  error: "border-nv-300 bg-white",
-  warning: "border-em-200 bg-em-50",
-  info: "border-nv-200 bg-nv-50",
-};
+/** The popup, bar or button a toast standing `up` pixels from the bottom would cover, if any. */
+function inTheWay(pill: HTMLElement, floor: number, up: number) {
+  const middle = window.innerWidth / 2;
+  const side = pill.offsetWidth / 2 - 20;
+  for (const x of [middle - side, middle, middle + side]) {
+    for (let y = floor - up; y >= floor - up - pill.offsetHeight; y -= pill.offsetHeight / 4) {
+      const under = document.elementsFromPoint(x, y).find(el => !pill.contains(el));
+      const popup = under?.closest('[role="dialog"]');
+      // Over a short popup; on a tall one, over the buttons at its foot
+      if (popup && popup.getBoundingClientRect().top > 120) return popup;
+      const bar =
+        under?.closest('nav, button[class*="text-white"], a[class*="text-white"]') || under?.closest("[data-foot]")?.querySelector("button");
+      // A side menu is a nav as well, but not a bar across the bottom
+      if (bar && bar.getBoundingClientRect().height < 120) return bar;
+    }
+  }
+  return null;
+}
 
-const iconStyles = {
-  success: "text-ink",
-  error: "text-ink",
-  warning: "text-ink",
-  info: "text-ink",
-};
+function Pill({ item, isBn, onGone }: { item: Toast; isBn: boolean; onGone: () => void }) {
+  const pill = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState({ up: 0, glide: false });
+  const [undone, setUndone] = useState(false);
+  const [leaving, setLeaving] = useState(false);
 
-export function ToastProvider() {
-  const [toasts, setToasts] = useState<Toast[]>([]);
-
-  const add = useCallback((t: Omit<Toast, "id">) => {
-    const id = Math.random().toString(36).slice(2);
-    setToasts(prev => [...prev, { ...t, id }]);
-    setTimeout(() => setToasts(prev => prev.filter(x => x.id !== id)), 4000);
+  // Looked at again while it shows: a popup may open, or another page come under it
+  useLayoutEffect(() => {
+    const put = (glide: boolean) => {
+      const el = pill.current;
+      if (!el) return;
+      const row = el.parentElement!;
+      const floor = row.getBoundingClientRect().bottom;
+      const rest = parseFloat(getComputedStyle(row).paddingBottom);
+      let up = rest;
+      for (let i = 0; i < 4; i++) {
+        const block = inTheWay(el, floor, up);
+        if (!block) break;
+        up = floor - block.getBoundingClientRect().top + (block.tagName === "NAV" ? 8 : 12);
+      }
+      setPlace(was => (was.up === up - rest ? was : { up: up - rest, glide }));
+    };
+    put(false);
+    const timer = window.setInterval(put, 250, true);
+    return () => window.clearInterval(timer);
   }, []);
 
-  useEffect(() => {
-    addToastExternal = add;
-    return () => { addToastExternal = null; };
-  }, [add]);
-
-  const remove = (id: string) => setToasts(prev => prev.filter(x => x.id !== id));
-
-  if (toasts.length === 0) return null;
+  const problem = !undone && (item.type === "error" || item.type === "warning");
+  const undo = undone ? undefined : item.undo;
+  const again = undone ? undefined : item.again;
+  const lead = undone ? "" : item.lead;
+  const title = undone ? (isBn ? "Wɔde asan aba" : item.undone || "Undone") : oneLine(item, isBn);
+  const seconds = undone ? 2 : undo || problem ? 5 : 3;
+  const word = "font-semibold text-em-300 whitespace-nowrap cursor-pointer";
 
   return (
-    <div className="fixed top-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none">
-      {toasts.map(t => {
-        const Icon = icons[t.type];
-        return (
-          <div
-            key={t.id}
-            className={`pointer-events-auto flex items-start gap-3 px-4 py-3 rounded-2xl border shadow-lg max-w-sm w-full bg-white transition-all duration-300 ${styles[t.type]}`}
+    <div
+      ref={pill}
+      onAnimationEnd={e => {
+        if (e.animationName === "toast-time") setLeaving(true);
+        if (e.animationName === "toast-out") onGone();
+      }}
+      data-page={undone ? "undone" : ""}
+      style={{ marginBottom: place.up }}
+      className={`toast ${leaving ? "leaving" : ""} relative h-12 max-w-full sm:max-w-md rounded-full bg-ink text-white text-[14.5px] leading-5 tracking-[-0.01em] font-medium px-[22px] flex items-center gap-2.5 ${
+        undo ? "pb-2" : ""
+      } ${undo || again ? "pointer-events-auto" : ""} ${place.glide ? "transition-[margin] duration-200" : ""}`}
+    >
+      {undone ? (
+        <Undo2 size={18} aria-hidden className="text-em-300 flex-shrink-0" />
+      ) : problem ? (
+        <span aria-hidden className="w-[18px] h-[18px] rounded-full bg-white text-ink text-xs leading-[18px] font-bold text-center flex-shrink-0">
+          !
+        </span>
+      ) : item.type === "success" ? (
+        <Check size={18} aria-hidden className="text-em-300 flex-shrink-0" />
+      ) : null}
+
+      <span className="flex min-w-0">
+        {lead ? <span className="min-w-0 truncate">{lead}</span> : null}
+        <span className={lead ? "ml-[0.28em] whitespace-nowrap" : "min-w-0 truncate"}>{title}</span>
+      </span>
+
+      {undo ? (
+        <button
+          onClick={() => {
+            undo();
+            setUndone(true);
+            setLeaving(false);
+          }}
+          className={`${word} self-stretch -mb-2 pb-2 -mr-[22px] pl-2 pr-[22px]`}
+        >
+          {isBn ? "San kɔ" : "Undo"}
+        </button>
+      ) : null}
+      {again ? (
+        <span className="flex self-stretch -mr-[22px]">
+          <button
+            onClick={() => {
+              onGone();
+              again();
+            }}
+            className={`${word} pl-2 pr-[7px]`}
           >
-            <Icon size={18} className={`flex-shrink-0 mt-0.5 ${iconStyles[t.type]}`} />
-            <div className="flex-1 min-w-0">
-              <div className="text-sm font-semibold text-ink">{t.title}</div>
-              {t.message && <div className="text-xs text-ink mt-0.5">{t.message}</div>}
-            </div>
-            <button onClick={() => remove(t.id)} className="text-ink transition-fast flex-shrink-0">
-              <X size={14} />
-            </button>
-          </div>
-        );
-      })}
+            {isBn ? "San hwɛ bio" : "Try again"}
+          </button>
+          <button onClick={() => setLeaving(true)} aria-label={isBn ? "To mu" : "Close"} className="pl-[7px] pr-[22px] text-nv-400 cursor-pointer">
+            <X size={18} />
+          </button>
+        </span>
+      ) : (
+        // The time left. Only drawn where there is something to undo.
+        <span aria-hidden className={undo ? "absolute inset-x-[22px] bottom-2 h-[2.5px] rounded-full bg-white/20 overflow-hidden" : "absolute opacity-0"}>
+          <span key={`${undone}`} className="toast-time block h-full bg-em-400" style={{ animationDuration: `${seconds}s` }} />
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** One black pill over the bottom bar. */
+export function ToastProvider({ lang }: { lang: "en" | "bn" }) {
+  const [item, setItem] = useState<(Toast & { id: number }) | null>(null);
+
+  useEffect(() => {
+    let count = 0;
+    show = t => setItem({ ...t, id: ++count });
+    return () => {
+      show = null;
+    };
+  }, []);
+
+  return (
+    <div
+      role="status"
+      className="no-print fixed inset-x-0 bottom-0 z-[100] flex justify-center px-2 pb-[calc(16px+env(safe-area-inset-bottom))] lg:pb-6 pointer-events-none"
+    >
+      {item ? <Pill key={item.id} item={item} isBn={lang === "bn"} onGone={() => setItem(now => (now?.id === item.id ? null : now))} /> : null}
     </div>
   );
 }

@@ -214,11 +214,7 @@ export default function CustomerStorefront({
       return prev;
     });
     if (delta > 0) {
-      toast({
-        type: "success",
-        title: isBn ? "Akorae mu akɔ!" : "Added to Cart!",
-        message: `${isBn ? product.nameBn || product.name : product.name} added to cart.`,
-      });
+      toast({ type: "success", lead: isBn ? product.nameBn || product.name : product.name, title: isBn ? "wɔde agu kɛntɛn mu" : "added to cart" });
     }
   };
 
@@ -251,24 +247,12 @@ export default function CustomerStorefront({
     const clean = couponCode.trim().toUpperCase();
     if (clean === "SAVE20" || clean === "WELCOME20") {
       setAppliedCoupon({ code: clean, discount: 20 });
-      toast({
-        type: "success",
-        title: isBn ? "Promo Code Activated!" : "Promo Code Applied!",
-        message: "₵ 20 discount applied.",
-      });
+      toast({ type: "success", title: "Promo code · ₵20 off" });
     } else if (clean === "GHANA40" || clean === "MOMO40") {
       setAppliedCoupon({ code: clean, discount: 40 });
-      toast({
-        type: "success",
-        title: isBn ? "Festival Deal Applied!" : "Festival Deal Applied!",
-        message: "₵ 40 discount applied.",
-      });
+      toast({ type: "success", title: "Festival deal · ₵40 off" });
     } else {
-      toast({
-        type: "error",
-        title: isBn ? "Invalid Code" : "Invalid Code",
-        message: "Try SAVE20 or GHANA40.",
-      });
+      toast({ type: "error", title: "Not valid, try SAVE20" });
     }
   };
 
@@ -279,11 +263,7 @@ export default function CustomerStorefront({
     const addressToUse = checkoutAddress.trim() || customer.address.trim();
 
     if (!nameToUse || !phoneToUse || !addressToUse) {
-      toast({
-        type: "error",
-        title: isBn ? "Hyɛ Nsɛm No Mu" : "Incomplete Info",
-        message: isBn ? "Yɛsrɛ wo, kyerɛw wo din, fon nɔma ne beaeɛ a wowɔ." : "Please provide your name, phone and shipping address.",
-      });
+      toast({ type: "error", title: isBn ? "Hyɛ nsɛm no mu" : "Add your name, phone and address" });
       return;
     }
 
@@ -327,11 +307,7 @@ export default function CustomerStorefront({
     }
 
     setCheckoutStep("success");
-    toast({
-      type: "success",
-      title: isBn ? "Order No Ayɛ Yie Pɛpɛɛpɛ!" : "Order Placed Successfully!",
-      message: isBn ? `Ntɔdeɛ #${generatedId} agyina pɛpɛɛpɛ.` : `Order #${generatedId} confirmed.`,
-    });
+    toast({ type: "success", title: isBn ? `Ntɔdeɛ #${generatedId} agyina` : `Order #${generatedId} placed` });
   };
 
   const resetCheckout = () => {
@@ -435,11 +411,7 @@ export default function CustomerStorefront({
                     }
                   }
                   navigator.clipboard.writeText(liveCustomerUrl);
-                  toast({
-                    type: "success",
-                    title: isBn ? "Wɔakɔpi Otɔfoɔ Link No!" : "Customer Link Copied!",
-                    message: liveCustomerUrl,
-                  });
+                  toast({ type: "success", title: isBn ? "Wɔakɔpi link no" : "Link copied" });
                 }}
                 className="w-7 h-7 flex items-center justify-center text-ink hover:text-black flex-shrink-0 cursor-pointer"
                 title="Share Store Link"
@@ -942,15 +914,10 @@ export default function CustomerStorefront({
                       if (customerOrders.length > 0) {
                         toast({
                           type: "info",
-                          title: isBn ? "Ntɔdeɛ a Ɛrekɔ So" : "Active Orders",
-                          message: isBn ? `${customerOrders.length} ntɔdeɛ rekɔ so.` : `${customerOrders.length} order in progress.`,
+                          title: isBn ? `Ntɔdeɛ ${customerOrders.length} rekɔ so` : `${customerOrders.length} ${customerOrders.length === 1 ? "order" : "orders"} in progress`,
                         });
                       } else {
-                        toast({
-                          type: "info",
-                          title: isBn ? "Ntɔdeɛ biara nni hɔ seesei" : "No Orders Yet",
-                          message: isBn ? "Fa nnoɔma gu kɛntɛn mu na hyɛ ntɔdeɛ aseɛ." : "Add items to cart to place an order.",
-                        });
+                        toast({ type: "info", title: isBn ? "Ntɔdeɛ biara nni hɔ seesei" : "No orders yet" });
                       }
                     }}
                     className="p-3 bg-white rounded-lg border border-nv-200 text-left hover:border-nv-400 transition-colors shadow-2xs cursor-pointer"
@@ -967,8 +934,7 @@ export default function CustomerStorefront({
                     onClick={() => {
                       toast({
                         type: "info",
-                        title: isBn ? "Nnoɔma a Wopɛ" : "Your Wishlist",
-                        message: `${wishlist.length} items in wishlist`,
+                        title: isBn ? `Nnoɔma a wɔakora so: ${wishlist.length}` : `${wishlist.length} saved ${wishlist.length === 1 ? "item" : "items"}`,
                       });
                     }}
                     className="p-3 bg-white rounded-lg border border-nv-200 text-left hover:border-nv-400 transition-colors shadow-2xs cursor-pointer"
@@ -1140,17 +1106,9 @@ export default function CustomerStorefront({
                                 paymentMethod: "cod"
                               }
                             ]);
-                            toast({
-                              type: "success",
-                              title: isBn ? "Yɛanya Ntɔdeɛ No!" : "Order Found!",
-                              message: isBn ? "Wɔade wo ntɔdeɛ abakɔsɛm abom." : "Your order history has been linked.",
-                            });
+                            toast({ type: "success", title: isBn ? "Yɛanya ntɔdeɛ no" : "Order found" });
                           } else {
-                            toast({
-                              type: "error",
-                              title: isBn ? "Telefon Nɔma No Nnyɛ" : "Invalid Phone",
-                              message: isBn ? "Yɛsrɛ wo hyehyɛ telefon nɔma a ɛteɛ." : "Please enter a valid phone number.",
-                            });
+                            toast({ type: "error", title: isBn ? "Telefon nɔma no nnyɛ" : "Enter a valid phone number" });
                           }
                         }}
                         className="bg-em-300 hover:bg-em-400 text-ink text-xs font-bold px-3 py-2 rounded-lg border border-em-400"
@@ -1348,11 +1306,7 @@ export default function CustomerStorefront({
                               onClick={() => {
                                 toggleWishlist(product.id);
                                 removeFromCart(product.id);
-                                toast({
-                                  type: "info",
-                                  title: isBn ? "Wɔakora So Ma Akyire" : "Saved for Later",
-                                  message: isBn ? "Wɔde nnoɔma no akɔ deɛ wɔakora so mu." : "Item moved to saved items.",
-                                });
+                                toast({ type: "success", title: isBn ? "Wɔakora so ma akyire" : "Saved for later" });
                               }}
                               className="text-xs text-em-700 hover:underline font-medium"
                             >
@@ -1444,11 +1398,7 @@ export default function CustomerStorefront({
 
                     <button
                       onClick={() => {
-                        toast({
-                          type: "info",
-                          title: isBn ? "Nnoɔma Sanma ne Sika Sanba Mmara" : "Return & Refund Policy",
-                          message: isBn ? "Sɛ anyɛ yie a, gye foforɔ wɔ delivery bere mu." : "Instant return & replacement on delivery.",
-                        });
+                        toast({ type: "info", title: isBn ? "Gye foforɔ wɔ delivery bere mu" : "Return or swap on delivery" });
                       }}
                       className="w-full py-2.5 flex items-center justify-between text-ink hover:text-em-700 font-medium"
                     >
@@ -1688,11 +1638,7 @@ export default function CustomerStorefront({
                     setCheckoutArea(loc.name);
                     setCustomer(c => ({ ...c, area: loc.name }));
                     setIsLocationModalOpen(false);
-                    toast({
-                      type: "success",
-                      title: isBn ? "Beaeɛ No Asi Pɛpɛɛpɛ" : "Location Set",
-                      message: loc.name,
-                    });
+                    toast({ type: "success", title: `${isBn ? "Beaeɛ" : "Location"}: ${loc.name}` });
                   }}
                   className={`w-full p-2.5 rounded-lg border text-left flex items-center justify-between text-xs transition-colors cursor-pointer ${
                     selectedLocation === loc.name
@@ -1764,11 +1710,7 @@ export default function CustomerStorefront({
                     setCheckoutName(tempProfileName.trim());
                     setCheckoutPhone(tempProfilePhone.trim());
                     setIsEditProfileOpen(false);
-                    toast({
-                      type: "success",
-                      title: isBn ? "Wo ho nsɛm ayɛ foforɔ" : "Profile Updated",
-                      message: tempProfileName.trim(),
-                    });
+                    toast({ type: "success", title: isBn ? "Wo ho nsɛm ayɛ foforɔ" : "Profile updated" });
                   }
                 }}
                 className="w-full py-2.5 bg-em-300 hover:bg-em-400 text-ink font-bold text-xs rounded-full border border-em-400 shadow-xs cursor-pointer"

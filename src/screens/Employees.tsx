@@ -138,7 +138,11 @@ export default function Employees({ lang }: EmployeesProps) {
           accounts={accounts}
           isBn={isBn}
           onClose={() => setOpenId(null)}
-          onPay={account => paySalary(open.id, account)}
+          onPay={account => {
+            paySalary(open.id, account);
+            // Left open, the same button would at once offer "Pay again" to a second tap
+            setOpenId(null);
+          }}
           onPhoto={dataUrl => updateEmployee(open.id, { photo: dataUrl })}
           onDelete={() => {
             deleteEmployee(open.id);

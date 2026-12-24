@@ -3,6 +3,9 @@ import ReactDOM from 'react-dom/client'
 import App from './App'
 import './index.css'
 import './utils/pwaInstall'
+import { dropSecondTaps } from './utils/oneTap'
+
+dropSecondTaps()
 
 // PWA service worker — production builds only. In development it would serve
 // cached code and hide your latest changes, so remove any that is left over.

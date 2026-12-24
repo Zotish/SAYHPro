@@ -254,6 +254,7 @@ function MainApp() {
   return (
     <>
       <StopProvider value={{ kept: here.kept, openView }}>{renderBody()}</StopProvider>
+      <ToastProvider lang={lang} />
       {appState === "app" && <LimitAlertPopup setScreen={setScreen} />}
       {appState === "app" && screenRaw !== "storefront" && <PWAInstallPrompt lang={lang} />}
     </>
@@ -263,7 +264,6 @@ function MainApp() {
 export default function App() {
   return (
     <AppProvider>
-      <ToastProvider />
       <MainApp />
     </AppProvider>
   );

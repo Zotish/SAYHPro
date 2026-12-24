@@ -155,7 +155,7 @@ export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       toast({ type: "success", title: isBn ? "Wɔde backup akɔ" : "Backup downloaded" });
     } catch {
-      toast({ type: "error", title: isBn ? "Antumi" : "Backup failed" });
+      toast({ type: "error", title: isBn ? "Antumi" : "Backup not saved", again: exportBackup });
     }
   };
 

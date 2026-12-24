@@ -187,7 +187,7 @@ function ReportMenu<T extends string>({
 }
 
 export default function Reports({ lang, showPL, showTax }: ReportsProps) {
-  const { sales, expenses, customers, suppliers, settings, updateSettings, vatPayments, markVatPaid, tNum, formatTaka } = useApp();
+  const { sales, expenses, customers, suppliers, settings, updateSettings, vatPayments, markVatPaid, undoThis, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
   // Phone app bar slot (rendered by Layout) for the print / download buttons
   const [barEl, setBarEl] = useState<HTMLElement | null>(null);
@@ -341,8 +341,9 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
     setSelectedTaxMonth(null);
     toast({
       type: "success",
-      title: isBn ? "Takisi Tua No Akɔ Pɛpɛɛpɛ!" : "Tax Payment Recorded!",
-      message: `${isBn ? rec.monthBn : rec.month} VAT · ${formatTaka(rec.netPayable)}`,
+      title: isBn ? `Wɔatua VAT · ${rec.monthBn.replace(/ \(.*/, "")}` : `${rec.month} VAT paid`,
+      undo: undoThis(),
+      undone: "Payment undone",
     });
   };
 

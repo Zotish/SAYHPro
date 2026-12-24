@@ -60,6 +60,8 @@ export default function BottomSheet({ open, onClose, title, footer, size = "md",
       <div
         role="dialog"
         aria-modal="true"
+        // Which page it is on, so a quick second tap is not taken by the next one (utils/oneTap)
+        data-page={page || (typeof title === "string" ? title : "")}
         onClick={e => e.stopPropagation()}
         className={`bg-white w-full ${size === "lg" ? "sm:max-w-xl" : "sm:max-w-md"} rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[94vh] sm:max-h-[88vh] pb-[env(safe-area-inset-bottom)]`}
       >
@@ -90,7 +92,7 @@ export default function BottomSheet({ open, onClose, title, footer, size = "md",
         </div>
 
         {footer ? (
-          <div className={plain ? `px-5 pb-5 rounded-b-2xl ${scrolls ? "pt-3 border-t border-nv-100" : "pt-[18px]"}` : "px-4 sm:px-5 py-3 border-t border-nv-100 bg-white rounded-b-2xl"}>{footer}</div>
+          <div data-foot className={plain ? `px-5 pb-5 rounded-b-2xl ${scrolls ? "pt-3 border-t border-nv-100" : "pt-[18px]"}` : "px-4 sm:px-5 py-3 border-t border-nv-100 bg-white rounded-b-2xl"}>{footer}</div>
         ) : null}
       </div>
     </div>

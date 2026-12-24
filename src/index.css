@@ -171,6 +171,21 @@ table td, table th { font-variant-numeric: tabular-nums; }
 .transition-fast { transition: all 0.15s ease; }
 .transition-base { transition: all 0.2s ease; }
 
+/* Toast: rises, its line runs out, sinks. It waits while a finger, the pointer or the focus is on it. */
+@keyframes toast-in { from { opacity: 0; transform: translateY(12px); } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(12px); } }
+@keyframes toast-time { to { transform: scaleX(0); } }
+.toast { animation: toast-in 0.26s ease-out; }
+.toast.leaving { animation: toast-out 0.2s ease-in forwards; }
+.toast-time { animation: toast-time linear forwards; transform-origin: left; }
+.toast:active .toast-time { animation-play-state: paused; }
+.toast:has(:focus-visible) .toast-time { animation-play-state: paused; }
+@media (hover: hover) { .toast:hover .toast-time { animation-play-state: paused; } }
+@media (prefers-reduced-motion: reduce) {
+  @keyframes toast-in { from { opacity: 0; } }
+  @keyframes toast-out { to { opacity: 0; } }
+}
+
 /* Input focus: brand ring, no thick outline */
 input:focus-visible, select:focus-visible, textarea:focus-visible,
 input:focus, select:focus, textarea:focus {

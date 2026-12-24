@@ -59,9 +59,9 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
     setBusy("pdf");
     try {
       downloadBlob(await makePdf(), fileName);
-      toast({ type: "success", title: isBn ? "PDF Atwe Awie" : "PDF downloaded", message: fileName });
+      toast({ type: "success", title: isBn ? "PDF atwe awie" : "PDF downloaded" });
     } catch {
-      toast({ type: "error", title: isBn ? "PDF Antumi" : "Could not create the PDF" });
+      toast({ type: "error", title: isBn ? "PDF antumi" : "PDF not saved", again: handleDownloadPDF });
     } finally {
       setBusy(null);
     }
@@ -79,14 +79,10 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
         setShowShare(false);
       } else {
         downloadBlob(blob, fileName);
-        toast({
-          type: "info",
-          title: isBn ? "PDF Atwe Awie" : "PDF saved",
-          message: isBn ? "Fa ka WhatsApp anaa Email ho" : "This browser can't attach files directly — attach the downloaded PDF in WhatsApp or email.",
-        });
+        toast({ type: "success", title: isBn ? "PDF atwe awie, fa ka WhatsApp ho" : "PDF saved, now attach it" });
       }
     } catch (err) {
-      if ((err as Error)?.name !== "AbortError") toast({ type: "error", title: isBn ? "Antumi Ankyɛ" : "Sharing failed" });
+      if ((err as Error)?.name !== "AbortError") toast({ type: "error", title: isBn ? "Antumi ankyɛ" : "Not shared", again: handleSharePdf });
     } finally {
       setBusy(null);
     }
