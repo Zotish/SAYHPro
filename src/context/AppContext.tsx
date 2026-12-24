@@ -392,6 +392,13 @@ export interface Expense {
   paidAt?: string;
 }
 
+/** A monthly VAT return marked as paid: when, how, and GRA's reference. */
+export interface VatPayment {
+  paidDate: string;
+  paymentMethod?: string;
+  challanNo?: string;
+}
+
 /** The books: what the business was worth when its records started. */
 export interface BooksMeta {
   openingCapital: number;
@@ -776,6 +783,9 @@ interface AppContextType {
   repayLoan: (ref: string, principal: number, interest: number, accountId: string) => void;
   /** VAT paid to GRA. */
   payVat: (amount: number, accountId: string) => void;
+  /** Monthly VAT returns marked as paid, by return id. A note only: no money moves (see payVat). */
+  vatPayments: Record<string, VatPayment>;
+  markVatPaid: (returnId: string, payment: VatPayment) => void;
 
   // Employees
   employees: Employee[];
@@ -1441,6 +1451,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         localStorage.removeItem("dukan_ledger");
         localStorage.removeItem("dukan_fixed_assets");
         localStorage.removeItem("dukan_books");
+        localStorage.removeItem("dukan_vat_payments");
       }
     } catch {}
     refreshUntouchedDemo();
@@ -1572,6 +1583,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     () => loadStored<LedgerEntry[] | null>("dukan_ledger", null) ?? (isFreshStart() ? initialLedger : [])
   );
   const [fixedAssets, setFixedAssets] = useState<FixedAsset[]>(() => loadStored("dukan_fixed_assets", []));
+  const [vatPayments, setVatPayments] = useState<Record<string, VatPayment>>(() => loadStored("dukan_vat_payments", {}));
   // Opened once: the capital figure that makes Assets = Liabilities + Capital on that day.
   // Fresh demo data opens where its history starts. Records kept before the books existed
   // open today: their cash history is not complete, so cash flow is only counted from now on.
@@ -1861,6 +1873,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     menuItems, restaurantTables, restaurantOrders, kitchenTickets, alertLog, jobs, farmCrops,
     ledger, fixedAssets, books
   ]);
+
+  // Saved on its own: another open tab saving its sales must not put its older copy back
+  useEffect(() => {
+    try {
+      localStorage.setItem("dukan_vat_payments", JSON.stringify(vatPayments));
+    } catch (e) {
+      console.error("Storage error:", e);
+    }
+  }, [vatPayments]);
 
   const updateProductStatus = (stock: number, min: number, type?: Product["type"]): Product["status"] => {
     if (type === "service") return "in-stock";
@@ -2906,6 +2927,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toast({ type: "success", title: lang === "bn" ? "Wɔatua VAT" : "VAT payment recorded", message: `₵${amount.toLocaleString()}` });
   };
 
+  const markVatPaid: AppContextType["markVatPaid"] = (returnId, payment) =>
+    setVatPayments(prev => ({ ...prev, [returnId]: payment }));
+
   // Employees Actions
   const addEmployee = (emp: Omit<Employee, "id" | "salesThisMonth" | "avatar" | "status">) => {
     const id = Date.now();
@@ -3312,6 +3336,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSmeLoanOffers(initialLoanOffers);
     setLedger(initialLedger);
     setFixedAssets([]);
+    setVatPayments({});
     setBooks(initialBooks());
     // The demo's own trading starts again from the seed's last sale
     demoUntil.current = null;
@@ -3394,6 +3419,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         sellFixedAsset,
         repayLoan,
         payVat,
+        vatPayments,
+        markVatPaid,
         employees,
         addEmployee,
         updateEmployee,

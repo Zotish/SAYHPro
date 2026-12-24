@@ -186,7 +186,7 @@ function ReportMenu<T extends string>({
 }
 
 export default function Reports({ lang, showPL, showTax }: ReportsProps) {
-  const { sales, expenses, customers, suppliers, settings, updateSettings, tNum, formatTaka } = useApp();
+  const { sales, expenses, customers, suppliers, settings, updateSettings, vatPayments, markVatPaid, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
   // Phone app bar slot (rendered by Layout) for the print / download buttons
   const [barEl, setBarEl] = useState<HTMLElement | null>(null);
@@ -213,8 +213,11 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
   const [cashThresholdInput, setCashThresholdInput] = useState((settings.cashDiscountMonthlyThreshold || 1000).toString());
   const [nonCashThresholdInput, setNonCashThresholdInput] = useState((settings.nonCashDiscountMonthlyThreshold || 500).toString());
 
-  // Tax records state
-  const [taxRecords, setTaxRecords] = useState<TaxMonthRecord[]>(initialTaxRecords);
+  // VAT returns, with the ones marked as paid on this phone
+  const taxRecords = useMemo<TaxMonthRecord[]>(
+    () => initialTaxRecords.map(t => (vatPayments[t.id] ? { ...t, ...vatPayments[t.id], status: "paid" } : t)),
+    [vatPayments]
+  );
   const [selectedTaxMonth, setSelectedTaxMonth] = useState<TaxMonthRecord | null>(null);
 
   // Headline figures (all time). Profit comes from the same books as the statements below.
@@ -329,19 +332,11 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
   };
 
   const markTaxPaid = (rec: TaxMonthRecord, paymentMethod?: string, reference?: string) => {
-    setTaxRecords(prev =>
-      prev.map(t =>
-        t.id === rec.id
-          ? {
-              ...t,
-              status: "paid",
-              challanNo: reference,
-              paidDate: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-              paymentMethod,
-            }
-          : t
-      )
-    );
+    markVatPaid(rec.id, {
+      paidDate: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+      paymentMethod,
+      challanNo: reference,
+    });
     setSelectedTaxMonth(null);
     toast({
       type: "success",

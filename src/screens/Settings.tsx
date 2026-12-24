@@ -85,7 +85,7 @@ function ToggleRow({ title, hint, on, onChange }: { title: string; hint?: string
 }
 
 export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
-  const { settings, updateSettings, resetToDefaultData, products, sales, customers, suppliers, purchases, expenses, accounts, employees, ledger, fixedAssets, books } = useApp();
+  const { settings, updateSettings, resetToDefaultData, products, sales, customers, suppliers, purchases, expenses, accounts, employees, ledger, fixedAssets, books, vatPayments } = useApp();
   const isBn = lang === "bn";
   const installMode = useInstallMode();
 
@@ -142,6 +142,7 @@ export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
         ledger,
         fixedAssets,
         books,
+        vatPayments,
       };
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
