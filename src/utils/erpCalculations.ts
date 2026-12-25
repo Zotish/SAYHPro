@@ -24,6 +24,21 @@ export function parseDateValue(value?: string | null): number {
   return isNaN(t) ? NaN : t;
 }
 
+/**
+ * A stored day like "Nov 15" has no year. Read it as this year, and when that
+ * lands far on the wrong side of today, as the year next to it.
+ * `past` dates (a debt owed since…) never lie ahead; due dates may be a little behind.
+ */
+export const dayWithoutYear = (text: string | undefined, now: number, past: boolean): number => {
+  if (!text) return NaN;
+  const year = new Date(now).getFullYear();
+  const d = new Date(`${text} ${year}`);
+  if (isNaN(d.getTime())) return NaN;
+  if (past && d.getTime() > now + DAY_MS) d.setFullYear(year - 1);
+  if (!past && d.getTime() < now - 180 * DAY_MS) d.setFullYear(year + 1);
+  return d.getTime();
+};
+
 /** Best timestamp for a record: the exact ISO `createdAt` when present, else its display date. */
 export function recordTime(record: { createdAt?: string; date?: string }): number {
   const exact = parseDateValue(record.createdAt);

@@ -4,10 +4,13 @@ import { Search, Plus, Phone, MessageCircle, MessagesSquare, Check, CalendarCloc
 import { useApp, Supplier } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
+import EditDelete from "../components/EditDelete";
 import { shortDay } from "../components/DateRangeCalendar";
 import PlainPage, { BarRow, Seg, plain } from "../components/PlainPage";
 import PlainSheet, { BigField, Field, Question, Row, Steps, Tap, canType, mainButton } from "../components/SheetKit";
-import { initialsOf, shortName } from "../utils/avatar";
+import { toast } from "../components/Toast";
+import { initialsOf, shortName, tradingName } from "../utils/avatar";
+import { dayWithoutYear } from "../utils/erpCalculations";
 import { toWhatsAppNumber } from "../utils/receiptPdf";
 
 interface SuppliersProps {
@@ -32,11 +35,14 @@ const CATEGORIES = [
   { name: "Other", icon: Ellipsis },
 ];
 
+/** The day a supplier is paid by, as it is kept. */
+const payDay = (day: number | null) => (day === null ? "—" : new Date(day).toLocaleDateString("en-US", { month: "short", day: "numeric" }));
+
 const field =
   "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
 
 export default function Suppliers({ lang, setScreen, focusId }: SuppliersProps) {
-  const { suppliers, purchases, recordSupplierPayment, accounts, tNum, formatTaka } = useApp();
+  const { suppliers, purchases, recordSupplierPayment, deleteSupplier, askIfShort, accounts, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [search, setSearch] = useKept("suppliers.search", "");
@@ -48,6 +54,8 @@ export default function Suppliers({ lang, setScreen, focusId }: SuppliersProps) 
   const [openId, setOpenId] = useKept<number | null>("suppliers.open", focusId ?? null);
 
   const [showAdd, setShowAdd] = useState(false);
+  /** The open supplier's name and number are being put right. */
+  const [editing, setEditing] = useState(false);
 
   const q = search.toLowerCase();
   const filtered = suppliers
@@ -187,7 +195,7 @@ export default function Suppliers({ lang, setScreen, focusId }: SuppliersProps) 
       )}
 
       {/* ---------------- Supplier detail ---------------- */}
-      {open && (
+      {open && !editing && (
         <SupplierSheet
           key={`${open.id}-${open.due}`}
           supplier={open}
@@ -195,14 +203,32 @@ export default function Suppliers({ lang, setScreen, focusId }: SuppliersProps) 
           orders={purchases.filter(p => p.supplier === open.name)}
           accounts={accounts}
           onClose={() => setOpenId(null)}
-          onPay={(amount, account) => {
-            recordSupplierPayment(open.id, amount, account);
-            // Left open, the same button would at once offer the rest of the balance to a second tap
-            setOpenId(null);
-          }}
+          onPay={(amount, account) =>
+            askIfShort(account, amount, () => {
+              recordSupplierPayment(open.id, amount, account);
+              // Left open, the same button would at once offer the rest of the balance to a second tap
+              setOpenId(null);
+            })
+          }
           onChat={setScreen ? () => setScreen("messages") : undefined}
+          onEdit={() => setEditing(true)}
+          onDelete={() => {
+            if (deleteSupplier(open.id)) setOpenId(null);
+          }}
           formatTaka={formatTaka}
           tNum={tNum}
+        />
+      )}
+
+      {open && editing && (
+        <EditSupplierSheet
+          isBn={isBn}
+          supplier={open}
+          onBack={() => setEditing(false)}
+          onClose={() => {
+            setEditing(false);
+            setOpenId(null);
+          }}
         />
       )}
 
@@ -232,7 +258,7 @@ function NewSupplierSheet({ isBn, onClose }: { isBn: boolean; onClose: () => voi
       contact: phone.trim(),
       category,
       due: Number(owe) || 0,
-      nextPayment: payBy === null ? "—" : new Date(payBy).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+      nextPayment: payDay(payBy),
     });
     onClose();
   };
@@ -302,6 +328,85 @@ function NewSupplierSheet({ isBn, onClose }: { isBn: boolean; onClose: () => voi
   );
 }
 
+/** Puts a supplier right: name, phone, what they sell, and the day they are paid by. */
+function EditSupplierSheet({ supplier, isBn, onBack, onClose }: { supplier: Supplier; isBn: boolean; onBack: () => void; onClose: () => void }) {
+  const { suppliers, updateSupplier } = useApp();
+  const [name, setName] = useState(supplier.name);
+  const [phone, setPhone] = useState(supplier.contact);
+  const [category, setCategory] = useState(supplier.category);
+  const [payBy, setPayBy] = useState(supplier.nextPayment);
+  const [picking, setPicking] = useState<"category" | "day" | null>(null);
+  const day = dayWithoutYear(payBy, Date.now(), false);
+  const canSave = name.trim().length > 1 && (phone.replace(/\D/g, "").length >= 9 || phone.trim() === supplier.contact);
+
+  const save = () => {
+    if (!canSave) return;
+    const now = { name: name.trim(), contact: phone.trim(), category, nextPayment: payBy };
+    // Purchases find their supplier by name, so no two may share one
+    if (suppliers.some(s => s.id !== supplier.id && s.name.toLowerCase() === now.name.toLowerCase())) {
+      toast({ type: "warning", lead: tradingName(now.name), title: isBn ? "wɔ hɔ dada" : "is already listed" });
+      return;
+    }
+    updateSupplier(supplier.id, now.name === supplier.name ? now : { ...now, nameBn: now.name });
+    onClose();
+  };
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      onBack={onBack}
+      title={isBn ? "Sesa agorɔfoɔ" : "Edit supplier"}
+      footer={
+        <button onClick={save} disabled={!canSave} className={mainButton}>
+          {isBn ? "Kora" : "Save supplier"}
+        </button>
+      }
+      list={
+        picking === "category"
+          ? {
+              title: isBn ? "Nneɛma a wɔtɔn" : "They sell",
+              value: category,
+              items: CATEGORIES.map(c => ({ id: c.name, label: c.name, icon: c.icon })),
+              onPick: id => {
+                setCategory(id);
+                setPicking(null);
+              },
+            }
+          : null
+      }
+      calendar={
+        picking === "day"
+          ? {
+              title: isBn ? "Tua ansa" : "Pay by",
+              day: isNaN(day) ? null : day,
+              onPick: d => {
+                setPayBy(payDay(d));
+                setPicking(null);
+              },
+              onClear: isNaN(day)
+                ? undefined
+                : () => {
+                    setPayBy(payDay(null));
+                    setPicking(null);
+                  },
+            }
+          : null
+      }
+      onPickClose={() => setPicking(null)}
+    >
+      <Field label={isBn ? "Din" : "Name"} value={name} onChange={setName} placeholder="Wilmar Africa Ltd" />
+      <Field label={isBn ? "Fon" : "Phone"} type="tel" value={phone} onChange={setPhone} placeholder="024 412 3456" />
+      <Row label={isBn ? "Nneɛma a wɔtɔn" : "They sell"} onClick={() => setPicking("category")}>
+        {category}
+      </Row>
+      <Row label={isBn ? "Tua ansa" : "Pay by"} onClick={() => setPicking("day")} end>
+        {isNaN(day) ? <span className="text-ink/35">{isBn ? "Paw da" : "Pick a day"}</span> : payBy}
+      </Row>
+    </PlainSheet>
+  );
+}
+
 /** One supplier: call / WhatsApp, balance, their orders, and pay what you owe. */
 function SupplierSheet({
   supplier,
@@ -311,6 +416,8 @@ function SupplierSheet({
   onClose,
   onPay,
   onChat,
+  onEdit,
+  onDelete,
   formatTaka,
   tNum,
 }: {
@@ -321,6 +428,8 @@ function SupplierSheet({
   onClose: () => void;
   onPay: (amount: number, accountId: string) => void;
   onChat?: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
   formatTaka: (n: number) => string;
   tNum: (n: number | string) => string;
 }) {
@@ -451,6 +560,8 @@ function SupplierSheet({
             )}
           </div>
         )}
+
+        <EditDelete isBn={isBn} what="supplier" whatBn="agorɔfoɔ" onEdit={onEdit} onDelete={onDelete} />
       </div>
     </BottomSheet>
   );

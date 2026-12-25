@@ -21,6 +21,7 @@ import {
   saleCost,
   saleVat,
   saleLinesWithoutCost,
+  startOfDay,
 } from "./erpCalculations.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -71,7 +72,10 @@ export type LedgerKind =
 export interface LedgerEntry {
   id: string;
   kind: LedgerKind;
-  /** Positive, except "stock_adjust", "opening_adjust" and "drawer_diff", which are signed (+ raises what the business is worth). */
+  /**
+   * Positive, except "stock_adjust", "opening_adjust" and "drawer_diff", which are signed (+ raises what
+   * the business is worth). Below zero, any other kind takes back an entry that was wrong.
+   */
   amount: number;
   /** ISO timestamp. */
   at: string;
@@ -556,8 +560,10 @@ const netOf = (m: ReturnType<typeof cashMovements>) =>
   m.ownerIn - m.ownerOut + m.loansIn - m.loansRepaid;
 
 export function buildCashFlow(data: BooksData, asked: DateRange | null = null, now: number = Date.now()): CashFlow {
-  // Cash can only be followed from the day the books were opened
-  const opened = parseDateValue(data.openedAt);
+  // Cash can only be followed from the day the books were opened. That whole day counts: what is
+  // bought or spent on it is kept with the day alone, which is midnight, before the books' first minute
+  const openedAt = parseDateValue(data.openedAt);
+  const opened = isNaN(openedAt) ? NaN : startOfDay(new Date(openedAt)).getTime();
   const cut = !isNaN(opened) && (!asked || asked.start < opened);
   const range: DateRange | null = cut ? { start: opened, end: Math.max(opened, asked ? asked.end : Infinity) } : asked;
   const m = cashMovements(data, range);

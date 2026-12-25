@@ -1,18 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Plus, Search, ChevronRight, Check, X } from "lucide-react";
-import { useApp, PriceChange, Purchase, cleanProductName } from "../context/AppContext";
+import { useApp, PriceChange, Purchase, PurchaseItem, cleanProductName } from "../context/AppContext";
 import { useKept } from "../context/Trail";
-import { priceForMargin, productMarginHistory } from "../utils/erpCalculations";
+import { priceForMargin, productMarginHistory, recordTime } from "../utils/erpCalculations";
 import BatchFields, { NO_BATCH, batchFits, batchOf, batchText, type BatchText } from "../components/BatchFields";
 import BottomSheet from "../components/BottomSheet";
 import { dayStart, shortDay } from "../components/DateRangeCalendar";
+import EditDelete from "../components/EditDelete";
 import ItemSheet from "../components/ItemSheet";
 import PlainPage, { Seg, plain } from "../components/PlainPage";
 import PlainSheet, { AmountInput, Field, Pair, PairField, Row, Stepper, Tap, TitleChoice, Words, canType, mainButton, rawAmount } from "../components/SheetKit";
 import ProductThumb from "../components/ProductThumb";
 import { initialsOf, shortName, tradingName } from "../utils/avatar";
-import { itemKey, usualItems, usualSuppliers } from "../utils/purchaseHistory";
+import { purchaseMoney } from "../utils/purchaseFix";
+import { itemKey, usualItems, usualSuppliers, withItems } from "../utils/purchaseHistory";
+import { typedExpiry } from "../utils/stock";
 
 interface PurchasesProps {
   lang: "en" | "bn";
@@ -39,7 +42,12 @@ interface TypedLine {
   cost: string;
   /** Goods with a date on them. */
   batch?: BatchText;
+  /** The line of the saved purchase it is, when that is put right. */
+  saved?: PurchaseItem;
 }
+
+/** What one costs. The box shows pesewas; a saved cost that was not touched keeps its own decimals. */
+const costOf = (l: TypedLine) => (l.saved && l.cost === rawAmount(l.saved.cost) ? l.saved.cost : Number(l.cost) || 0);
 
 /** Orders listed before the rest fold behind "See all". */
 const LATEST_ORDERS = 3;
@@ -48,7 +56,7 @@ const field =
   "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
 
 export default function Purchases({ lang, setScreen }: PurchasesProps) {
-  const { purchases, suppliers, products, sales, accounts, updateProduct, recordSupplierPayment, tNum, formatTaka } = useApp();
+  const { purchases, suppliers, products, sales, accounts, updateProduct, recordSupplierPayment, deletePurchase, askIfShort, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
   const goods = useMemo(() => products.filter(p => p.type !== "service"), [products]);
 
@@ -64,6 +72,8 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
   useEffect(() => setBarEl(document.getElementById("mobile-bar-actions")), []);
   const [statusFilter, setStatusFilter] = useKept<"all" | "unpaid" | "paid">("purchases.filter", "all");
   const [openOrderId, setOpenOrderId] = useState<string | null>(null);
+  /** The open order is being put right. */
+  const [editing, setEditing] = useState(false);
   // Products whose buying cost changed with the last purchase → offer new selling prices
   const [newCosts, setPriceChanges] = useState<PriceChange[]>([]);
   // Undoing the purchase puts the old cost back, and then there is no price left to check
@@ -293,17 +303,41 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
         />
       )}
 
+      {openOrder && editing && (
+        <NewPurchaseSheet
+          isBn={isBn}
+          order={openOrder}
+          onBack={() => setEditing(false)}
+          onClose={() => {
+            setEditing(false);
+            setOpenOrderId(null);
+          }}
+          onSaved={changes => {
+            setEditing(false);
+            setOpenOrderId(null);
+            setPriceChanges(changes);
+          }}
+        />
+      )}
+
       {/* ---------------- Order detail ---------------- */}
-      {openOrder && (
+      {openOrder && !editing && (
         <OrderSheet
           key={`${openOrder.id}-${openOrder.due}`}
           order={openOrder}
           isBn={isBn}
           onClose={() => setOpenOrderId(null)}
-          onPay={(amount, account) => {
-            const sup = suppliers.find(s => s.name === openOrder.supplier);
-            if (sup) recordSupplierPayment(sup.id, amount, account, openOrder.id);
-            // Left open, the same button would at once offer the rest of the balance to a second tap
+          onPay={(amount, account) =>
+            askIfShort(account, amount, () => {
+              const sup = suppliers.find(s => s.name === openOrder.supplier);
+              if (sup) recordSupplierPayment(sup.id, amount, account, openOrder.id);
+              // Left open, the same button would at once offer the rest of the balance to a second tap
+              setOpenOrderId(null);
+            })
+          }
+          onEdit={() => setEditing(true)}
+          onDelete={() => {
+            deletePurchase(openOrder.id);
             setOpenOrderId(null);
           }}
           canPay={suppliers.some(s => s.name === openOrder.supplier)}
@@ -370,19 +404,20 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
   );
 }
 
-/** What came today: tap + on the supplier's usual items, then how it was paid. */
-function NewPurchaseSheet({
-  isBn,
-  start,
-  onClose,
-  onSaved,
-}: {
+interface NewPurchaseProps {
   isBn: boolean;
-  start: { supplier: string; lines: Line[] };
+  /** What a new one starts with. */
+  start?: { supplier: string; lines: Line[] };
+  /** Puts this saved purchase right instead. */
+  order?: Purchase;
+  onBack?: () => void;
   onClose: () => void;
   onSaved: (changes: PriceChange[]) => void;
-}) {
-  const { purchases, addPurchase, suppliers, products, batches, accounts, formatTaka } = useApp();
+}
+
+/** What came today: tap + on the supplier's usual items, then how it was paid. */
+function NewPurchaseSheet({ isBn, start = { supplier: "", lines: [] }, order, onBack, onClose, onSaved }: NewPurchaseProps) {
+  const { purchases, addPurchase, updatePurchase, askIfShort, suppliers, products, batches, accounts, formatTaka } = useApp();
   const goods = useMemo(() => products.filter(p => p.type !== "service"), [products]);
   const productByName = (name: string) => goods.find(p => p.name === name);
 
@@ -393,22 +428,36 @@ function NewPurchaseSheet({
       .filter(p => p !== undefined)
       .map(p => ({ product: p.name, qty: "0", cost: rawAmount(p.buyPrice) }));
 
-  const [supplier, setSupplier] = useState(start.supplier);
+  /** The lines of the saved purchase, as they are typed. */
+  const savedLines = (from: Purchase): TypedLine[] =>
+    withItems(from, goods).items.map(i => ({
+      product: goods.find(p => p.id === i.productId)?.name ?? i.product,
+      qty: String(i.qty),
+      cost: rawAmount(i.cost),
+      batch: i.batchNo || i.expiry ? { no: i.batchNo || "", expiry: typedExpiry(i.expiry) } : undefined,
+      saved: i,
+    }));
+
+  const [supplier, setSupplier] = useState(order?.supplier ?? start.supplier);
   const [lines, setLines] = useState<TypedLine[]>(() =>
-    start.lines.length ? start.lines.map(l => ({ product: l.product, qty: String(l.qty), cost: rawAmount(l.cost) })) : usualLines(start.supplier)
+    order
+      ? savedLines(order)
+      : start.lines.length
+        ? start.lines.map(l => ({ product: l.product, qty: String(l.qty), cost: rawAmount(l.cost) }))
+        : usualLines(start.supplier)
   );
-  const [payMode, setPayMode] = useState<PayMode>("full");
-  const [partAmount, setPartAmount] = useState("");
-  const [accountId, setAccountId] = useState(accounts[0]?.id || "cash");
-  const [day, setDay] = useState(() => dayStart(Date.now()));
-  const [invoiceNo, setInvoiceNo] = useState("");
+  const [payMode, setPayMode] = useState<PayMode>(!order || order.due <= 0 ? "full" : order.paid > 0 ? "part" : "credit");
+  const [partAmount, setPartAmount] = useState(order && order.due > 0 ? rawAmount(order.paid) : "");
+  const [accountId, setAccountId] = useState(order?.paidFrom || accounts[0]?.id || "cash");
+  const [day, setDay] = useState(() => dayStart((order && recordTime(order)) || Date.now()));
+  const [invoiceNo, setInvoiceNo] = useState(order?.invoiceNo || "");
   const [picking, setPicking] = useState<"supplier" | "item" | "account" | "day" | null>(null);
   /** The line whose batch number and date are being typed. */
   const [dating, setDating] = useState<number | null>(null);
   /** The name of an item that is not on the list yet. */
   const [adding, setAdding] = useState<string | null>(null);
 
-  const total = lines.reduce((sum, l) => sum + (Number(l.qty) || 0) * (Number(l.cost) || 0), 0);
+  const total = lines.reduce((sum, l) => sum + (Number(l.qty) || 0) * costOf(l), 0);
   const paidNow = payMode === "full" ? total : payMode === "credit" ? 0 : Math.min(total, Number(partAmount) || 0);
   const canSave = total > 0 && !!supplier && (payMode !== "part" || paidNow > 0) && lines.every(l => batchFits(l.batch || NO_BATCH));
   const account = accounts.find(a => a.id === accountId);
@@ -426,15 +475,18 @@ function NewPurchaseSheet({
 
   const save = () => {
     if (!canSave) return;
-    onSaved(
-      addPurchase({
-        supplier,
-        invoiceNo: invoiceNo.trim() || `SUP-${Date.now().toString().slice(-4)}`,
-        date: new Date(day).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-        items: lines.filter(l => Number(l.qty) > 0).map(l => ({ product: l.product, qty: Number(l.qty), cost: Number(l.cost) || 0, ...batchOf(l.batch || NO_BATCH) })),
-        paid: paidNow,
-        paymentMethod: accountId,
-      })
+    const purchase = {
+      supplier,
+      invoiceNo: invoiceNo.trim() || `SUP-${Date.now().toString().slice(-4)}`,
+      date: new Date(day).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+      items: lines
+        .filter(l => Number(l.qty) > 0)
+        .map(l => ({ product: l.product, productId: l.saved?.productId, qty: Number(l.qty), cost: costOf(l), ...batchOf(l.batch || NO_BATCH) })),
+      paid: paidNow,
+      paymentMethod: accountId,
+    };
+    askIfShort(accountId, order ? purchaseMoney(order, paidNow, accountId).out : paidNow, () =>
+      onSaved(order ? updatePurchase(order.id, purchase) : addPurchase(purchase))
     );
   };
 
@@ -442,6 +494,7 @@ function NewPurchaseSheet({
     return (
       <ItemSheet
         isBn={isBn}
+        depth={onBack ? 3 : 2}
         bought
         start={{ name: adding }}
         onClose={() => setAdding(null)}
@@ -458,6 +511,7 @@ function NewPurchaseSheet({
         isBn={isBn}
         onClose={onClose}
         onBack={done}
+        depth={onBack ? 3 : 2}
         title={line.product}
         footer={
           <button onClick={done} disabled={!batchFits(line.batch || NO_BATCH)} className={mainButton}>
@@ -474,6 +528,7 @@ function NewPurchaseSheet({
     <PlainSheet
       isBn={isBn}
       onClose={onClose}
+      onBack={onBack}
       title={<TitleChoice onClick={() => setPicking("supplier")}>{supplier ? tradingName(supplier) : isBn ? "Agorɔfoɔ" : "Supplier"}</TitleChoice>}
       footer={
         <button onClick={save} disabled={!canSave} className={mainButton}>
@@ -532,13 +587,13 @@ function NewPurchaseSheet({
     >
       {lines.map((l, idx) => {
         const item = productByName(l.product);
-        const usualCost = item?.buyPrice ?? 0;
-        const changed = Math.abs(Number(l.cost) - usualCost) >= 0.01;
+        const usualCost = l.saved?.cost ?? item?.buyPrice ?? 0;
+        const changed = Math.abs(costOf(l) - usualCost) >= 0.01;
         const dated = batchText(batchOf(l.batch || NO_BATCH));
         // Asked for only on goods that had a date before; on the others a tap on the name opens it
         const asksDate = !dated && Number(l.qty) > 0 && batches.some(b => b.productId === item?.id);
         return (
-          <div key={l.product} className="flex items-center gap-3 min-h-[52px] py-1.5 border-b border-nv-100 text-base sm:text-[15px] text-ink">
+          <div key={`${l.product}-${idx}`} className="flex items-center gap-3 min-h-[52px] py-1.5 border-b border-nv-100 text-base sm:text-[15px] text-ink">
             <button type="button" onClick={() => setDating(idx)} className="flex-1 min-w-0 leading-5 text-left cursor-pointer">
               <span className="line-clamp-2">{l.product}</span>
               {changed ? (
@@ -595,6 +650,8 @@ function OrderSheet({
   isBn,
   onClose,
   onPay,
+  onEdit,
+  onDelete,
   canPay,
   accounts,
   productImage,
@@ -605,6 +662,8 @@ function OrderSheet({
   isBn: boolean;
   onClose: () => void;
   onPay: (amount: number, accountId: string) => void;
+  onEdit: () => void;
+  onDelete: () => void;
   canPay: boolean;
   accounts: Array<{ id: string; name: string; balance: number }>;
   productImage: (name: string) => string | undefined;
@@ -716,6 +775,8 @@ function OrderSheet({
             </div>
           </div>
         )}
+
+        <EditDelete isBn={isBn} what="purchase" whatBn="ntɔdeɛ" onEdit={onEdit} onDelete={onDelete} />
       </div>
     </BottomSheet>
   );

@@ -55,7 +55,7 @@ function totals(c: FarmCrop) {
 }
 
 export default function Farm({ lang }: FarmProps) {
-  const { farmCrops, updateFarmCrop, addFarmCost, addFarmHarvest, deleteFarmCrop, accounts, formatTaka, tNum } = useApp();
+  const { farmCrops, updateFarmCrop, addFarmCost, askIfShort, addFarmHarvest, deleteFarmCrop, accounts, formatTaka, tNum } = useApp();
   const isBn = lang === "bn";
 
   const [tab, setTab] = useKept<"active" | "closed">("farm.tab", "active");
@@ -288,8 +288,10 @@ export default function Farm({ lang }: FarmProps) {
             onClick={() => {
               if (!crop) return;
               const ct = COST_TYPES.find(c => c.en === costType)!;
-              addFarmCost(crop.id, { label: isBn ? ct.bn : ct.en, amount: Number(amount) || 0, paidFrom });
-              setSheet("none");
+              askIfShort(paidFrom, Number(amount) || 0, () => {
+                addFarmCost(crop.id, { label: isBn ? ct.bn : ct.en, amount: Number(amount) || 0, paidFrom });
+                setSheet("none");
+              });
             }}
             disabled={!(Number(amount) > 0)}
             className="w-full h-11 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"

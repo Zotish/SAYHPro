@@ -55,6 +55,14 @@ export function readExpiry(text: string): string {
   return good ? `${y}-${pad(m)}-${pad(d)}` : "";
 }
 
+/** A saved date the way it is typed: "06/27" for the end of a month, "15/06/27" for any other day. */
+export function typedExpiry(expiry?: string): string {
+  if (!expiry) return "";
+  const [y, m, d] = expiry.split("-").map(Number);
+  const month = `${pad(m)}/${pad(y % 100)}`;
+  return d === new Date(y, m, 0).getDate() ? month : `${pad(d)}/${month}`;
+}
+
 /** Puts the strokes in while a date is typed with digits only: "0627" → "06/27", "15062027" → "15/06/2027". */
 export function typeExpiry(text: string): string {
   if (/^\d\/$|^\d\d\/\d\/$/.test(text)) return text.replace(/(\d)\/$/, "0$1");

@@ -59,7 +59,7 @@ const normalize = (v?: string) => (v || "").toLowerCase().replace(/[^a-z0-9]/g, 
  * Stock page's other sheet.
  */
 export default function RestockSheet({ isOpen, onClose, lang, onNewItem }: RestockSheetProps) {
-  const { products, sales, purchases, suppliers, accounts, adjustStock, addPurchase, tNum, formatTaka } = useApp();
+  const { products, sales, purchases, suppliers, accounts, adjustStock, addPurchase, askIfShort, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [productId, setProductId] = useState<number | null>(null);
@@ -282,15 +282,17 @@ export default function RestockSheet({ isOpen, onClose, lang, onNewItem }: Resto
       setEditingMoney(true);
       return;
     }
-    addPurchase({
-      supplier: supplier.trim(),
-      invoiceNo: `SUP-${Date.now().toString().slice(-4)}`,
-      date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-      items: [{ product: product.name, qty: amount, cost: costEach, ...dated }],
-      paid: payFrom === CREDIT ? 0 : total,
-      paymentMethod: payFrom === CREDIT ? "" : payFrom,
+    askIfShort(payFrom, payFrom === CREDIT ? 0 : total, () => {
+      addPurchase({
+        supplier: supplier.trim(),
+        invoiceNo: `SUP-${Date.now().toString().slice(-4)}`,
+        date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+        items: [{ product: product.name, qty: amount, cost: costEach, ...dated }],
+        paid: payFrom === CREDIT ? 0 : total,
+        paymentMethod: payFrom === CREDIT ? "" : payFrom,
+      });
+      onClose();
     });
-    onClose();
   };
 
   const title = editingMoney ? (isBn ? "Akatua" : "Payment") : isBn ? "San fa ka ho" : "Restock";

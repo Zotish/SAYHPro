@@ -43,6 +43,7 @@ import Restaurant from "./screens/Restaurant";
 import Jobs from "./screens/Jobs";
 import Farm from "./screens/Farm";
 import LimitAlertPopup from "./components/LimitAlertPopup";
+import ShortMoneySheet from "./components/ShortMoneySheet";
 import PWAInstallPrompt from "./components/PWAInstallPrompt";
 import SellPopups from "./components/SellPopups";
 import Shops from "./screens/Shops";
@@ -312,6 +313,7 @@ function MainApp() {
       <StopProvider value={{ kept: here.kept, openView }}>{renderBody()}</StopProvider>
       <ToastProvider lang={lang} />
       {appState === "app" && user?.rights.includes("reports") && <LimitAlertPopup setScreen={setScreen} />}
+      {appState === "app" && <ShortMoneySheet />}
       {appState === "app" && screenRaw !== "storefront" && <PWAInstallPrompt lang={lang} />}
     </>
   );

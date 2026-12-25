@@ -3,6 +3,13 @@
 @import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap');
 @import 'tailwindcss';
 
+/* The cedi sign. Android has none, and neither has JetBrains Mono. Drawn by scripts/make-cedi-font.py */
+@font-face {
+  font-family: 'Cedi';
+  src: url('./fonts/cedi.ttf') format('truetype');
+  unicode-range: U+20B5;
+}
+
 /* ==========================================================================
    Design system
 
@@ -29,10 +36,10 @@
   --color-ink: #000000;
 
   /* --- Typography: one text face, one mono face --- */
-  --font-display: 'Inter', 'Hind Siliguri', sans-serif;
-  --font-body: 'Inter', 'Hind Siliguri', sans-serif;
-  --font-sans: 'Inter', 'Hind Siliguri', sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  --font-display: 'Inter', 'Cedi', 'Hind Siliguri', sans-serif;
+  --font-body: 'Inter', 'Cedi', 'Hind Siliguri', sans-serif;
+  --font-sans: 'Inter', 'Cedi', 'Hind Siliguri', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cedi', monospace;
 
   /* --- Brand: green, anchored on #16A34A --- */
   --color-em-50: #F0FDF4;
@@ -110,7 +117,7 @@
 html { scroll-behavior: smooth; }
 
 body {
-  font-family: 'Inter', 'Hind Siliguri', sans-serif;
+  font-family: 'Inter', 'Cedi', 'Hind Siliguri', sans-serif;
   background: #F8FAFC;
   color: #000000;
   -webkit-font-smoothing: antialiased;
@@ -120,10 +127,10 @@ body {
 }
 
 /* Display text is the same face, just tighter — no second webfont. */
-.font-display { font-family: 'Inter', 'Hind Siliguri', sans-serif; letter-spacing: -0.015em; }
-.font-mono    { font-family: 'JetBrains Mono', monospace; }
+.font-display { font-family: 'Inter', 'Cedi', 'Hind Siliguri', sans-serif; letter-spacing: -0.015em; }
+.font-mono    { font-family: 'JetBrains Mono', 'Cedi', monospace; }
 .font-bn      { font-family: 'Hind Siliguri', sans-serif; }
-.num          { font-family: 'Inter', 'Hind Siliguri', sans-serif; font-variant-numeric: tabular-nums; }
+.num          { font-family: 'Inter', 'Cedi', 'Hind Siliguri', sans-serif; font-variant-numeric: tabular-nums; }
 
 /* Tabular figures everywhere money or counts are aligned */
 table td, table th { font-variant-numeric: tabular-nums; }

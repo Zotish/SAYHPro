@@ -61,7 +61,7 @@ const label = "block text-xs font-semibold text-ink/70 mb-1.5";
 const NOT_PAID = "__not_paid__";
 
 export default function Expenses({ lang }: ExpensesProps) {
-  const { expenses, deleteExpense, payExpense, accounts, sales, settings, updateSettings, checkPersonalLimit, formatTaka } = useApp();
+  const { expenses, deleteExpense, payExpense, askIfShort, accounts, sales, settings, updateSettings, checkPersonalLimit, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [filterType, setFilterType] = useKept<"all" | "operational" | "non-operational">("expenses.filter", "all");
@@ -373,10 +373,12 @@ export default function Expenses({ lang }: ExpensesProps) {
                     ))}
                   </select>
                   <button
-                    onClick={() => {
-                      payExpense(open.id, payFromId);
-                      setOpenId(null);
-                    }}
+                    onClick={() =>
+                      askIfShort(payFromId, open.amount, () => {
+                        payExpense(open.id, payFromId);
+                        setOpenId(null);
+                      })
+                    }
                     className="h-11 rounded-xl bg-em-50 hover:bg-em-100 border border-em-200 text-em-800 text-sm font-semibold cursor-pointer"
                   >
                     {isBn ? "Tua" : "Pay"} <span className="num">{formatTaka(open.amount)}</span>
@@ -478,7 +480,7 @@ export default function Expenses({ lang }: ExpensesProps) {
 
 /** Money spent: how much on the pad, what for in one tap, from which account. */
 function NewExpenseSheet({ isBn, limit, personalSpent, onClose }: { isBn: boolean; limit: number; personalSpent: number; onClose: () => void }) {
-  const { expenses, addExpense, accounts, formatTaka } = useApp();
+  const { expenses, addExpense, askIfShort, accounts, formatTaka } = useApp();
   const [type, setType] = useState<"operational" | "non-operational">("operational");
   const categories = type === "operational" ? operatingCategories : nonOperatingCategories;
 
@@ -514,17 +516,19 @@ function NewExpenseSheet({ isBn, limit, personalSpent, onClose }: { isBn: boolea
 
   const save = () => {
     if (spent <= 0) return;
-    addExpense({
-      category: category.id,
-      categoryBn: category.labelBn,
-      amount: spent,
-      date: new Date(day).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-      paidFrom: unpaid ? "" : account,
-      note: note.trim(),
-      type,
-      unpaid,
+    askIfShort(account, unpaid ? 0 : spent, () => {
+      addExpense({
+        category: category.id,
+        categoryBn: category.labelBn,
+        amount: spent,
+        date: new Date(day).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+        paidFrom: unpaid ? "" : account,
+        note: note.trim(),
+        type,
+        unpaid,
+      });
+      onClose();
     });
-    onClose();
   };
 
   return (

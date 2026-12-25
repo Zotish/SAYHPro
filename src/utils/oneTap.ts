@@ -2,7 +2,7 @@
 const NEAR = 48;
 /** …for this long (ms) once its popup has closed, */
 const CLOSED = 600;
-/** or this long when the popup only turned to another page: "Next, Next" is meant. */
+/** or this long when the popup only turned to another page, or another popup came over it: "Next, Next" is meant. */
 const TURNED = 300;
 
 const POPUP = '[role="dialog"], [role="alertdialog"], [role="menu"], .fixed.inset-0, .toast';
@@ -19,7 +19,10 @@ export function dropSecondTaps() {
   const isSecond = (e: MouseEvent) => {
     if (!last || Math.hypot(e.clientX - last.x, e.clientY - last.y) > NEAR) return false;
     const since = e.timeStamp - last.at;
-    if (last.popup.isConnected) return last.popup.dataset.page !== last.page && since < TURNED;
+    if (last.popup.isConnected) {
+      const now = (e.target as Element).closest(POPUP);
+      return (last.popup.dataset.page !== last.page || (!!now && now !== last.popup)) && since < TURNED;
+    }
     if (since >= CLOSED) return false;
     // A third quick tap is no better
     last.at = e.timeStamp;

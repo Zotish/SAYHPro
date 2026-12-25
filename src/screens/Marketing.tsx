@@ -38,7 +38,7 @@ const PACKS = [
 const PRICE_PER_SMS = PACKS[0].price / PACKS[0].count;
 
 export default function Marketing({ lang }: MarketingProps) {
-  const { smsCampaigns, smsBalance, metaAdSync, updateMetaSync, topupSMSBalance, products, settings, tNum, formatTaka } = useApp();
+  const { smsCampaigns, smsBalance, metaAdSync, updateMetaSync, topupSMSBalance, askIfShort, accounts, products, settings, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
   const shop = settings.shopName || "our shop";
 
@@ -54,6 +54,10 @@ export default function Marketing({ lang }: MarketingProps) {
     { title: isBn ? "Akwasidae nkyia" : "Akwasidae greetings", type: "festival", audience: "all", text: `Happy Akwasidae from ${shop}! Free delivery on orders above ₵150 this week.` },
     { title: isBn ? "Nneɛma foforɔ aba" : "New stock arrived", type: "new_arrival", audience: "vip", text: `Fresh stock just arrived at ${shop} — Gino rice, Frytol oil and more. Come early!` },
   ];
+
+  // Credits are paid with mobile money: from the wallet that holds enough
+  const wallets = accounts.filter(a => a.id === "bkash" || a.id === "nagad");
+  const wallet = wallets.find(a => a.balance >= PACKS[pack].price) || wallets[0] || accounts[0];
 
   const sentCampaigns = smsCampaigns.filter(c => c.status === "sent");
   const totalSent = sentCampaigns.reduce((s, c) => s + c.recipientCount, 0);
@@ -184,10 +188,12 @@ export default function Marketing({ lang }: MarketingProps) {
         title={isBn ? "Tɔ SMS" : "Buy SMS credits"}
         footer={
           <button
-            onClick={() => {
-              topupSMSBalance(PACKS[pack].count);
-              setBuying(false);
-            }}
+            onClick={() =>
+              askIfShort(wallet.id, PACKS[pack].price, () => {
+                topupSMSBalance(PACKS[pack].count, PACKS[pack].price, wallet.id);
+                setBuying(false);
+              })
+            }
             className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
           >
             <Check size={18} /> {isBn ? "Tɔ" : "Buy"} {tNum(PACKS[pack].count)} · <span className="num">{formatTaka(PACKS[pack].price)}</span>
@@ -214,7 +220,7 @@ export default function Marketing({ lang }: MarketingProps) {
               <span className="num text-sm font-bold text-ink">{formatTaka(p.price)}</span>
             </button>
           ))}
-          <p className="text-xs text-ink/45 pt-1">{isBn ? "Tua wɔ MTN MoMo anaa Telecel Cash so." : "Pay with MTN MoMo or Telecel Cash."}</p>
+          <p className="text-xs text-ink/45 pt-1">{isBn ? `Tua fi ${wallet.nameBn}` : `Paid from ${wallet.name}`}</p>
         </div>
       </BottomSheet>
     </PlainPage>
@@ -240,10 +246,12 @@ function NewSmsSheet({ isBn, open, templates, start, onBuy, onClose }: NewSmsShe
   const [ownOpen, setOwnOpen] = useState(false);
   const [own, setOwn] = useState({ text: "", name: "" });
 
+  // An SMS goes to a number: whoever has none is not counted
+  const reached = customers.filter(c => (c.phone || "").replace(/\D/g, "").length >= 9);
   const count: Record<Audience, number> = {
-    all: customers.length,
-    dues: customers.filter(c => c.due > 0).length,
-    vip: customers.filter(c => c.status === "vip").length,
+    all: reached.length,
+    dues: reached.filter(c => c.due > 0).length,
+    vip: reached.filter(c => c.status === "vip").length,
   };
   const message = (ownOpen ? own.text : picked === null ? "" : texts[picked]).trim();
   const people = count[audience];

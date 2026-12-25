@@ -9,6 +9,9 @@ interface BarcodeScannerProps {
   onDetected: (code: string) => { ok: boolean; text: string };
 }
 
+/** Out of sight for this long (ms), a pack is a new one when it comes back. Shorter gaps are a shaky hand. */
+const GONE_AFTER = 1200;
+
 type Decoder = (video: HTMLVideoElement) => Promise<string | null>;
 
 type BarcodeDetectorLike = { detect: (src: ImageBitmapSource) => Promise<Array<{ rawValue: string }>> };
@@ -100,7 +103,7 @@ export default function BarcodeScanner({ open, lang, onClose, onDetected }: Barc
     let timer: number | undefined;
     let cancelled = false;
     let lastCode = "";
-    let lastAt = 0;
+    let lastSeen = 0;
 
     (async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -133,11 +136,12 @@ export default function BarcodeScanner({ open, lang, onClose, onDetected }: Barc
         try {
           const code = await decode(video);
           const now = Date.now();
-          // Ignore the same code for a moment so one pack isn't added five times.
-          if (code && (code !== lastCode || now - lastAt > 2000)) {
+          // One pack counts once while it is held there. Take it away and back for one more.
+          if (code) {
+            const another = code !== lastCode || now - lastSeen > GONE_AFTER;
             lastCode = code;
-            lastAt = now;
-            handleCode(code);
+            lastSeen = now;
+            if (another) handleCode(code);
           }
         } catch {
           /* keep scanning */

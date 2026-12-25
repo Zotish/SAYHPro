@@ -299,6 +299,8 @@ export function isDemoShop(sales: Array<{ id: string }>): boolean {
 
 const accountIdFor = (method: Sale["paymentMethod"]) => (method === "card" ? "bank" : method === "due" ? "cash" : method);
 const restockInvoice = (day: Date) => `MKL-${String(dayKey(day)).slice(2)}`;
+/** A restock the demo booked by itself. One that somebody has put right is theirs from then on. */
+export const isDemoRestock = (p: Purchase) => p.supplier === DEMO_SUPPLIER && RESTOCK_INVOICE.test(p.invoiceNo || "") && !p.correctedAt;
 
 /**
  * Everything the demo shop did between `since` (or its last sale, whichever is
@@ -399,7 +401,7 @@ export function continueDemo(data: DemoRecords, since: number | null, now: numbe
     const dayCost = r2(daySales.reduce((sum, s) => sum + (s.cogs || 0), 0));
     if (dayCost > 0) {
       const invoiceNo = restockInvoice(day);
-      const earlier = data.purchases.find(p => p.supplier === DEMO_SUPPLIER && p.invoiceNo === invoiceNo);
+      const earlier = data.purchases.find(p => isDemoRestock(p) && p.invoiceNo === invoiceNo);
       const items = earlier ? earlier.items.map(i => ({ ...i })) : [];
       for (const line of bought.values()) {
         const same = items.find(i => i.product === line.product && i.cost === line.cost);
@@ -485,8 +487,10 @@ export function continueDemo(data: DemoRecords, since: number | null, now: numbe
  */
 export function removeDemoTail(data: DemoRecords): Pick<DemoRecords, "sales" | "expenses" | "purchases" | "accounts"> | null {
   let cut = -Infinity;
+  // Once its restock was corrected or deleted, a day's sales can no longer be taken out with it
+  const restocks = new Set(data.purchases.filter(isDemoRestock).map(p => p.invoiceNo));
   for (const s of data.sales) {
-    if (DEMO_SALE_ID.test(s.id)) continue;
+    if (DEMO_SALE_ID.test(s.id) && (!s.cogs || restocks.has(restockInvoice(new Date(recordTime(s)))))) continue;
     const t = recordTime(s);
     if (!isNaN(t) && t > cut) cut = t;
   }
@@ -539,7 +543,7 @@ export function removeDemoTail(data: DemoRecords): Pick<DemoRecords, "sales" | "
   }
   const purchases: Purchase[] = [];
   for (const p of data.purchases) {
-    const day = p.supplier === DEMO_SUPPLIER && RESTOCK_INVOICE.test(p.invoiceNo || "") ? lost.get(p.invoiceNo || "") : undefined;
+    const day = isDemoRestock(p) ? lost.get(p.invoiceNo || "") : undefined;
     if (!day) {
       purchases.push(p);
       continue;

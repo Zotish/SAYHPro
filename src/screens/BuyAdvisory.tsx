@@ -173,7 +173,7 @@ export default function BuyAdvisory({ lang }: BuyAdvisoryProps) {
 
 /** What to buy, the soonest to run out first and already ticked. Paid from one account, booked per supplier. */
 function BuyStockSheet({ advice, isBn, onClose }: { advice: RestockAdvice[]; isBn: boolean; onClose: () => void }) {
-  const { products, purchases, accounts, addPurchases, formatTaka, tNum } = useApp();
+  const { products, purchases, accounts, addPurchases, askIfShort, formatTaka, tNum } = useApp();
   const [lines, setLines] = useState(() => {
     const urgent = advice.some(a => a.tier === "urgent");
     return advice.map(a => ({
@@ -212,8 +212,10 @@ function BuyStockSheet({ advice, isBn, onClose }: { advice: RestockAdvice[]; isB
       order.paid = Math.round((order.paid + Number(l.qty) * l.cost) * 100) / 100;
       orders.set(supplier, order);
     }
-    addPurchases([...orders.values()]);
-    onClose();
+    askIfShort(accountId, total, () => {
+      addPurchases([...orders.values()]);
+      onClose();
+    });
   };
 
   return (

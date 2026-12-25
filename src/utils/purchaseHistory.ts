@@ -1,9 +1,18 @@
-import { cleanProductName, type Purchase } from "../context/AppContext";
+import { cleanProductName, type Product, type Purchase } from "../context/AppContext";
 
 type Order = Pick<Purchase, "supplier" | "items">;
 
 /** How an item is recognised on an old order: its short name, in lower case. */
 export const itemKey = (name: string) => cleanProductName(name).toLowerCase();
+
+/** The order with the item each line is about. An older one only has its name, sometimes the longer name it had then. */
+export const withItems = (order: Purchase, products: Product[]): Purchase => ({
+  ...order,
+  items: order.items.map(line => {
+    const item = line.productId === undefined ? products.find(p => p.type !== "service" && itemKey(p.name) === itemKey(line.product)) : undefined;
+    return item ? { ...line, productId: item.id } : line;
+  }),
+});
 
 /**
  * Who each item is mostly bought from, by quantity (the latest supplier when it

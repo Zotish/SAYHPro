@@ -163,6 +163,7 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
     sellFixedAsset,
     repayLoan,
     payVat,
+    askIfShort,
     formatTaka,
     tNum,
   } = useApp();
@@ -800,12 +801,14 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
           mode === "add" ? (
             <button
               disabled={!text.trim() || num(amount) <= 0}
-              onClick={() => {
-                addFixedAsset({ name: text, cost: num(amount), lifeYears: life, paidFrom });
-                setMode("list");
-                setText("");
-                setAmount("");
-              }}
+              onClick={() =>
+                askIfShort(paidFrom, paidFrom === "owner" ? 0 : num(amount), () => {
+                  addFixedAsset({ name: text, cost: num(amount), lifeYears: life, paidFrom });
+                  setMode("list");
+                  setText("");
+                  setAmount("");
+                })
+              }
               className={primaryBtn}
             >
               <Check size={18} /> {isBn ? "Kora" : "Save"}
@@ -979,10 +982,12 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
                       {accountSelect(accountId, setAccountId, isBn ? "Tua fi" : "Pay from")}
                       <button
                         disabled={num(amount) + num(amount2) <= 0}
-                        onClick={() => {
-                          repayLoan(l.ref, num(amount), num(amount2), accountId);
-                          setPickId(null);
-                        }}
+                        onClick={() =>
+                          askIfShort(accountId, Math.min(num(amount), l.outstanding) + num(amount2), () => {
+                            repayLoan(l.ref, num(amount), num(amount2), accountId);
+                            setPickId(null);
+                          })
+                        }
                         className="w-full h-11 rounded-xl bg-em-50 border border-em-200 text-em-800 text-sm font-semibold cursor-pointer disabled:opacity-40"
                       >
                         {isBn ? "Tua" : "Pay"} {formatTaka(Math.min(num(amount), l.outstanding) + num(amount2))}
@@ -1095,10 +1100,12 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
                   <div className="mt-3 space-y-2">
                     {accountSelect(accountId, setAccountId, isBn ? "Tua fi" : "Pay from")}
                     <button
-                      onClick={() => {
-                        payExpense(b.id, accountId);
-                        setPickId(null);
-                      }}
+                      onClick={() =>
+                        askIfShort(accountId, b.amount, () => {
+                          payExpense(b.id, accountId);
+                          setPickId(null);
+                        })
+                      }
                       className="w-full h-11 rounded-xl bg-em-50 border border-em-200 text-em-800 text-sm font-semibold cursor-pointer"
                     >
                       {isBn ? "Tua" : "Pay"} {formatTaka(b.amount)}
@@ -1119,10 +1126,12 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
         footer={
           <button
             disabled={num(amount) <= 0}
-            onClick={() => {
-              payVat(num(amount), accountId);
-              setSheet(null);
-            }}
+            onClick={() =>
+              askIfShort(accountId, num(amount), () => {
+                payVat(num(amount), accountId);
+                setSheet(null);
+              })
+            }
             className={primaryBtn}
           >
             <Check size={18} /> {isBn ? "Tua" : "Pay"} {formatTaka(num(amount))}

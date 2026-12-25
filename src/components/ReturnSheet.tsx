@@ -14,7 +14,7 @@ const DUE = "due";
 
 /** Goods of a sale come back: which, how many, and where the money comes from. All of them = the sale is cancelled. */
 export default function ReturnSheet({ sale, isBn, onClose }: ReturnSheetProps) {
-  const { sales, products, customers, accounts, returnSale, tNum, formatTaka } = useApp();
+  const { sales, products, customers, accounts, returnSale, askIfShort, tNum, formatTaka } = useApp();
   const lines = useMemo(() => linesLeft(sale, sales).filter(l => l.qty > 0), [sale, sales]);
   const customer = customerOf(customers, sale);
 
@@ -41,7 +41,10 @@ export default function ReturnSheet({ sale, isBn, onClose }: ReturnSheetProps) {
   const canOffDue = !!plan && !!customer && customer.due > plan.offDue && plan.money > 0;
 
   const save = () => {
-    if (plan && returnSale(sale.id, units, { accountId: to, damaged })) onClose();
+    if (!plan) return;
+    askIfShort(to === DUE ? "cash" : to, money, () => {
+      if (returnSale(sale.id, units, { accountId: to, damaged })) onClose();
+    });
   };
 
   return (

@@ -49,6 +49,7 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
     accounts,
     ledger,
     repayLoan,
+    askIfShort,
     tNum,
     formatTaka,
   } = useApp();
@@ -364,8 +365,11 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
               <button
                 onClick={() => {
                   const part = instalmentOf(openLoan);
-                  if (part) repayLoan(openLoan.id, part.loanPart, part.interest, payFrom);
-                  setOpenLoan(null);
+                  if (!part) return setOpenLoan(null);
+                  askIfShort(payFrom, part.loanPart + part.interest, () => {
+                    repayLoan(openLoan.id, part.loanPart, part.interest, payFrom);
+                    setOpenLoan(null);
+                  });
                 }}
                 className="h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer"
               >

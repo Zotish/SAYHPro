@@ -401,6 +401,28 @@ console.log("\n=== 9b. CASH FLOW STARTS WHERE THE BOOKS OPEN ===");
   assert(buildProfitAndLoss(d, null, NOW).sales === 600, "Profit & Loss still covers every recorded sale");
 }
 
+console.log("\n=== 9c. THE FIRST DAY OF A NEW SHOP ===");
+{
+  // Opened at ten in the morning with nothing. What is bought or spent that day carries the day alone, which is midnight.
+  const data: Omit<BooksData, "openingCapital"> = {
+    sales: [], expenses: [], purchases: [], products: [{ stock: 0, buyPrice: 15 }], customers: [], suppliers: [],
+    accounts: [{ id: "cash", name: "Cash Drawer", balance: 0 }], ledger: [], fixedAssets: [], openedAt: iso(dec(16, 10)),
+  };
+  const d: BooksData = { ...data, openingCapital: computeOpeningCapital(data, NOW) };
+  const midnight = iso(dec(16, 0));
+  d.ledger.push(entry("capital_in", 200, dec(16, 10.1), { accountId: "cash" }));
+  d.purchases.push({ date: "Dec 16, 2026", createdAt: midnight, paid: 75, paidUpfront: 75 });
+  d.products[0].stock = 5;
+  d.expenses.push({ id: "e1", amount: 20, date: "Dec 16, 2026", createdAt: midnight, type: "operational", category: "Transport" });
+  d.accounts[0].balance = 200 - 75 - 20;
+  const all = buildCashFlow(d, null, NOW);
+  assert(all.openingCash === 0 && all.closingCash === 105, "It starts at ₵0, not below it, and ends at what is in the drawer", all);
+  assert(all.toSuppliers === 75 && all.expensesPaid === 20 && all.ownerIn === 200, "The first day's purchase and expense are money out");
+  const month = buildCashFlow(d, statementRange("month", undefined, new Date(NOW)), NOW);
+  assert(month.openingCash === 0 && month.toSuppliers === 75, "…in the month as well", month);
+  assert(buildBalanceSheet(d, NOW).balanced, "The books balance");
+}
+
 console.log("\n=== 10. THE CHECK CATCHES WHAT IS NOT RECORDED ===");
 {
   const d = openShop();

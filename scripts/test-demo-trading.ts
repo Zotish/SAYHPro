@@ -9,6 +9,8 @@ import type { BooksData } from "../src/utils/financialStatements.ts";
 import { buildBalanceSheet, buildCashFlow, buildProfitAndLoss, computeOpeningCapital, stockAtCost } from "../src/utils/financialStatements.ts";
 import { continueDemo, applyDemoRun, removeDemoTail, runningCosts, demoCostId, isDemoShop, DEMO_SUPPLIER } from "../src/utils/demoTrading.ts";
 import type { DemoRecords } from "../src/utils/demoTrading.ts";
+import { fixPurchase } from "../src/utils/purchaseFix.ts";
+import type { NewPurchase } from "../src/context/AppContext.tsx";
 
 let passed = 0;
 let failed = 0;
@@ -348,6 +350,43 @@ console.log("\n7. Taking the demo's entries back out (when its rules change)");
   const back = removeDemoTail(moved)!;
   assert(back.accounts.every(a => a.balance >= -0.005), "An account emptied since is not pushed below zero");
   assert(near(cashOf(back), cashOf(before)), "…and the total is still what it was", [cashOf(back), cashOf(before)]);
+}
+
+// ------------------------------------------------------------------
+console.log("\n8. A restock somebody has put right, or deleted, is left alone");
+{
+  const last = at(2026, 12, 16, 18, 0);
+  const morning = at(2026, 12, 17, 14, 0);
+  const evening = at(2026, 12, 17, 21, 0);
+  const shop0 = staleShop(last);
+  const opened = at(2026, 12, 1, 9);
+  const capital = computeOpeningCapital({ ...books(shop0, 0, opened) }, morning);
+  const shop1 = applyDemoRun(shop0, continueDemo(shop0, null, morning)!);
+  const restock = shop1.purchases.find(p => p.supplier === DEMO_SUPPLIER && sameDay(new Date(p.date).getTime(), morning))!;
+
+  // The owner says: that was bought on credit
+  const change = (after: NewPurchase | null) => {
+    const fix = fixPurchase(restock, after, { ...shop1, batches: [], suppliers: [], ledger: [] }, morning);
+    const purchases = shop1.purchases.flatMap(p => (p !== restock ? [p] : fix.record ? [fix.record] : []));
+    return { shop: { ...shop1, products: fix.products, accounts: fix.accounts, purchases }, suppliers: fix.suppliers, ledger: fix.posts.map((p, i) => ({ ...p, id: `L${i}` })) };
+  };
+  const inOrder = (c: ReturnType<typeof change>, shop: DemoRecords) => buildBalanceSheet({ ...books(shop, capital, opened), suppliers: c.suppliers, ledger: c.ledger }, evening).balanced;
+  const credit = change({ supplier: DEMO_SUPPLIER, invoiceNo: restock.invoiceNo, date: restock.date, items: restock.items, paid: 0, paymentMethod: "cash" });
+  assert(credit.suppliers.length === 1 && near(credit.suppliers[0].due, restock.total) && inOrder(credit, credit.shop), "Put on credit: the wholesaler is owed for it");
+  const later = applyDemoRun(credit.shop, continueDemo(credit.shop, morning, evening)!);
+  const todays = later.purchases.filter(p => p.supplier === DEMO_SUPPLIER && sameDay(new Date(p.date).getTime(), evening));
+  assert(todays.length === 2 && todays.some(p => p.id === restock.id && near(p.due, restock.total)), "The rest of the day's goods go on a restock of their own", todays.map(p => [p.id, p.total, p.due]));
+  assert(inOrder(credit, later), "The books still balance in the evening");
+  const kept = removeDemoTail(later);
+  assert(!kept || inOrder(credit, { ...later, ...kept }), "…and when the demo's rules change");
+  assert(!kept || kept.purchases.some(p => p.id === restock.id && near(p.due, restock.total)), "What was put right is not rewritten");
+
+  const deleted = change(null);
+  assert(near(deleted.shop.accounts.reduce((sum, a) => sum + a.balance, 0) - shop1.accounts.reduce((sum, a) => sum + a.balance, 0), restock.total), "Deleted: its money is back");
+  const after = applyDemoRun(deleted.shop, continueDemo(deleted.shop, morning, evening)!);
+  assert(inOrder(deleted, deleted.shop) && inOrder(deleted, after), "The books balance, then and in the evening");
+  const cut = removeDemoTail(after);
+  assert(!cut || inOrder(deleted, { ...after, ...cut }), "…and when the demo's rules change");
 }
 
 console.log(`\nResults: ${passed} passed, ${failed} failed.\n`);

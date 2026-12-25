@@ -4,8 +4,8 @@ import { returnState, returnsOf } from "./returns";
 
 export type ReceiptFormat = "thermal" | "a4";
 
-const SANS = "'Inter', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
-const MONO = "ui-monospace, Menlo, Consolas, 'Courier New', monospace";
+const SANS = "'Inter', 'Cedi', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+const MONO = "ui-monospace, Menlo, Consolas, 'Courier New', 'Cedi', monospace";
 const INK = "#000000";
 const MUTED = "#475569";
 const LINE = "#cbd5e1";
@@ -462,7 +462,8 @@ function renderA4Canvases(sale: Sale, settings: ShopSettings, sales: Sale[]): HT
 export async function buildReceiptPdf(sale: Sale, settings: ShopSettings, format: ReceiptFormat, sales: Sale[] = []): Promise<Blob> {
   // Make sure web fonts are ready so the canvas uses them
   try {
-    await (document as Document & { fonts?: FontFaceSet }).fonts?.ready;
+    const { fonts } = document as Document & { fonts?: FontFaceSet };
+    await Promise.all([fonts?.load("16px Cedi", "₵"), fonts?.ready]);
   } catch {
     /* fonts API not available — system fonts are fine */
   }

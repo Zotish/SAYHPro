@@ -49,7 +49,7 @@ function Avatar({ e, size = "w-10 h-10 text-sm" }: { e: { name: string; photo?: 
 }
 
 export default function Employees({ lang }: EmployeesProps) {
-  const { employees, updateEmployee, deleteEmployee, paySalary, accounts, tNum, formatTaka } = useApp();
+  const { employees, updateEmployee, deleteEmployee, paySalary, askIfShort, accounts, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
   const monthName = new Date().toLocaleDateString("en-US", { month: "long" });
 
@@ -141,11 +141,13 @@ export default function Employees({ lang }: EmployeesProps) {
           accounts={accounts}
           isBn={isBn}
           onClose={() => setOpenId(null)}
-          onPay={account => {
-            paySalary(open.id, account);
-            // Left open, the same button would at once offer "Pay again" to a second tap
-            setOpenId(null);
-          }}
+          onPay={account =>
+            askIfShort(account, open.salary, () => {
+              paySalary(open.id, account);
+              // Left open, the same button would at once offer "Pay again" to a second tap
+              setOpenId(null);
+            })
+          }
           onPhoto={dataUrl => updateEmployee(open.id, { photo: dataUrl })}
           onDelete={() => {
             deleteEmployee(open.id);

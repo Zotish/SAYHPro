@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { Search, Plus, Phone, MessageCircle, MessagesSquare, Check, ChevronRight, Trash2 } from "lucide-react";
+import { Search, Plus, Phone, MessageCircle, MessagesSquare, Check, ChevronRight } from "lucide-react";
 import { useApp, isReturn, Customer, Sale } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
+import EditDelete from "../components/EditDelete";
 import { UTabs } from "../components/PlainPage";
 import PlainSheet, { Ends, Field, Hero, Stack, mainButton } from "../components/SheetKit";
 import TitleBar, { BarIcon } from "../components/TitleBar";
+import { toast } from "../components/Toast";
 import { initialsOf } from "../utils/avatar";
 import { returnMarks, returnWord } from "../utils/returns";
 import { toWhatsAppNumber } from "../utils/receiptPdf";
@@ -28,6 +30,8 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
   const [openId, setOpenId] = useKept<number | null>("customers.open", null);
 
   const [showAdd, setShowAdd] = useState(false);
+  /** The open customer's name and number are being put right. */
+  const [editing, setEditing] = useState(false);
 
   const q = search.toLowerCase().replace(/\s/g, "");
   const filtered = customers
@@ -143,7 +147,7 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
       </div>
 
       {/* ---------------- One customer ---------------- */}
-      {open && (
+      {open && !editing && (
         <CustomerSheet
           key={`${open.id}-${open.due}`}
           customer={open}
@@ -156,6 +160,7 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
             // Left open, the same button would at once offer the rest of the balance to a second tap
             setOpenId(null);
           }}
+          onEdit={() => setEditing(true)}
           onDelete={() => {
             deleteCustomer(open.id);
             setOpenId(null);
@@ -166,23 +171,56 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
         />
       )}
 
+      {open && editing && (
+        <NewCustomerSheet
+          isBn={isBn}
+          customer={open}
+          onBack={() => setEditing(false)}
+          onClose={() => {
+            setEditing(false);
+            setOpenId(null);
+          }}
+        />
+      )}
+
       {showAdd && <NewCustomerSheet isBn={isBn} totalDue={totalDue} owingCount={owingCount} onClose={() => setShowAdd(false)} />}
     </div>
   );
 }
 
+interface NewCustomerProps {
+  isBn: boolean;
+  /** Puts this customer right instead: name, phone and area. What they owe moves with sales and payments. */
+  customer?: Customer;
+  totalDue?: number;
+  owingCount?: number;
+  onBack?: () => void;
+  onClose: () => void;
+}
+
 /** Name, phone, area, and anything they already owe, drawn against all the dues. */
-function NewCustomerSheet({ isBn, totalDue, owingCount, onClose }: { isBn: boolean; totalDue: number; owingCount: number; onClose: () => void }) {
-  const { addCustomer, formatTaka, tNum } = useApp();
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [address, setAddress] = useState("");
+function NewCustomerSheet({ isBn, customer, totalDue = 0, owingCount = 0, onBack, onClose }: NewCustomerProps) {
+  const { customers, addCustomer, updateCustomer, formatTaka, tNum } = useApp();
+  const [name, setName] = useState(customer?.name || "");
+  const [phone, setPhone] = useState(customer?.phone || "");
+  const [address, setAddress] = useState(customer?.address || "");
   const [owes, setOwes] = useState("");
   const due = Number(owes) || 0;
-  const canSave = name.trim().length > 1 && phone.replace(/\D/g, "").length >= 9;
+  const canSave = name.trim().length > 1 && (phone.replace(/\D/g, "").length >= 9 || (!!customer && phone.trim() === customer.phone));
 
   const save = () => {
     if (!canSave) return;
+    if (customer) {
+      const now = { name: name.trim(), phone: phone.trim(), address: address.trim() };
+      // Sales find their customer by name, so no two may share one
+      if (customers.some(c => c.id !== customer.id && c.name.toLowerCase() === now.name.toLowerCase())) {
+        toast({ type: "warning", lead: now.name, title: isBn ? "wɔ hɔ dada" : "is already listed" });
+        return;
+      }
+      updateCustomer(customer.id, now.name === customer.name ? now : { ...now, nameBn: now.name });
+      onClose();
+      return;
+    }
     addCustomer({ name: name.trim(), nameBn: name.trim(), phone: phone.trim(), address: address.trim(), due, status: due > 0 ? "due" : "new" });
     onClose();
   };
@@ -191,18 +229,19 @@ function NewCustomerSheet({ isBn, totalDue, owingCount, onClose }: { isBn: boole
     <PlainSheet
       isBn={isBn}
       onClose={onClose}
-      title={isBn ? "Otɔfoɔ foforɔ" : "New customer"}
+      onBack={onBack}
+      title={customer ? (isBn ? "Sesa otɔfoɔ" : "Edit customer") : isBn ? "Otɔfoɔ foforɔ" : "New customer"}
       footer={
         <button onClick={save} disabled={!canSave} className={mainButton}>
           {isBn ? "Kora" : "Save customer"}
         </button>
       }
     >
-      <Field label={isBn ? "Din" : "Name"} value={name} onChange={setName} placeholder="Ama Serwaa" autoFocus />
+      <Field label={isBn ? "Din" : "Name"} value={name} onChange={setName} placeholder="Ama Serwaa" autoFocus={!customer} />
       <Field label={isBn ? "Fon" : "Phone"} type="tel" value={phone} onChange={setPhone} placeholder="024 412 3456" />
-      <Field label={isBn ? "Beaeɛ" : "Area"} value={address} onChange={setAddress} placeholder="Osu, Accra" />
-      <Field label={isBn ? "Ɔde wo ka" : "Owes you"} dot="light" money value={owes} onChange={setOwes} />
-      {totalDue + due > 0 ? (
+      <Field label={isBn ? "Beaeɛ" : "Area"} value={address} onChange={setAddress} placeholder="Osu, Accra" end={!!customer} />
+      {customer ? null : <Field label={isBn ? "Ɔde wo ka" : "Owes you"} dot="light" money value={owes} onChange={setOwes} />}
+      {!customer && totalDue + due > 0 ? (
         <div className="pt-3.5">
           <Hero label={isBn ? "Ka a wobɛgye" : "All dues"}>{formatTaka(totalDue + due)}</Hero>
           <Stack parts={[{ value: totalDue }, { value: due, tone: "light" }]} />
@@ -224,6 +263,7 @@ function CustomerSheet({
   isBn,
   onClose,
   onCollect,
+  onEdit,
   onDelete,
   onChat,
   formatTaka,
@@ -235,6 +275,7 @@ function CustomerSheet({
   isBn: boolean;
   onClose: () => void;
   onCollect: (amount: number, accountId: string) => void;
+  onEdit: () => void;
   onDelete: () => void;
   onChat: () => void;
   formatTaka: (n: number) => string;
@@ -243,7 +284,6 @@ function CustomerSheet({
   const marks = returnMarks(sales);
   const [amount, setAmount] = useState(String(customer.due));
   const [account, setAccount] = useState(accounts[0]?.id || "cash");
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const pay = Math.min(customer.due, Math.max(0, Number(amount) || 0));
   const wa = toWhatsAppNumber(customer.phone);
   const action = "flex-1 h-11 rounded-xl border border-nv-200 bg-white hover:bg-nv-50 text-sm font-semibold text-ink flex items-center justify-center gap-1.5 cursor-pointer";
@@ -347,14 +387,7 @@ function CustomerSheet({
           </div>
         )}
 
-        <button
-          onClick={() => (confirmDelete ? onDelete() : setConfirmDelete(true))}
-          className={`w-full h-10 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
-            confirmDelete ? "bg-ink text-white" : "text-ink hover:bg-nv-100"
-          }`}
-        >
-          <Trash2 size={14} /> {confirmDelete ? (isBn ? "Tap bio na pepa" : "Tap again to delete this customer") : isBn ? "Pepa otɔfoɔ yi" : "Delete customer"}
-        </button>
+        <EditDelete isBn={isBn} what="customer" whatBn="otɔfoɔ" onEdit={onEdit} onDelete={onDelete} />
       </div>
     </BottomSheet>
   );

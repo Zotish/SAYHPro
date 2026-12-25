@@ -25,6 +25,9 @@ import { mergeOne } from "../sync/merge";
 import { intoBatch, moveBatches, stockStatus, takeFromBatches } from "../utils/stock";
 import type { Batch, BatchPart } from "../utils/stock";
 import { planReturn, returnRecord } from "../utils/returns";
+import { fixPurchase, itemOf, supplierNamed } from "../utils/purchaseFix";
+import { withItems } from "../utils/purchaseHistory";
+import { dropCart } from "../utils/cart";
 import { buildTables, emptyRecords, MONITORING_RULES } from "../utils/emptyShop";
 import type { ShopProfile } from "../utils/emptyShop";
 import { RIGHTS, rightsOfRole } from "../utils/rights";
@@ -311,6 +314,13 @@ export interface LimitAlert {
   pct: number;
 }
 
+/** A payment its account cannot make alone, waiting for the owner's word. */
+export interface ShortPay {
+  account: CashAccount;
+  amount: number;
+  pay: () => void;
+}
+
 // ---------- Artisan jobs ----------
 export type JobStatus = "waiting" | "working" | "ready" | "collected";
 export interface Job {
@@ -448,6 +458,9 @@ export interface PurchaseItem {
   batchNo?: string;
   /** YYYY-MM-DD */
   expiry?: string;
+  /** The item on the stock list, and its buying price before this purchase, for when the purchase is put right. */
+  productId?: number;
+  was?: number;
 }
 
 export interface Purchase {
@@ -463,7 +476,12 @@ export interface Purchase {
   invoiceNo?: string;
   /** Paid on the day of the purchase. `paid` also grows with later payments to the supplier. */
   paidUpfront?: number;
+  /** The account that was paid from, and the part the owner covered because it was short. */
+  paidFrom?: string;
+  ownerPaid?: number;
   createdAt?: string;
+  /** ISO: when it was last put right. */
+  correctedAt?: string;
   by?: string;
 }
 
@@ -826,6 +844,9 @@ interface AppContextType {
   // Suppliers
   suppliers: Supplier[];
   addSupplier: (sup: Omit<Supplier, "id" | "totalPurchases" | "paid" | "avatar">) => void;
+  updateSupplier: (id: number, sup: Partial<Pick<Supplier, "name" | "nameBn" | "contact" | "category" | "nextPayment">>) => void;
+  /** One with unpaid orders stays: those have to be paid or put right first. */
+  deleteSupplier: (id: number) => boolean;
   /** Pay a supplier. Settles `purchaseId` if given, otherwise the supplier's unpaid orders oldest-first. */
   recordSupplierPayment: (supplierId: number, amount: number, accountId: string, purchaseId?: string) => void;
 
@@ -835,6 +856,10 @@ interface AppContextType {
   addPurchase: (purchase: NewPurchase) => PriceChange[];
   /** Several purchases saved in one tap, one per supplier. No item may be on more than one of them. */
   addPurchases: (list: NewPurchase[]) => PriceChange[];
+  /** Puts a saved purchase right. Stock, prices, money and what is owed move by the difference. */
+  updatePurchase: (id: string, purchase: NewPurchase) => PriceChange[];
+  /** Takes a purchase out as if it had never been written down. */
+  deletePurchase: (id: string) => void;
 
   // Restaurant
   menuItems: MenuItem[];
@@ -933,6 +958,13 @@ interface AppContextType {
   // Global search modal
   /** For a toast's `undo`: takes back everything the tap being handled changes. */
   undoThis: () => () => void;
+  /**
+   * Runs `pay` at once when the account holds enough. If not, the owner is asked first:
+   * the rest then comes out of their own pocket.
+   */
+  askIfShort: (account: string, amount: number, pay: () => void) => void;
+  shortPay: ShortPay | null;
+  closeShortPay: () => void;
   isSearchOpen: boolean;
   setIsSearchOpen: (v: boolean) => void;
   
@@ -955,7 +987,7 @@ interface AppContextType {
   metaAdSync: MetaAdSync;
   sendSMSCampaign: (c: Omit<SMSCampaign, "id" | "date" | "status">) => void;
   updateMetaSync: (sync: Partial<MetaAdSync>) => void;
-  topupSMSBalance: (amountCredits: number) => void;
+  topupSMSBalance: (amountCredits: number, price: number, accountId: string) => void;
 
   // 2. Delivery Aggregator
   courierParcels: CourierParcel[];
@@ -1005,6 +1037,9 @@ interface AppContextType {
   /** Moves goods to another shop on this phone, with their batches and what they are worth. */
   sendStock: (to: { id: string; name: string }, lines: Array<{ id: number; qty: number }>) => void;
 }
+
+/** Before the message of an action no service stands behind yet: SMS, banks, couriers. */
+const DEMO = "Demo ·";
 
 /** What the Expenses page calls the kinds that go by another name in the books. */
 const EXPENSE_NAMES: Record<string, string> = {
@@ -1704,6 +1739,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // so an alert is raised once per month instead of on every sale.
   const [alertLog, setAlertLog] = useState<Record<string, string>>(() => load("alertLog", {}));
   const [limitAlert, setLimitAlert] = useState<LimitAlert | null>(null);
+  const [shortPay, setShortPay] = useState<ShortPay | null>(null);
   const [jobs, setJobs] = useState<Job[]>(() => load("jobs", []));
   const [farmCrops, setFarmCrops] = useState<FarmCrop[]>(() => load("farmCrops", []));
   const alertLogRef = useRef(alertLog);
@@ -2035,14 +2071,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
    * Takes money out of an account. If the account is short (or unknown), the
    * rest is booked as the owner covering it from their own pocket, so the
    * books still add up. `taken` is what the same tap already took from it.
+   * Returns the part the owner covered.
    */
-  const takeCash = (accountId: string | undefined, amount: number, what: string, taken = 0) => {
+  const takeCash = (accountId: string | undefined, amount: number, what: string, taken = 0, ref?: string): number => {
     const acc = accounts.find(a => a.id === accountId);
     const fromAccount = acc ? Math.min(amount, Math.max(0, acc.balance - taken)) : 0;
     if (acc && fromAccount > 0) {
       setAccounts(prev => prev.map(a => (a.id === acc.id ? { ...a, balance: a.balance - fromAccount, out: a.out + fromAccount } : a)));
     }
-    post({ kind: "capital_in", amount: amount - fromAccount, accountId: acc?.id, note: `Owner covered ${what}` });
+    post({ kind: "capital_in", amount: amount - fromAccount, accountId: acc?.id, ref, note: `Owner covered ${what}` });
+    return amount - fromAccount;
   };
 
   /** One line in the list of money in and out. */
@@ -2564,8 +2602,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     }
     setCustomers(prev => prev.map(item => (item.id === id ? { ...item, ...c } : item)));
+    if (before) renameCustomer(before, { ...before, ...c });
     if (before && c.due !== undefined && c.due > before.due) toastOwes(before.name, c.due - before.due, before.due > 0);
-    else toast({ type: "success", lead: before?.name, title: lang === "bn" ? "ayɛ foforɔ" : "updated" });
+    else toast({ type: "success", lead: c.name ?? before?.name, title: lang === "bn" ? "ayɛ foforɔ" : "updated" });
+  };
+
+  /** Sales, jobs, orders, links and parcels know a customer by name and number, so they take the new ones over. */
+  const renameCustomer = (was: Customer, now: Customer) => {
+    if (was.name === now.name && was.phone === now.phone) return;
+    const isTheirs = (name: string | undefined) => (name || "").trim().toLowerCase() === was.name.toLowerCase();
+    setSales(prev =>
+      // Sales without a name are nobody's, except those that somebody still had to pay
+      prev.map(s => (isTheirs(s.customer) && isNamed(s) ? { ...s, customer: now.name, customerPhone: s.customerPhone && now.phone } : s))
+    );
+    setJobs(prev => prev.map(j => (isTheirs(j.customer) ? { ...j, customer: now.name, phone: j.phone && now.phone } : j)));
+    setRestaurantOrders(prev =>
+      prev.map(o => (isTheirs(o.customer) ? { ...o, customer: now.name, customerPhone: o.customerPhone && now.phone } : o))
+    );
+    setPaymentLinks(prev => prev.map(l => (isTheirs(l.customerName) ? { ...l, customerName: now.name } : l)));
+    setCourierParcels(prev => prev.map(p => (isTheirs(p.customerName) ? { ...p, customerName: now.name, customerPhone: now.phone } : p)));
   };
 
   const deleteCustomer = (id: number) => {
@@ -2660,6 +2715,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toast({ type: "success", lead: tradingName(sup.name), title: lang === "bn" ? "aka ho" : "added" });
   };
 
+  const ordersFrom = (sup: Supplier) => purchases.filter(p => p.supplier.toLowerCase() === sup.name.toLowerCase());
+
+  const updateSupplier: AppContextType["updateSupplier"] = (id, sup) => {
+    const before = suppliers.find(s => s.id === id);
+    if (!before) return;
+    const after = { ...before, ...sup };
+    setSuppliers(prev => prev.map(s => (s.id === id ? { ...s, ...sup, avatar: after.name.slice(0, 1).toUpperCase() } : s)));
+    // Purchases know their supplier by name
+    if (after.name !== before.name) {
+      const theirs = new Set(ordersFrom(before).map(p => p.id));
+      setPurchases(prev => prev.map(p => (theirs.has(p.id) ? { ...p, supplier: after.name } : p)));
+    }
+    toast({ type: "success", lead: tradingName(after.name), title: lang === "bn" ? "ayɛ foforɔ" : "updated" });
+  };
+
+  const deleteSupplier = (id: number): boolean => {
+    const gone = suppliers.find(s => s.id === id);
+    if (!gone) return false;
+    const unpaid = ordersFrom(gone).reduce((sum, p) => sum + p.due, 0);
+    if (unpaid > 0.005) {
+      toast({
+        type: "warning",
+        lead: lang === "bn" ? "Wontumi mpepa" : "Can't delete",
+        title: `· ${formatCedi(unpaid)} ${lang === "bn" ? "aka" : "in unpaid orders"}`,
+      });
+      return false;
+    }
+    // An old debt that goes with them is no longer owed
+    post({ kind: "opening_adjust", amount: gone.due, ref: String(id), party: gone.name, note: "Supplier removed" });
+    setSuppliers(prev => prev.filter(s => s.id !== id));
+    toastDeleted(tradingName(gone.name));
+    return true;
+  };
+
   const recordSupplierPayment = (supplierId: number, amount: number, accountId: string, purchaseId?: string) => {
     const sup = suppliers.find(s => s.id === supplierId);
     if (!sup || !(amount > 0)) return;
@@ -2732,12 +2821,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const totalCost = purchase.items.reduce((sum, item) => sum + item.qty * item.cost, 0);
     const dueAmount = Math.max(0, totalCost - purchase.paid);
     const purchaseId = nextNumber("PUR", purchases.map(x => x.id), before);
+    const acc = purchase.paid > 0 ? accounts.find(a => a.id === purchase.paymentMethod || a.name === purchase.paymentMethod) : undefined;
 
     const newPurchase: Purchase = {
       id: purchaseId,
       supplier: purchase.supplier,
       date: purchase.date || new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-      items: purchase.items,
+      items: purchase.items.map(line => {
+        const item = itemOf(line, products);
+        return item ? { ...line, productId: item.id, was: item.buyPrice } : line;
+      }),
       itemCount: purchase.items.length,
       total: totalCost,
       paid: purchase.paid,
@@ -2745,6 +2838,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: dueAmount === 0 ? "paid" : purchase.paid > 0 ? "partial" : "credit",
       invoiceNo: purchase.invoiceNo,
       paidUpfront: purchase.paid,
+      paidFrom: acc?.id,
       createdAt: (() => {
         const d = new Date(purchase.date);
         return (isNaN(d.getTime()) ? new Date() : d).toISOString();
@@ -2759,7 +2853,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let stockedCost = 0; // what was paid for the lines that go onto the stock list
     const dated: Array<{ id: number; item: PurchaseItem }> = [];
     purchase.items.forEach(pItem => {
-      const match = products.find(p => p.name.toLowerCase() === pItem.product.toLowerCase() && p.type !== "service");
+      const match = itemOf(pItem, products);
       if (!match) return;
       const prev = byId.get(match.id);
       byId.set(match.id, { qty: (prev?.qty || 0) + pItem.qty, cost: pItem.cost });
@@ -2814,8 +2908,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // 2. Deduct from account if paid
     if (purchase.paid > 0) {
-      const acc = accounts.find(a => a.id === purchase.paymentMethod || a.name === purchase.paymentMethod);
-      takeCash(acc?.id, purchase.paid, "a purchase", taken);
+      newPurchase.ownerPaid = takeCash(acc?.id, purchase.paid, "a purchase", taken, purchaseId) || undefined;
 
       logMoney({
         type: "out",
@@ -2830,23 +2923,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     //    A supplier that is not on the list yet is added, so what is owed is never lost.
     setSuppliers(prev => {
       const idx = prev.findIndex(s => s.name.toLowerCase() === purchase.supplier.toLowerCase());
-      if (idx === -1) {
-        return [
-          {
-            id: newId(),
-            name: purchase.supplier,
-            nameBn: purchase.supplier,
-            contact: "",
-            totalPurchases: totalCost,
-            paid: purchase.paid,
-            due: dueAmount,
-            nextPayment: "—",
-            avatar: (purchase.supplier || "S").slice(0, 1).toUpperCase(),
-            category: "General",
-          },
-          ...prev,
-        ];
-      }
+      if (idx === -1) return [supplierNamed(purchase.supplier, { totalPurchases: totalCost, paid: purchase.paid, due: dueAmount }), ...prev];
       return prev.map((s, i) =>
         i === idx
           ? {
@@ -2882,6 +2959,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
   const addPurchase = (purchase: NewPurchase): PriceChange[] => addPurchases([purchase]);
 
+  /** `after` is the purchase as it should have been, null when there was none (utils/purchaseFix). */
+  const correctPurchase = (order: Purchase, after: NewPurchase | null): PriceChange[] => {
+    const known = purchases.map(p => withItems(p, products));
+    const fix = fixPurchase(withItems(order, products), after, { purchases: known, products, batches, suppliers, accounts, ledger });
+    setProducts(fix.products);
+    setBatches(fix.batches);
+    setSuppliers(fix.suppliers);
+    setAccounts(fix.accounts);
+    setPurchases(prev => prev.flatMap(p => (p.id !== order.id ? [p] : fix.record ? [fix.record] : [])));
+    post(...fix.posts);
+    const moved = (type: "in" | "out", accountId: string | undefined, amount: number) => {
+      if (!(amount > 0)) return;
+      logMoney({
+        type,
+        desc: `Purchase ${after ? "corrected" : "deleted"} — ${order.supplier}`,
+        descBn: `${after ? "Wɔasiesie ntɔdeɛ" : "Wɔapepa ntɔdeɛ"} — ${order.supplier}`,
+        account: accounts.find(a => a.id === accountId)?.name || "",
+        amount,
+      });
+    };
+    moved("in", fix.money.backTo, fix.money.back);
+    moved("out", after?.paymentMethod, fix.money.out);
+    return fix.changes;
+  };
+
+  const updatePurchase: AppContextType["updatePurchase"] = (id, purchase) => {
+    const order = purchases.find(p => p.id === id);
+    if (!order) return [];
+    const changes = correctPurchase(order, purchase);
+    toast({
+      type: "success",
+      lead: lang === "bn" ? "Ntɔdeɛ" : "Purchase",
+      title: lang === "bn" ? "ayɛ foforɔ" : "updated",
+      undo: undoThis(),
+      undone: "Change undone",
+    });
+    return changes;
+  };
+
+  const deletePurchase = (id: string) => {
+    const order = purchases.find(p => p.id === id);
+    if (!order) return;
+    correctPurchase(order, null);
+    toastDeleted(`${tradingName(order.supplier)} ${formatCedi(order.total)}`);
+  };
+
   /** Finds the cash account an expense was paid from (by id or display name). */
   const accountFor = (paidFrom: string): CashAccount | undefined => {
     const key = (paidFrom || "").toLowerCase();
@@ -2890,6 +3013,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       accounts.find(a => key.includes(a.name.toLowerCase()) || a.name.toLowerCase().includes(key)) ||
       accounts.find(a => a.id === "cash")
     );
+  };
+
+  const askIfShort = (account: string, amount: number, pay: () => void) => {
+    const acc = accountFor(account);
+    if (!acc || amount <= Math.max(0, acc.balance) + 0.005) pay();
+    else setShortPay({ account: acc, amount, pay });
   };
 
   const checkPersonalLimit = (limitOverride?: number, list: Expense[] = expenses) => {
@@ -3610,6 +3739,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   /** Puts one set of records in place of another, and returns the way back. `own`: the owner's, not the demo's. */
   const replaceAll = (next: Partial<Record<RecordName, unknown>>, own: boolean) => {
     const back = undoThis();
+    dropCart();
     const was = { own: ownShop, until: demoUntil.current };
     if (own) makeOwn();
     else {
@@ -3685,10 +3815,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addCustomerDue,
         suppliers,
         addSupplier,
+        updateSupplier,
+        deleteSupplier,
         recordSupplierPayment,
         purchases,
         addPurchase,
         addPurchases,
+        updatePurchase,
+        deletePurchase,
         menuItems,
         saveMenuItem,
         deleteMenuItem,
@@ -3704,6 +3838,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         settleRestaurantOrder,
         limitAlert,
         dismissLimitAlert: () => setLimitAlert(null),
+        askIfShort,
+        shortPay,
+        closeShortPay: () => setShortPay(null),
         checkPersonalLimit,
         jobs,
         addJob,
@@ -3833,18 +3970,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setSmsBalance(prev => Math.max(0, prev - c.recipientCount * parts));
           toast({
             type: "success",
-            ...(lang === "bn"
-              ? { lead: "Wɔamane SMS kampaen no", title: `· ${c.recipientCount}` }
-              : { title: `SMS sent to ${c.recipientCount} ${c.recipientCount === 1 ? "customer" : "customers"}` }),
+            lead: DEMO,
+            title: lang === "bn" ? `Wɔamane SMS · ${c.recipientCount}` : `SMS sent to ${c.recipientCount} ${c.recipientCount === 1 ? "customer" : "customers"}`,
           });
         },
         updateMetaSync: (sync: Partial<MetaAdSync>) => {
           setMetaAdSync(prev => ({ ...prev, ...sync }));
-          toast({ type: "success", title: lang === "bn" ? "Facebook nkabom ayɛ foforɔ" : "Facebook synced" });
+          toast({ type: "success", lead: DEMO, title: lang === "bn" ? "Facebook nkabom ayɛ foforɔ" : "Facebook synced" });
         },
-        topupSMSBalance: (credits: number) => {
+        topupSMSBalance: (credits: number, price: number, accountId: string) => {
           setSmsBalance(prev => prev + credits);
-          toast({ type: "success", ...(lang === "bn" ? { lead: "SMS sika no akɔ mu", title: `· +${credits}` } : { title: `${credits} SMS added` }) });
+          addExpense({
+            category: "Marketing",
+            categoryBn: "Dawubɔ",
+            amount: price,
+            date: todayLabel(),
+            paidFrom: accountId,
+            note: `${credits} SMS`,
+            type: "operational",
+          });
+          toast({
+            type: "success",
+            lead: DEMO,
+            title: lang === "bn" ? `SMS ${credits} aka ho` : `${credits} SMS added`,
+            undo: undoThis(),
+            undone: "Purchase undone",
+          });
         },
 
         // 2. Delivery Aggregator actions
@@ -3862,7 +4013,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             codSettled: false,
           };
           setCourierParcels(prev => [newParcel, ...prev]);
-          toast({ type: "success", lead: lang === "bn" ? "Delivery parcel no akora so" : "Parcel booked", title: `· ${trackingCode}` });
+          toast({ type: "success", lead: DEMO, title: lang === "bn" ? "Delivery parcel no akora so" : "Parcel booked" });
         },
         updateParcelStatus: (id: string, status: CourierParcel["status"]) => {
           setCourierParcels(prev => prev.map(p => p.id === id ? {
@@ -3887,12 +4038,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             accountType,
             nidNumber: nid,
             tradeLicense,
-            status: "approved",
-            accountNumber: `209489${Math.floor(100000 + Math.random() * 900000)}`,
+            // Whether they open it, and under which number, is for the bank to say
+            status: "pending_kyc",
             kycProgress: 100,
           };
           setBankApplications(prev => [newApp, ...prev]);
-          toast({ type: "success", ...(lang === "bn" ? { title: "Akawnt no reyɛ adwuma" } : { lead: bankName, title: "account ready" }) });
+          toast({ type: "success", lead: DEMO, title: lang === "bn" ? "Wɔamane wo abisadeɛ no" : "Application sent" });
         },
         applySMELoan: (offerId: string, amount: number) => {
           const offer = smeLoanOffers.find(off => off.id === offerId);
@@ -3913,14 +4064,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           post({ kind: acc ? "loan_in" : "capital_kind", amount, accountId: acc?.id, ref: offerId, party: offer.bankPartner, note: offer.bankPartner });
           toast({
             type: "success",
-            ...(lang === "bn" ? { lead: "SME bosea akɔ sikakorabea", title: `· ${formatCedi(amount)}` } : { title: `${formatCedi(amount)} loan received` }),
+            lead: DEMO,
+            title: lang === "bn" ? `Bosea ${formatCedi(amount)} aba` : `${formatCedi(amount)} loan received`,
             undo: undoThis(),
             undone: "Loan undone",
           });
         },
         createPaymentLink: (customerName: string, amount: number, purpose: string) => {
           const id = `PLK-${Math.floor(8800 + Math.random() * 100)}`;
-          const linkUrl = `https://pay.haid.app/l/kofi-${id.toLowerCase()}`;
+          const shop = settings.shopName.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "shop";
+          const linkUrl = `https://pay.haid.app/l/${shop}-${id.toLowerCase()}`;
           const newLink: PaymentLinkItem = {
             id,
             customerName,
@@ -3931,7 +4084,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             status: "pending",
           };
           setPaymentLinks(prev => [newLink, ...prev]);
-          toast({ type: "success", title: lang === "bn" ? "Akatua link ayɛ krado" : "Payment link ready" });
+          toast({ type: "success", lead: DEMO, title: lang === "bn" ? "Akatua link ayɛ krado" : "Payment link ready" });
         },
         updatePaymentConfig: (config: Partial<DigitalPaymentConfig>) => {
           setDigitalPayments(prev => ({ ...prev, ...config }));

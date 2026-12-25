@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Search, Plus, Minus, Trash2, CheckCircle, X, Barcode,
   User, CreditCard, Banknote, Smartphone, Receipt, ChevronDown, RefreshCw, ShoppingCart, ArrowRight, ArrowLeft,
@@ -9,6 +9,7 @@ import { toast } from "../components/Toast";
 import ProductThumb from "../components/ProductThumb";
 import BarcodeScanner from "../components/BarcodeScanner";
 import { matchBarcode } from "../utils/productRecognition";
+import { WALK_IN, keepCart, readCart } from "../utils/cart";
 
 interface POSProps {
   lang: "en" | "bn";
@@ -30,12 +31,18 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
 
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
-  const [cart, setCart] = useState<CartItem[]>([]);
-  const [selectedCustomer, setSelectedCustomer] = useState(customers[0]?.name || "Walk-in Customer");
-  const [customerPhone, setCustomerPhone] = useState(customers[0]?.phone || "");
-  const [discount, setDiscount] = useState<number>(0);
-  const [paymentMethod, setPaymentMethod] = useState<"cash" | "bkash" | "nagad" | "rocket" | "card" | "due">("cash");
-  const [cashGiven, setCashGiven] = useState<string>("");
+  // A cart that was left open goes on where it was
+  const [kept] = useState(() => readCart(products, customers));
+  const [cart, setCart] = useState<CartItem[]>(kept?.lines ?? []);
+  const [selectedCustomer, setSelectedCustomer] = useState(kept?.customer ?? WALK_IN);
+  const [customerPhone, setCustomerPhone] = useState(kept?.customerPhone ?? "");
+  const [discount, setDiscount] = useState<number>(kept?.discount ?? 0);
+  const [paymentMethod, setPaymentMethod] = useState<"cash" | "bkash" | "nagad" | "rocket" | "card" | "due">(kept?.paymentMethod ?? "cash");
+  const [cashGiven, setCashGiven] = useState<string>(kept?.cashGiven ?? "");
+  useEffect(
+    () => keepCart({ lines: cart, customer: selectedCustomer, customerPhone, discount, paymentMethod, cashGiven }),
+    [cart, selectedCustomer, customerPhone, discount, paymentMethod, cashGiven]
+  );
 
   // Modals
   const [showAddCustomerModal, setShowAddCustomerModal] = useState(false);
@@ -84,7 +91,7 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
     if (inCart && p.type !== "service" && inCart.qty + (inCart.freeQty || 0) >= p.stock)
       return { ok: false, text: `${isBn ? "Akorae nyinaa" : "Stock limit"}: ${name}` };
     addToCart(p);
-    return { ok: true, text: name };
+    return { ok: true, text: inCart ? `${name} × ${inCart.qty + 1}` : name };
   };
 
   // Flow structure: photoclick -> open modal with original price & bargaining price & quantity
@@ -245,24 +252,41 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
   const bargainSavings = Math.max(0, predictedSubtotal - subtotal);
   const bargainExtra = Math.max(0, subtotal - predictedSubtotal);
   const grandTotal = Math.max(0, subtotal - discount);
-  const cashNum = cashGiven ? parseFloat(cashGiven) : 0;
+  const cashNum = Math.max(0, parseFloat(cashGiven) || 0);
   const change = paymentMethod === "cash" && cashNum >= grandTotal ? cashNum - grandTotal : 0;
   const isDue = paymentMethod === "due";
+  // Less cash than the total: the rest is owed
+  const isShort = paymentMethod === "cash" && cashGiven !== "" && cashNum < grandTotal;
+  const owed = isDue ? grandTotal : isShort ? Math.round((grandTotal - cashNum) * 100) / 100 : 0;
+
+  // Somebody without a name comes first in the list
+  const walkIn = customers.find(c => c.name === WALK_IN);
+  const customerOptions = [walkIn || { id: 0, name: WALK_IN, due: 0 }, ...customers.filter(c => c !== walkIn)].map(c => (
+    <option key={c.id} value={c.name}>
+      {c.name} {c.due > 0 ? `(Due: ₵${tNum(c.due)})` : ""}
+    </option>
+  ));
+  const chooseCustomer = (name: string) => {
+    setSelectedCustomer(name);
+    setCustomerPhone(customers.find(c => c.name === name)?.phone || "");
+  };
 
   const handleCreateCustomer = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCustName.trim() || !newCustPhone.trim()) return;
+    const name = newCustName.trim();
+    const phone = newCustPhone.trim();
+    if (!name || !phone) return;
 
     addCustomer({
-      name: newCustName,
-      nameBn: newCustName,
-      phone: newCustPhone,
+      name,
+      nameBn: name,
+      phone,
       due: 0,
       status: "new",
     });
 
-    setSelectedCustomer(newCustName);
-    setCustomerPhone(newCustPhone);
+    setSelectedCustomer(name);
+    setCustomerPhone(phone);
     setShowAddCustomerModal(false);
     setNewCustName("");
     setNewCustPhone("");
@@ -275,6 +299,12 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
         title: isBn ? "Kɛntɛn No Da Mpan!" : "Cart is empty!",
         message: "Please add products to cart before checkout.",
       });
+      return;
+    }
+
+    // Nobody can be asked for money later without a name
+    if (owed > 0 && selectedCustomer === WALK_IN) {
+      toast({ type: "warning", title: isBn ? `Paw deɛ ɔde ka ${formatTaka(owed)}` : `Choose who owes ${formatTaka(owed)}` });
       return;
     }
 
@@ -303,9 +333,10 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
       priceReduction: bargainSavings,
       vat: 0,
       grandTotal,
-      paid: isDue ? 0 : grandTotal,
-      due: isDue ? grandTotal : 0,
-      paymentMethod,
+      paid: Math.round((grandTotal - owed) * 100) / 100,
+      due: owed,
+      // No cash at all is a sale on credit
+      paymentMethod: owed >= grandTotal && owed > 0 ? "due" : paymentMethod,
       cashGiven: paymentMethod === "cash" && cashNum > 0 ? cashNum : grandTotal,
       change,
     });
@@ -315,6 +346,8 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
     setCart([]);
     setDiscount(0);
     setCashGiven("");
+    chooseCustomer(WALK_IN);
+    setPaymentMethod("cash");
     setMobileCartOpen(false);
   };
 
@@ -470,19 +503,10 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
             <User size={18} className="text-ink flex-shrink-0" />
             <select
               value={selectedCustomer}
-              onChange={e => {
-                const name = e.target.value;
-                setSelectedCustomer(name);
-                const found = customers.find(c => c.name === name);
-                if (found) setCustomerPhone(found.phone);
-              }}
+              onChange={e => chooseCustomer(e.target.value)}
               className="text-xs font-semibold text-ink bg-nv-50 border border-nv-200 rounded-xl px-2 py-1.5 w-full truncate focus:border-em-500"
             >
-              {customers.map(c => (
-                <option key={c.id} value={c.name}>
-                  {c.name} {c.due > 0 ? `(Due: ₵${tNum(c.due)})` : ""}
-                </option>
-              ))}
+              {customerOptions}
             </select>
           </div>
           <button
@@ -631,10 +655,10 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
                   className="num w-28 text-right py-1 px-2.5 bg-white border border-nv-200 rounded-lg font-bold text-xs"
                 />
               </div>
-              {change > 0 && (
+              {(change > 0 || isShort) && (
                 <div className="flex justify-between text-xs font-bold text-ink pt-1 border-t border-nv-200/50">
-                  <span>{isBn ? "Nsesaeɛ a Ɛsɛ sɛ Wode Ma:" : "Change to return:"}</span>
-                  <span className="num text-sm">{formatTaka(change)}</span>
+                  <span>{isShort ? (isBn ? "Aka:" : "Left to pay:") : isBn ? "Nsesaeɛ a Ɛsɛ sɛ Wode Ma:" : "Change to return:"}</span>
+                  <span className="num text-sm">{formatTaka(isShort ? owed : change)}</span>
                 </div>
               )}
             </div>
@@ -746,19 +770,10 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
                 <User size={16} className="text-ink/60 flex-shrink-0" />
                 <select
                   value={selectedCustomer}
-                  onChange={e => {
-                    const name = e.target.value;
-                    setSelectedCustomer(name);
-                    const found = customers.find(c => c.name === name);
-                    if (found) setCustomerPhone(found.phone);
-                  }}
+                  onChange={e => chooseCustomer(e.target.value)}
                   className="flex-1 min-w-0 text-xs font-semibold text-ink bg-nv-50 border border-nv-200 rounded-xl px-2.5 py-2.5 focus:border-em-500"
                 >
-                  {customers.map(c => (
-                    <option key={c.id} value={c.name}>
-                      {c.name} {c.due > 0 ? `(Due: ₵${tNum(c.due)})` : ""}
-                    </option>
-                  ))}
+                  {customerOptions}
                 </select>
                 <button
                   type="button"
@@ -846,10 +861,10 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
                       className="num w-28 text-right py-2 px-2.5 bg-white border border-nv-200 rounded-lg font-bold text-xs"
                     />
                   </div>
-                  {change > 0 && (
+                  {(change > 0 || isShort) && (
                     <div className="flex justify-between text-xs font-bold text-ink pt-1 border-t border-nv-200/50">
-                      <span>{isBn ? "Nsesaeɛ:" : "Change to return:"}</span>
-                      <span className="num text-sm">{formatTaka(change)}</span>
+                      <span>{isShort ? (isBn ? "Aka:" : "Left to pay:") : isBn ? "Nsesaeɛ:" : "Change to return:"}</span>
+                      <span className="num text-sm">{formatTaka(isShort ? owed : change)}</span>
                     </div>
                   )}
                 </div>

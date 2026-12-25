@@ -5,8 +5,10 @@ import './index.css'
 import './utils/pwaInstall'
 import { dropSecondTaps } from './utils/oneTap'
 import { openStore } from './utils/shopStore'
+import { typeOverNumbers } from './utils/typeOver'
 
 dropSecondTaps()
+typeOverNumbers()
 
 // PWA service worker — production builds only. In development it would serve
 // cached code and hide your latest changes, so remove any that is left over.

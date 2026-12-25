@@ -59,6 +59,8 @@ interface ItemSheetProps {
   start?: { name?: string; barcode?: string; image?: string };
   /** The goods come in with a purchase, so none are in stock yet: what is typed is how many came. */
   bought?: boolean;
+  /** How often "back" can be pressed while it is open. More than once when another popup is behind it. */
+  depth?: number;
   onClose: () => void;
   /** The new items, and how many of each were typed. */
   onAdded?: (items: Product[], counts: number[]) => void;
@@ -67,7 +69,7 @@ interface ItemSheetProps {
 }
 
 /** One item: its name, prices and stock. Sizes and colours are items of their own that share a name. */
-export default function ItemSheet({ isBn, item, start = {}, bought = false, onClose, onAdded, onAdjust }: ItemSheetProps) {
+export default function ItemSheet({ isBn, item, start = {}, bought = false, depth = 1, onClose, onAdded, onAdjust }: ItemSheetProps) {
   const { products, addProducts, deleteProduct, adjustStock, batches, formatTaka, tNum } = useApp();
   const family = item?.group ? products.filter(p => p.group === item.group) : [];
 
@@ -217,6 +219,7 @@ export default function ItemSheet({ isBn, item, start = {}, bought = false, onCl
           isBn={isBn}
           onClose={onClose}
           onBack={() => setPage("main")}
+          depth={depth + 1}
           title={isBn ? "Kɛseɛ, kɔla" : "Sizes, colours"}
           footer={
             <button type="button" onClick={() => setPage("main")} className={mainButton}>
@@ -276,6 +279,7 @@ export default function ItemSheet({ isBn, item, start = {}, bought = false, onCl
       <PlainSheet
         isBn={isBn}
         onClose={onClose}
+        depth={depth}
         title={item ? item.name : isBn ? "Adeɛ foforɔ" : "New product"}
         footer={
           <button type="button" onClick={save} disabled={!canSave} className={mainButton}>
