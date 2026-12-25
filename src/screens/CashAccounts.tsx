@@ -1,17 +1,20 @@
 import { useMemo, useState } from "react";
 import {
-  ArrowRightLeft, Plus, Wallet, Smartphone, Landmark, ArrowDownLeft, ArrowUpRight, Receipt, ChevronRight, FileText, Check,
+  ArrowRightLeft, Calculator, Plus, Wallet, Smartphone, Landmark, ArrowDownLeft, ArrowUpRight, Receipt, ChevronRight, FileText, Check,
   ArrowDown,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
-import { useApp, paymentLabel } from "../context/AppContext";
+import { useApp, isReturn, paymentLabel } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
 import DonutBreakdown from "../components/DonutBreakdown";
+import DrawerCounts from "../components/DrawerCounts";
+import DrawerSheet from "../components/DrawerSheet";
 import { UTabs } from "../components/PlainPage";
 import PlainSheet, { Bars, Field, HeroField, Row as Line, greenLink, mainButton, rawAmount } from "../components/SheetKit";
 import TitleBar, { BarAdd } from "../components/TitleBar";
 import { recordTime, startOfDay } from "../utils/erpCalculations";
+import { returnMarks, returnWord } from "../utils/returns";
 
 interface CashAccountsProps {
   lang: "en" | "bn";
@@ -36,13 +39,14 @@ const field =
 const label = "block text-xs font-semibold text-ink/70 mb-1.5";
 
 export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
-  const { accounts, transactions, sales, expenses, purchases, setCurrentInvoice, addCashDeposit, transferCash, tNum, formatTaka } = useApp();
+  const { accounts, transactions, sales, expenses, purchases, setCurrentInvoice, addCashDeposit, transferCash, can, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
-  const [sheet, setSheet] = useState<"income" | "add" | "transfer" | null>(null);
+  const [sheet, setSheet] = useState<"income" | "add" | "transfer" | "count" | null>(null);
   const [saleId, setSaleId] = useKept<string | null>("money.sale", null);
   const selectedSale = sales.find(s => s.id === saleId) ?? null;
-  const [activeTab, setActiveTab] = useKept<"income" | "all">("money.tab", "income");
+  const marks = useMemo(() => returnMarks(sales), [sales]);
+  const [activeTab, setActiveTab] = useKept<"income" | "all" | "drawer">("money.tab", "income");
 
   // Shared form state (each sheet resets what it uses when it opens)
   const [amount, setAmount] = useState("");
@@ -66,9 +70,11 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
       const start = today - (6 - i) * DAY;
       const end = start + DAY;
       const within = (t: number) => t >= start && t < end;
-      const moneyIn = sales.filter(s => within(recordTime(s))).reduce((sum, s) => sum + (s.paid ?? s.grandTotal), 0);
+      const daySales = sales.filter(s => within(recordTime(s)));
+      const moneyIn = daySales.filter(s => !isReturn(s)).reduce((sum, s) => sum + (s.paid ?? s.grandTotal), 0);
       // Bills not paid yet have not left an account; later supplier payments are not part of the purchase day
       const moneyOut =
+        daySales.filter(isReturn).reduce((sum, s) => sum - s.paid, 0) +
         expenses.filter(e => !e.unpaid && within(recordTime(e))).reduce((sum, e) => sum + e.amount, 0) +
         purchases.filter(p => within(new Date(p.date).getTime())).reduce((sum, p) => sum + (p.paidUpfront ?? p.paid), 0);
       const d = new Date(start);
@@ -182,6 +188,7 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
             { icon: ArrowDownLeft, label: isBn ? "Sika aba" : "Income", onClick: () => openSheet("income") },
             { icon: ArrowRightLeft, label: isBn ? "Mane" : "Transfer", onClick: () => openSheet("transfer") },
             { icon: Plus, label: isBn ? "Hyɛ mu" : "Deposit", onClick: () => openSheet("add") },
+            ...(can("drawer") ? [{ icon: Calculator, label: isBn ? "Kan sika adaka" : "Count drawer", onClick: () => setSheet("count") }] : []),
           ]}
         />
       </TitleBar>
@@ -204,6 +211,14 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
         >
           <Plus size={16} /> {isBn ? "Hyɛ mu" : "Deposit"}
         </button>
+        {can("drawer") && (
+          <button
+            onClick={() => setSheet("count")}
+            className="h-10 px-4 rounded-xl bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+          >
+            <Calculator size={15} /> {isBn ? "Kan sika adaka" : "Count drawer"}
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5 items-start">
@@ -294,13 +309,16 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
             items={[
               { id: "income", label: isBn ? "Sika aba" : "Income" },
               { id: "all", label: isBn ? "Nhoma" : "Ledger" },
+              { id: "drawer", label: isBn ? "Sika adaka" : "Drawer" },
             ]}
             value={activeTab}
             onChange={setActiveTab}
           />
 
           <div className="divide-y divide-nv-100 overflow-y-auto max-h-[440px]">
-            {activeTab === "income" ? (
+            {activeTab === "drawer" ? (
+              <DrawerCounts isBn={isBn} onCount={() => setSheet("count")} />
+            ) : activeTab === "income" ? (
               sales.length === 0 ? (
                 <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Sika kyerɛw biara nni hɔ" : "No income yet"}</div>
               ) : (
@@ -320,7 +338,12 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
                       </div>
                     </div>
                     <div className="text-right flex-shrink-0">
-                      {sale.due > 0 && sale.paid <= 0 ? (
+                      {isReturn(sale) || marks.has(sale.id) ? (
+                        <>
+                          <div className={`num text-sm font-bold ${isReturn(sale) ? "text-ink" : marks.get(sale.id) === "all" ? "text-ink/45" : "text-em-700"}`}>{isReturn(sale) ? formatTaka(sale.paid) : `+${formatTaka(sale.paid)}`}</div>
+                          <div className="text-[11px] font-semibold text-ink">{returnWord(marks.get(sale.id), isBn)}</div>
+                        </>
+                      ) : sale.due > 0 && sale.paid <= 0 ? (
                         <>
                           <div className="num text-sm font-bold text-ink/45">{formatTaka(sale.grandTotal)}</div>
                           <div className="text-[11px] font-semibold text-ink">{isBn ? "Bosea" : "On credit"}</div>
@@ -351,6 +374,7 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
                       <div className="text-sm font-semibold text-ink truncate">{isBn ? tx.descBn || tx.desc : tx.desc}</div>
                       <div className="text-xs text-ink/50 truncate mt-0.5">
                         {accounts.find(a => a.id.toUpperCase() === String(tx.account).toUpperCase())?.name || tx.account} · {tx.time}
+                        {tx.by ? ` · ${tx.by}` : ""}
                       </div>
                     </div>
                     <div className={`num text-sm font-bold flex-shrink-0 ${tx.type === "in" ? "text-em-700" : tx.type === "out" ? "text-ink" : "text-ink/70"}`}>
@@ -366,6 +390,7 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
       </div>
 
       {sheet === "income" && <MoneyInSheet isBn={isBn} onClose={() => setSheet(null)} />}
+      {sheet === "count" && <DrawerSheet isBn={isBn} onClose={() => setSheet(null)} />}
 
       {/* ---------------- Deposit ---------------- */}
       <BottomSheet
@@ -476,8 +501,10 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
         {selectedSale && (
           <div className="space-y-4">
             <div className="rounded-2xl bg-em-50/70 border border-em-100 p-4">
-              <div className="text-xs text-ink/55">{isBn ? "Sika a aba" : "Received"}</div>
-              <div className="num text-2xl font-extrabold text-em-800">+{formatTaka(selectedSale.paid ?? selectedSale.grandTotal)}</div>
+              <div className="text-xs text-ink/55">{isReturn(selectedSale) ? (isBn ? "Sika asan akɔ" : "Given back") : isBn ? "Sika a aba" : "Received"}</div>
+              <div className="num text-2xl font-extrabold text-em-800">
+                {isReturn(selectedSale) ? formatTaka(-selectedSale.paid) : `+${formatTaka(selectedSale.paid ?? selectedSale.grandTotal)}`}
+              </div>
               {selectedSale.due > 0 && (
                 <div className="num text-xs font-semibold text-ink mt-0.5">
                   {formatTaka(selectedSale.due)} {isBn ? "da so aka" : "still owed by the customer"}
@@ -498,21 +525,21 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-ink truncate">{isBn ? item.nameBn : item.name}</div>
                       <div className="num text-xs text-ink/55">
-                        {tNum(item.qty)} × {formatTaka(item.price)}
+                        {tNum(Math.abs(item.qty))} × {formatTaka(item.price)}
                       </div>
                     </div>
-                    <span className="num text-sm font-bold text-ink">{formatTaka(item.price * item.qty)}</span>
+                    <span className="num text-sm font-bold text-ink">{formatTaka(item.price * Math.abs(item.qty))}</span>
                   </div>
                 ))}
               </div>
             </div>
             <div className="space-y-1.5 pt-3 border-t border-nv-100 text-sm">
-              <Row label={isBn ? "Nketewa" : "Subtotal"} value={formatTaka(selectedSale.subtotal)} />
-              {selectedSale.discount > 0 && <Row label={isBn ? "Te so" : "Discount"} value={`−${formatTaka(selectedSale.discount)}`} />}
-              {selectedSale.vat > 0 && <Row label="VAT" value={formatTaka(selectedSale.vat)} />}
+              <Row label={isBn ? "Nketewa" : "Subtotal"} value={formatTaka(Math.abs(selectedSale.subtotal))} />
+              {selectedSale.discount !== 0 && <Row label={isBn ? "Te so" : "Discount"} value={`−${formatTaka(Math.abs(selectedSale.discount))}`} />}
+              {selectedSale.vat !== 0 && <Row label="VAT" value={formatTaka(Math.abs(selectedSale.vat))} />}
               <div className="flex justify-between pt-1.5 font-bold text-ink">
                 <span>{isBn ? "Ne nyinaa" : "Total"}</span>
-                <span className="num">{formatTaka(selectedSale.grandTotal)}</span>
+                <span className="num">{formatTaka(Math.abs(selectedSale.grandTotal))}</span>
               </div>
             </div>
           </div>

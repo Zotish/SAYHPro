@@ -7,7 +7,8 @@
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types scripts/test-erp-calculations.ts && node --experimental-strip-types scripts/test-financial-statements.ts && node --experimental-strip-types scripts/test-demo-trading.ts && node --experimental-strip-types scripts/test-undo.ts",
+    "start": "node --experimental-strip-types server/start.ts",
+    "test": "node --experimental-strip-types scripts/test-erp-calculations.ts && node --experimental-strip-types scripts/test-financial-statements.ts && node --experimental-strip-types scripts/test-demo-trading.ts && node --experimental-strip-types scripts/test-undo.ts && node --experimental-strip-types scripts/test-item-import.ts && node --experimental-strip-types scripts/test-returns.ts && node --experimental-strip-types scripts/test-sync.ts && node --experimental-strip-types scripts/test-shops.ts",
     "format": "oxfmt"
   },
   "dependencies": {

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Phone, Check, ChevronRight } from "lucide-react";
-import { useApp, CourierParcel } from "../context/AppContext";
+import { useApp, isReturn, CourierParcel } from "../context/AppContext";
+import { returnMarks } from "../utils/returns";
 import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
 import PlainPage, { Seg, plain } from "../components/PlainPage";
@@ -228,6 +229,7 @@ export default function DeliveryAggregator({ lang }: DeliveryAggregatorProps) {
 /** A parcel to send, drawn as its route: from the shop, by a courier, to the customer. */
 function BookParcelSheet({ isBn, onClose, onBooked }: { isBn: boolean; onClose: () => void; onBooked: () => void }) {
   const { bookCourierParcel, sales, customers, settings, formatTaka } = useApp();
+  const marks = returnMarks(sales);
   const [saleId, setSaleId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -283,7 +285,7 @@ function BookParcelSheet({ isBn, onClose, onBooked }: { isBn: boolean; onClose: 
           ? {
               title: isBn ? "Tɔn" : "Sale",
               value: saleId || undefined,
-              items: sales.slice(0, 25).map(s => ({ id: s.id, label: s.customer, note: s.invoiceNo, value: formatTaka(s.grandTotal) })),
+              items: sales.filter(s => !isReturn(s) && !marks.has(s.id)).slice(0, 25).map(s => ({ id: s.id, label: s.customer, note: s.invoiceNo, value: formatTaka(s.grandTotal) })),
               onPick: pickSale,
             }
           : picking === "area"

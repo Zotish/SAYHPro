@@ -1,14 +1,17 @@
 import { useState, useRef, useEffect } from "react";
 import {
   LayoutDashboard, ShoppingCart, Package, Boxes, Users, Truck,
-  CreditCard, Receipt, Wallet, UserCheck, BarChart2, Bell, Settings,
+  CreditCard, Receipt, Wallet, UserCheck, BarChart2, Bell, MapPin, Settings,
   Search, Globe, LogOut, Menu, X, Home, ArrowLeft,
   Plus, ChevronDown, Clock, Calculator, Sliders, Target,
-  MessageSquare, Landmark, Store, ShieldAlert, MessageCircle, UtensilsCrossed, Scissors, Sprout
+  MessageSquare, Landmark, Store, ShieldAlert, MessageCircle, UtensilsCrossed, Scissors, Sprout, LockKeyhole
 } from "lucide-react";
 import { useApp, businessKindOf } from "../context/AppContext";
 import GlobalSearchModal from "./GlobalSearchModal";
 import MobileMoreSheet from "./MobileMoreSheet";
+import { getSession } from "../utils/auth";
+import { shopsFor } from "../utils/shops";
+import { mayOpen } from "../utils/rights";
 
 type Screen = string;
 
@@ -49,11 +52,12 @@ const MOBILE_TITLES: Record<string, { en: string; bn: string }> = {
   profitloss: { en: "Profit & Loss", bn: "Mfasoɔ & Nkogu" },
   notifications: { en: "Notifications", bn: "Nkaebɔ" },
   settings: { en: "Settings", bn: "Nhyehyɛeɛ" },
+  shops: { en: "Shops", bn: "Dukan ahodoɔ" },
   invoice: { en: "Invoice & Receipt", bn: "Krataa & Rasiid" },
 };
 
 /** Full-height screens that draw their own top bar on a phone. */
-const SCREENS_WITH_OWN_MOBILE_BAR = ["messages", "pos", "sales"];
+const SCREENS_WITH_OWN_MOBILE_BAR = ["messages", "pos", "sales", "dashboard"];
 
 interface LayoutProps {
   currentScreen: Screen;
@@ -77,7 +81,14 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
     products,
     customers,
     tNum,
+    ownShop,
+    user,
+    lock,
   } = useApp();
+  const opens = (page: string) => mayOpen(page, user?.rights || []);
+  // With staff sign-in this is whoever entered their PIN
+  const userName = user?.name || settings.ownerName;
+  const isOwner = !user || user.id === "owner";
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -118,7 +129,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
     { id: "restaurant", icon: UtensilsCrossed, label: "Restaurant", labelBn: "Adidibea" },
     { id: "jobs", icon: Scissors, label: "Job Orders", labelBn: "Adwuma" },
     { id: "farm", icon: Sprout, label: "Farm", labelBn: "Afuo" },
-    { id: "messages", icon: MessageCircle, label: "Messages", labelBn: "Nkitahodie & Nkɔmbɔ", badge: 3, badgeColor: "bg-em-600" },
+    { id: "messages", icon: MessageCircle, label: "Messages", labelBn: "Nkitahodie & Nkɔmbɔ", badge: ownShop ? undefined : 3, badgeColor: "bg-em-600" },
     { id: "marketing", icon: MessageSquare, label: "Marketing", labelBn: "Dawubɔ" },
     { id: "delivery", icon: Truck, label: "Delivery Hub", labelBn: "Kɔmafoɔ Hub" },
     { id: "fintech", icon: Landmark, label: "Banking & Loans", labelBn: "Sikakorabea & Bosea" },
@@ -141,6 +152,8 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
     { id: "reports", icon: BarChart2, label: "Reports", labelBn: "Amanneɛbɔ" },
     { id: "tax", icon: Landmark, label: "Tax & VAT", labelBn: "GRA Tax & VAT" },
     { id: "notifications", icon: Bell, label: "Notifications", labelBn: "Nkaebɔ (Alerts)", badge: unreadNotifs.length > 0 ? unreadNotifs.length : undefined, badgeColor: "bg-em-600" },
+    // Only for an owner with more than one
+    ...(isOwner && shopsFor(getSession()).length > 1 ? [{ id: "shops", icon: MapPin, label: "Shops", labelBn: "Dukan ahodoɔ" }] : []),
     { id: "settings", icon: Settings, label: "Settings", labelBn: "Nhyehyɛeɛ (Settings)" },
   ];
 
@@ -193,7 +206,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
         </div>
 
         {/* New Sale Button */}
-        <div className="px-3 mt-3">
+        {opens("pos") && <div className="px-3 mt-3">
           <button
             onClick={() => {
               setScreen("pos");
@@ -204,11 +217,11 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
             <Plus size={17} />
             <span>{isBn ? "Tɔn Foforɔ" : "New Sale"}</span>
           </button>
-        </div>
+        </div>}
 
         {/* Nav Links */}
         <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-0.5 mt-1 scrollbar-none">
-          {navItems.filter(item => item.id !== bizSlotHidden[0] && item.id !== bizSlotHidden[1]).map(item => {
+          {navItems.filter(item => item.id !== bizSlotHidden[0] && item.id !== bizSlotHidden[1] && opens(item.id)).map(item => {
             const isActive =
               currentScreen === item.id ||
               (item.id === "inventory" && (currentScreen === "products" || currentScreen === "addproduct")) ||
@@ -254,18 +267,18 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
         <div className="p-3 border-t border-nv-200 bg-nv-50/75">
           <div className="flex items-center gap-2.5 px-2 py-1.5">
             <div className="w-8 h-8 rounded-full bg-em-600 flex items-center justify-center flex-shrink-0 text-white font-bold text-xs shadow-xs">
-              {settings.ownerName.slice(0, 1)}
+              {userName.slice(0, 1)}
             </div>
             <div className="flex-1 min-w-0">
-              <div className="text-ink text-xs font-semibold truncate">{settings.ownerName}</div>
-              <div className="text-ink/55 text-[10px]">Owner / Admin</div>
+              <div className="text-ink text-xs font-semibold truncate">{userName}</div>
+              <div className="text-ink/55 text-[10px]">{isOwner ? "Owner / Admin" : isBn ? "Adwumayɛfoɔ" : "Staff"}</div>
             </div>
             <button
-              onClick={() => onLogout?.()}
-              title={isBn ? "Pue Wɔ Mu (Logout)" : "Logout"}
+              onClick={() => (settings.staffLogin ? lock() : onLogout?.())}
+              title={settings.staffLogin ? (isBn ? "Sesa onipa" : "Switch user") : isBn ? "Pue Wɔ Mu (Logout)" : "Logout"}
               className="text-ink/40 hover:text-ink p-1.5 rounded-lg hover:bg-nv-100 transition-fast cursor-pointer"
             >
-              <LogOut size={14} />
+              {settings.staffLogin ? <LockKeyhole size={14} /> : <LogOut size={14} />}
             </button>
           </div>
         </div>
@@ -306,19 +319,21 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
           </button>
 
           {/* Messaging Shortcut */}
-          <button
+          {opens("messages") && <button
             onClick={() => setScreen("messages")}
             className="relative w-9 h-9 flex items-center justify-center rounded-xl hover:bg-nv-100 text-ink transition-fast border border-nv-200"
             title={isBn ? "Nkitahodie & Nkɔmbɔ" : "Messaging & Chat"}
           >
             <MessageCircle size={18} />
-            <span className="absolute -top-1 -right-1 w-4 h-4 bg-em-600 text-white text-[10px] font-bold rounded-full flex items-center justify-center shadow-sm">
-              {tNum(3)}
-            </span>
-          </button>
+            {!ownShop && (
+              <span className="absolute -top-1 -right-1 w-4 h-4 bg-em-600 text-white text-[10px] font-bold rounded-full flex items-center justify-center shadow-sm">
+                {tNum(3)}
+              </span>
+            )}
+          </button>}
 
           {/* Notifications Dropdown */}
-          <div className="relative" ref={notifRef}>
+          {opens("notifications") && <div className="relative" ref={notifRef}>
             <button
               onClick={() => setNotifOpen(!notifOpen)}
               className="relative w-9 h-9 flex items-center justify-center rounded-xl hover:bg-nv-100 text-ink transition-fast border border-nv-200"
@@ -387,7 +402,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
                 </button>
               </div>
             )}
-          </div>
+          </div>}
 
           {/* Profile Menu Dropdown */}
           <div className="relative" ref={profileRef}>
@@ -396,49 +411,61 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
               className="flex items-center gap-2 p-1 rounded-xl hover:bg-nv-100 transition-fast"
             >
               <div className="w-8 h-8 rounded-full bg-em-600 flex items-center justify-center text-white text-xs font-bold shadow-xs">
-                {settings.ownerName.slice(0, 1)}
+                {userName.slice(0, 1)}
               </div>
-              <span className="text-xs font-semibold text-ink hidden sm:inline">{settings.ownerName}</span>
+              <span className="text-xs font-semibold text-ink hidden sm:inline">{userName}</span>
               <ChevronDown size={14} className="text-ink hidden sm:inline" />
             </button>
 
             {profileOpen && (
               <div className="absolute right-0 mt-2 w-56 bg-white border border-nv-200 rounded-2xl shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95">
                 <div className="px-3 py-2 border-b border-nv-100">
-                  <div className="font-semibold text-sm text-ink">{settings.ownerName}</div>
-                  <div className="text-xs text-ink">{settings.phone}</div>
+                  <div className="font-semibold text-sm text-ink">{userName}</div>
+                  <div className="text-xs text-ink">{isOwner ? settings.phone : settings.shopName}</div>
                 </div>
                 <div className="py-1">
-                  <button
-                    onClick={() => {
-                      setScreen("settings");
-                      setProfileOpen(false);
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-ink hover:bg-nv-50 transition-fast text-left"
-                  >
-                    <Settings size={14} />
-                    <span>{isBn ? "Dukan Nhyehyɛeɛ" : "Shop Settings"}</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setScreen("reports");
-                      setProfileOpen(false);
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-ink hover:bg-nv-50 transition-fast text-left"
-                  >
-                    <BarChart2 size={14} />
-                    <span>{isBn ? "Amanneɛbɔ & Mfasoɔ" : "Financial Reports"}</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      onLogout?.();
-                      setProfileOpen(false);
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-ink hover:bg-nv-100 transition-fast text-left mt-1 border-t border-nv-100 pt-2"
-                  >
-                    <LogOut size={14} />
-                    <span>{isBn ? "Pue Wɔ Mu (Logout)" : "Logout"}</span>
-                  </button>
+                  {opens("settings") && (
+                    <button
+                      onClick={() => {
+                        setScreen("settings");
+                        setProfileOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-ink hover:bg-nv-50 transition-fast text-left"
+                    >
+                      <Settings size={14} />
+                      <span>{isBn ? "Dukan Nhyehyɛeɛ" : "Shop Settings"}</span>
+                    </button>
+                  )}
+                  {opens("reports") && (
+                    <button
+                      onClick={() => {
+                        setScreen("reports");
+                        setProfileOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-ink hover:bg-nv-50 transition-fast text-left"
+                    >
+                      <BarChart2 size={14} />
+                      <span>{isBn ? "Amanneɛbɔ & Mfasoɔ" : "Financial Reports"}</span>
+                    </button>
+                  )}
+                  {settings.staffLogin && (
+                    <button onClick={lock} className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-ink hover:bg-nv-50 transition-fast text-left">
+                      <LockKeyhole size={14} />
+                      <span>{isBn ? "Sesa onipa" : "Switch user"}</span>
+                    </button>
+                  )}
+                  {isOwner && (
+                    <button
+                      onClick={() => {
+                        onLogout?.();
+                        setProfileOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-ink hover:bg-nv-100 transition-fast text-left mt-1 border-t border-nv-100 pt-2"
+                    >
+                      <LogOut size={14} />
+                      <span>{isBn ? "Pue Wɔ Mu (Logout)" : "Logout"}</span>
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -486,7 +513,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
       {currentScreen !== "messages" && (
         <nav className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-nv-200 z-50 lg:hidden shadow-lg pb-[env(safe-area-inset-bottom)]">
           <div className="flex items-center justify-around h-16 px-1">
-            {mobileNavItems.map(item => {
+            {mobileNavItems.filter(item => opens(item.id)).map(item => {
               const isActive = !mobileMoreOpen && (
                 item.id === "dashboard" ? currentScreen === "dashboard" :
                 item.id === "pos" ? (currentScreen === "pos" || currentScreen === "sales") :

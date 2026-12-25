@@ -1,12 +1,15 @@
 import { useState } from "react";
-import { Phone, MessageCircle, Check, Trash2, Camera } from "lucide-react";
+import { Phone, MessageCircle, Check, ChevronRight, Trash2, Camera } from "lucide-react";
 import { useApp, Employee } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
+import PinSheet from "../components/PinSheet";
+import RightsSheet from "../components/RightsSheet";
 import PlainPage, { BarRow, HBar, Seg, plain } from "../components/PlainPage";
 import PlainSheet, { Bars, Field, Hero, Row, mainButton } from "../components/SheetKit";
 import { firstNames, initialsOf } from "../utils/avatar";
 import { toWhatsAppNumber } from "../utils/receiptPdf";
+import { RIGHTS, rightsOfRole } from "../utils/rights";
 
 interface EmployeesProps {
   lang: "en" | "bn";
@@ -177,6 +180,8 @@ function EmployeeSheet({
   onDelete: () => void;
   formatTaka: (n: number) => string;
 }) {
+  const { user, setUser, settings, updateSettings, updateEmployee } = useApp();
+  const [step, setStep] = useState<"pin" | "owner" | "rights" | null>(null);
   const [account, setAccount] = useState(accounts[0]?.id || "cash");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const paid = paidThisMonth(employee);
@@ -191,11 +196,77 @@ function EmployeeSheet({
     </div>
   );
 
+  const shownName = isBn ? employee.nameBn : employee.name;
+  const rights = employee.rights ?? rightsOfRole(employee.role);
+  const allowed = RIGHTS.filter(r => rights.includes(r.id));
+  const back = () => setStep(null);
+  const line = "w-full flex items-center justify-between gap-3 min-h-[48px] text-left cursor-pointer";
+
+  if (step === "pin") {
+    return (
+      <PinSheet
+        key="pin"
+        isBn={isBn}
+        title={`PIN · ${shownName}`}
+        onClose={onClose}
+        onBack={back}
+        onDone={pin => {
+          updateEmployee(employee.id, { pin, rights });
+          if (settings.staffLogin) return back();
+          // The first PIN switches staff login on. The owner needs one too, or they would be locked out of their own shop
+          if (!settings.ownerPin) return setStep("owner");
+          setUser("owner");
+          updateSettings({ staffLogin: true });
+          back();
+        }}
+        onRemove={
+          employee.pin
+            ? () => {
+                updateEmployee(employee.id, { pin: undefined });
+                back();
+              }
+            : undefined
+        }
+      />
+    );
+  }
+  if (step === "owner") {
+    return (
+      <PinSheet
+        key="owner"
+        isBn={isBn}
+        title={isBn ? "Wo PIN" : "Your PIN"}
+        onClose={onClose}
+        onBack={back}
+        onDone={ownerPin => {
+          setUser("owner");
+          updateSettings({ ownerPin, staffLogin: true });
+          back();
+        }}
+      />
+    );
+  }
+  if (step === "rights") {
+    return (
+      <RightsSheet
+        isBn={isBn}
+        title={isBn ? "Deɛ ɔtumi bue" : "Can open"}
+        value={rights}
+        onClose={onClose}
+        onBack={back}
+        onDone={next => {
+          updateEmployee(employee.id, { rights: next });
+          back();
+        }}
+      />
+    );
+  }
+
   return (
     <BottomSheet
       open
       onClose={onClose}
-      title={isBn ? employee.nameBn : employee.name}
+      title={shownName}
       footer={
         <button
           onClick={() => onPay(account)}
@@ -241,6 +312,28 @@ function EmployeeSheet({
           {info(isBn ? "Ofii ase" : "Joined", employee.joined)}
           {info(isBn ? "Tuaa a etwa to" : "Last paid", employee.lastPaid || "—")}
         </div>
+
+        {/* Only the owner says who signs in and what they see */}
+        {user?.id === "owner" && (
+          <div className="rounded-2xl border border-nv-200 px-4 divide-y divide-nv-100">
+            <button type="button" onClick={() => setStep("pin")} className={line}>
+              <span className="text-sm text-ink">PIN</span>
+              <span className="flex items-center gap-1 text-sm text-ink/55">
+                {employee.pin ? (isBn ? "Sesa" : "Change") : isBn ? "Fa ka ho" : "Add"}
+                <ChevronRight size={15} className="text-ink/40" aria-hidden />
+              </span>
+            </button>
+            <button type="button" onClick={() => setStep("rights")} className={line}>
+              <span className="text-sm text-ink flex-shrink-0">{isBn ? "Deɛ ɔtumi bue" : "Can open"}</span>
+              <span className="flex items-center gap-1 text-sm text-ink/55 min-w-0">
+                <span className="truncate">
+                  {allowed.length === 0 ? (isBn ? "Hwee" : "Nothing") : allowed.length === RIGHTS.length ? (isBn ? "Ne nyinaa" : "Everything") : allowed.map(r => (isBn ? r.labelBn : r.label)).join(", ")}
+                </span>
+                <ChevronRight size={15} className="text-ink/40 flex-shrink-0" aria-hidden />
+              </span>
+            </button>
+          </div>
+        )}
 
         <div className="space-y-2">
           <div className="text-xs font-semibold text-ink/70">{isBn ? "Tua fi" : "Pay from"}</div>

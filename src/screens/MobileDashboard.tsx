@@ -10,14 +10,17 @@ import {
 import { calculateRestockAdvisory, isNonOperationalExpense, saleCost, saleVat, lastDaysRange, monthRange } from "../utils/erpCalculations";
 import { otherProfitItems } from "../utils/financialStatements";
 import { useBooks } from "../context/useBooks";
-import { useApp } from "../context/AppContext";
+import { useApp, isReturn } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import MobileMoreSheet from "../components/MobileMoreSheet";
 import CustomPeriodSheet from "../components/CustomPeriodSheet";
 import { dayStart, daysInRange } from "../components/DateRangeCalendar";
 import Ring from "../components/Ring";
 import type { RingPart } from "../components/Ring";
+import { getSession } from "../utils/auth";
 import { initialsOf } from "../utils/avatar";
+import { shopsFor } from "../utils/shops";
+import { mayOpen } from "../utils/rights";
 import { REPORTS_TAB_KEY } from "../components/LimitAlertPopup";
 import { unreadMessages } from "./Messaging";
 
@@ -371,7 +374,8 @@ function JobRing({
 }
 
 export default function MobileDashboard({ lang, setScreen, moreOpen, setMoreOpen }: MobileProps) {
-  const { sales, customers, suppliers, expenses, products, accounts, settings, notifications, messagesRead, tNum, formatTaka } = useApp();
+  const { sales, customers, suppliers, expenses, products, accounts, settings, ownShop, user, notifications, messagesRead, tNum, formatTaka } = useApp();
+  const opens = (page: string) => mayOpen(page, user?.rights || []);
   const isBn = lang === "bn";
   const books = useBooks();
 
@@ -386,7 +390,7 @@ export default function MobileDashboard({ lang, setScreen, moreOpen, setMoreOpen
   const [picked, setPicked] = useState<number | null>(null);
 
   const unreadNotifs = notifications.filter(n => !n.read).length;
-  const unreadMsgs = unreadMessages(messagesRead);
+  const unreadMsgs = ownShop ? 0 : unreadMessages(messagesRead);
 
   // Every period is anchored on today (not on the last recorded entry), so
   // "Today" really means today and "Month" means this calendar month.
@@ -426,7 +430,8 @@ export default function MobileDashboard({ lang, setScreen, moreOpen, setMoreOpen
   const today = new Date(now).toDateString();
   // Rebuilt when the sales, the period or the calendar day change
   const bars = useMemo(
-    () => salesBars(sales, period, custom, now, todayWord),
+    // More can come back in an hour than was sold in it: no bar then
+    () => salesBars(sales, period, custom, now, todayWord).map(b => ({ ...b, value: Math.max(0, b.value), before: Math.max(0, b.before) })),
     [sales, period, custom, today, todayWord]
   );
   // One scale for the bars and for what stands behind them
@@ -549,7 +554,7 @@ export default function MobileDashboard({ lang, setScreen, moreOpen, setMoreOpen
 
   // Shop: how the counter has gone today
   const shop = (() => {
-    const todaySales = sales.filter(s => sameDay(s.date, now));
+    const todaySales = sales.filter(s => !isReturn(s) && sameDay(s.date, now));
     if (todaySales.length === 0) return null;
     const last = todaySales.reduce((a, b) => ((saleTime(b) ?? 0) > (saleTime(a) ?? 0) ? b : a));
     return { count: todaySales.length, last: last.time || "" };
@@ -573,7 +578,7 @@ export default function MobileDashboard({ lang, setScreen, moreOpen, setMoreOpen
     { id: "customers", icon: Users, label: "Customers", labelBn: "Atɔfoɔ Din" },
     { id: "suppliers", icon: Building2, label: "Suppliers", labelBn: "Agorɔfoɔ" },
     { id: "reports", icon: FileText, label: "Reports", labelBn: "Amanneɛbɔ" },
-  ];
+  ].filter(s => opens(s.id));
 
   const bottomNav: ServiceItem[] = [
     { id: "home", icon: Home, label: "Home", labelBn: "Fie (Home)" },
@@ -581,9 +586,13 @@ export default function MobileDashboard({ lang, setScreen, moreOpen, setMoreOpen
     { id: "inventory", icon: Boxes, label: "Stock", labelBn: "Akorae" },
     { id: "dues", icon: CreditCard, label: "Dues", labelBn: "Aka / Bosea" },
     { id: "more", icon: Menu, label: "More", labelBn: "Pii (More)" },
-  ];
+  ].filter(item => opens(item.id));
 
-  const initials = initialsOf(settings.ownerName || "");
+  // With staff sign-in this is whoever entered their PIN
+  const userName = user?.name || settings.ownerName || "";
+  // An owner with more than one shop sees which one is open. The name leads to the others
+  const [severalShops] = useState(() => user?.id === "owner" && shopsFor(getSession()).length > 1);
+  const initials = initialsOf(userName);
 
   const incomeText = formatTaka(income);
   const expenseText = formatTaka(expense);
@@ -679,7 +688,13 @@ export default function MobileDashboard({ lang, setScreen, moreOpen, setMoreOpen
         </button>
 
         <div className="min-w-0 flex-1 flex items-center gap-1.5">
-          <span className="font-display text-base font-semibold text-ink truncate leading-tight">{settings.ownerName}</span>
+          {severalShops ? (
+            <button type="button" onClick={() => setScreen("shops")} className="min-w-0 h-10 font-display text-base font-semibold text-ink truncate leading-tight cursor-pointer">
+              {settings.shopName}
+            </button>
+          ) : (
+            <span className="font-display text-base font-semibold text-ink truncate leading-tight">{userName}</span>
+          )}
           <span className="inline-flex flex-shrink-0" title={isBn ? "Akawnt a Wɔahwɛ Mu Paara" : "Verified Account"}>
             <svg viewBox="0 0 24 24" className="w-4 h-4" aria-hidden>
               <circle cx="12" cy="12" r="11" fill="#15803D" />

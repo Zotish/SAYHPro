@@ -3,6 +3,7 @@ import { Search, Send, Phone, ArrowLeft, CheckCheck } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { useBack, useKept } from "../context/Trail";
 import { UTabs, plain } from "../components/PlainPage";
+import { initialsOf } from "../utils/avatar";
 
 interface MessagingProps {
   lang: "en" | "bn";
@@ -182,29 +183,39 @@ const defaultConversations: Conversation[] = [
   }
 ];
 
-/** How many messages are still unread, given the conversations already opened. */
+/** How many of the demo's messages are still unread, given the conversations already opened. */
 export const unreadMessages = (read: string[]) =>
   defaultConversations.reduce((n, c) => n + (read.includes(c.id) ? 0 : c.unreadCount), 0);
 
 export default function Messaging({ lang, setScreen, onBack }: MessagingProps) {
-  const { customers, settings, tNum, formatTaka, messagesRead, markMessagesRead } = useApp();
+  const { customers, suppliers, settings, ownShop, tNum, formatTaka, messagesRead, markMessagesRead } = useApp();
   const isBn = lang === "bn";
+
+  /** In the owner's own shop: everybody there is a number for, to write to. */
+  const people = (): Conversation[] =>
+    [...customers.map(c => ({ ...c, type: "customer" as const })), ...suppliers.map(x => ({ ...x, phone: x.contact, type: "supplier" as const }))]
+      .filter(x => x.phone)
+      .map(x => ({
+        id: `${x.type}-${x.id}`, name: x.name, nameBn: x.nameBn || x.name, avatar: initialsOf(x.name), type: x.type, phone: x.phone,
+        roleOrTag: "", roleOrTagBn: "", online: false,
+        lastMessage: x.phone, lastMessageTime: "", unreadCount: 0, channel: "whatsapp" as const, messages: [],
+      }));
 
   // A conversation opened on an earlier visit stays read
   const [conversations, setConversations] = useKept<Conversation[]>("messages.chats", () =>
-    defaultConversations.map(c => (messagesRead.includes(c.id) ? { ...c, unreadCount: 0 } : c))
+    ownShop ? people() : defaultConversations.map(c => (messagesRead.includes(c.id) ? { ...c, unreadCount: 0 } : c))
   );
   const [activeTab, setActiveTab] = useKept<"all" | "customer" | "supplier" | "other">("messages.tab", "all");
-  const [activeConvId, setActiveConvId] = useKept<string>("messages.chat", defaultConversations[0].id);
+  const [activeConvId, setActiveConvId] = useKept<string>("messages.chat", () => conversations[0]?.id || "");
   const [search, setSearch] = useKept("messages.search", "");
   const [inputText, setInputText] = useState("");
-  const [channel, setChannel] = useKept<"chat" | "whatsapp" | "sms">("messages.channel", defaultConversations[0].channel);
+  const [channel, setChannel] = useKept<"chat" | "whatsapp" | "sms">("messages.channel", () => conversations[0]?.channel || "whatsapp");
   const [mobileChatOpen, setMobileChatOpen] = useKept("messages.open", false);
   // Only a phone shows the chat instead of the list
   useBack(mobileChatOpen && window.innerWidth < 640 ? 1 : 0, () => setMobileChatOpen(false));
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const activeConv = conversations.find(c => c.id === activeConvId) || conversations[0];
+  const activeConv = conversations.find(c => c.id === activeConvId) || (conversations[0] as Conversation | undefined);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -220,7 +231,7 @@ export default function Messaging({ lang, setScreen, onBack }: MessagingProps) {
   // Customer record behind this chat (for the real amount owed)
   const digits = (p: string) => p.replace(/\D/g, "");
   const customer =
-    activeConv.type === "customer"
+    activeConv?.type === "customer"
       ? customers.find(c => c.name.toLowerCase() === activeConv.name.toLowerCase() || (c.phone && digits(c.phone) === digits(activeConv.phone)))
       : undefined;
 
@@ -234,7 +245,7 @@ export default function Messaging({ lang, setScreen, onBack }: MessagingProps) {
 
   const send = (textToSend?: string) => {
     const msg = (textToSend ?? inputText).trim();
-    if (!msg) return;
+    if (!msg || !activeConv) return;
     const time = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
     const newMsg: Message = { id: `msg-${Date.now()}`, sender: "me", text: msg, time, status: "sent", channel };
     setConversations(prev =>
@@ -249,8 +260,8 @@ export default function Messaging({ lang, setScreen, onBack }: MessagingProps) {
 
   const reminderText = () =>
     isBn
-      ? `${activeConv.name}, nkaebɔ: wo ka wɔ ${settings.shopName} yɛ ${formatTaka(customer?.due || 0)}. Tua wɔ MTN MoMo so kɔ ${settings.phone}. Medaase!`
-      : `Hello ${activeConv.name}, a friendly reminder that your balance at ${settings.shopName} is ${formatTaka(customer?.due || 0)}. You can pay by MTN MoMo to ${settings.phone}. Thank you!`;
+      ? `${activeConv?.name}, nkaebɔ: wo ka wɔ ${settings.shopName} yɛ ${formatTaka(customer?.due || 0)}. Tua wɔ MTN MoMo so kɔ ${settings.phone}. Medaase!`
+      : `Hello ${activeConv?.name}, a friendly reminder that your balance at ${settings.shopName} is ${formatTaka(customer?.due || 0)}. You can pay by MTN MoMo to ${settings.phone}. Thank you!`;
 
   const quickReplies = [
     isBn ? "Wo ntɔdeɛ no ayɛ krado." : "Your order is ready.",
@@ -332,7 +343,7 @@ export default function Messaging({ lang, setScreen, onBack }: MessagingProps) {
         </div>
 
         {/* ---------------- Chat ---------------- */}
-        <div className={`${mobileChatOpen ? "flex" : "hidden sm:flex"} flex-1 flex-col bg-nv-50 overflow-hidden`}>
+        {activeConv && <div className={`${mobileChatOpen ? "flex" : "hidden sm:flex"} flex-1 flex-col bg-nv-50 overflow-hidden`}>
           <div className="bg-white border-b border-nv-200 px-2 sm:px-5 h-14 sm:h-16 flex items-center gap-2 sm:gap-3 flex-shrink-0">
             <button
               onClick={() => setMobileChatOpen(false)}
@@ -440,7 +451,7 @@ export default function Messaging({ lang, setScreen, onBack }: MessagingProps) {
               </button>
             </form>
           </div>
-        </div>
+        </div>}
       </div>
     </div>
   );

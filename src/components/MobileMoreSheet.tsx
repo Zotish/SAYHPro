@@ -3,11 +3,14 @@ import {
   BarChart2, Landmark, Truck, MessageSquare,
   Store, ShieldAlert, UserCheck, Settings, X, LucideIcon,
   Sliders, Target, UtensilsCrossed, Scissors, Sprout,
-  Box, Calculator, Clock
+  Box, Calculator, Clock, LockKeyhole, MapPin
 } from "lucide-react";
 import { useApp, businessKindOf } from "../context/AppContext";
 import { useBack, useStop } from "../context/Trail";
 import { calculateRestockAdvisory } from "../utils/erpCalculations";
+import { getSession } from "../utils/auth";
+import { mayOpen } from "../utils/rights";
+import { shopsFor } from "../utils/shops";
 
 export interface MobileServiceItem {
   id: string;
@@ -31,7 +34,7 @@ export default function MobileMoreSheet({
   setScreen,
   lang,
 }: MobileMoreSheetProps) {
-  const { tNum, settings, products, sales } = useApp();
+  const { tNum, settings, products, sales, user, lock } = useApp();
   // Restock Advisory keeps its badge now that it has left the home screen
   const urgentCount = useMemo(
     () => calculateRestockAdvisory({ products, sales }).filter(a => a.tier === "urgent").length,
@@ -133,7 +136,11 @@ export default function MobileMoreSheet({
       label: "Settings",
       labelBn: isBn ? "Nhyehyɛeɛ (Settings)" : "Settings",
     },
-  ];
+  ].filter(item => mayOpen(item.id, user?.rights || []));
+  // Only for an owner with more than one
+  if (user?.id === "owner" && shopsFor(getSession()).length > 1) moreServices.push({ id: "shops", icon: MapPin, label: "Shops", labelBn: "Dukan ahodoɔ" });
+  // Staff sign in by name: the phone is handed over from here
+  if (settings.staffLogin) moreServices.push({ id: "lock", icon: LockKeyhole, label: "Switch user", labelBn: "Sesa onipa", action: lock });
 
   // On a short phone the list scrolls: "back" opens it again where the page was picked
   const { kept } = useStop();
@@ -177,6 +184,7 @@ export default function MobileMoreSheet({
               key={item.label}
               type="button"
               onClick={() => {
+                if (item.action) return item.action();
                 kept["more.scroll"] = list.current?.scrollTop ?? 0;
                 setScreen(item.id);
                 // Closes it over the page now showing; the page left keeps it open for "back"

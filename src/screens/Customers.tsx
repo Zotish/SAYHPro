@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Search, Plus, Phone, MessageCircle, MessagesSquare, Check, ChevronRight, Trash2 } from "lucide-react";
-import { useApp, Customer, Sale } from "../context/AppContext";
+import { useApp, isReturn, Customer, Sale } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
 import { UTabs } from "../components/PlainPage";
 import PlainSheet, { Ends, Field, Hero, Stack, mainButton } from "../components/SheetKit";
 import TitleBar, { BarIcon } from "../components/TitleBar";
 import { initialsOf } from "../utils/avatar";
+import { returnMarks, returnWord } from "../utils/returns";
 import { toWhatsAppNumber } from "../utils/receiptPdf";
 
 interface CustomersProps {
@@ -239,6 +240,7 @@ function CustomerSheet({
   formatTaka: (n: number) => string;
   tNum: (n: number | string) => string;
 }) {
+  const marks = returnMarks(sales);
   const [amount, setAmount] = useState(String(customer.due));
   const [account, setAccount] = useState(accounts[0]?.id || "cash");
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -316,7 +318,7 @@ function CustomerSheet({
                     </div>
                     <div className="text-xs text-ink/50">
                       {isBn ? "Nneɛma" : "Items"} {tNum(s.items.length)}
-                      {s.due > 0 ? ` · ${isBn ? "bosea" : "on credit"}` : ""}
+                      {isReturn(s) || marks.has(s.id) ? ` · ${returnWord(marks.get(s.id), isBn)}` : s.due > 0 ? ` · ${isBn ? "bosea" : "on credit"}` : ""}
                     </div>
                   </div>
                   <span className="num text-sm font-semibold text-ink">{formatTaka(s.grandTotal)}</span>

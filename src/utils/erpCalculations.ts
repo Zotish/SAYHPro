@@ -204,9 +204,10 @@ export function calculateStockMovements({
       const lines = sale.items.filter(i => itemMatchesProduct(i, product));
       const qty = lines.reduce((s, i) => s + (i.qty || 0), 0);
       const free = lines.reduce((s, i) => s + (i.freeQty || 0), 0);
+      // Goods that came back (below zero) take their units off again, but are not one more sale
+      quantitySold += qty;
+      freeQuantity += free;
       if (qty > 0 || free > 0) {
-        quantitySold += qty;
-        freeQuantity += free;
         timesSold += 1;
         const time = recordTime(sale);
         if (time > latestSaleTime) {
@@ -216,6 +217,9 @@ export function calculateStockMovements({
       }
     });
 
+    // Sold before this period and returned in it: nothing sold, never less than that
+    quantitySold = Math.max(0, quantitySold);
+    freeQuantity = Math.max(0, freeQuantity);
     const avgUnitsPerDay = Number((quantitySold / safePeriodDays).toFixed(2));
     const avgUnitsPerWeek = Number((avgUnitsPerDay * 7).toFixed(2));
     const salesPerWeek = Number(((timesSold / safePeriodDays) * 7).toFixed(1));
@@ -821,6 +825,8 @@ export function productSalesRate(
       }
     });
   });
+  unitsSold = Math.max(0, unitsSold);
+  freeUnits = Math.max(0, freeUnits);
   const historyDays = earliest === Infinity ? 0 : Math.ceil((range.end - earliest) / DAY_MS);
   const observedDays = Math.max(1, Math.min(windowDays, historyDays || windowDays));
   return {
@@ -1013,6 +1019,9 @@ type DiscountSale = {
   grandTotal: number;
   discount: number;
   cashDiscount?: number;
+  priceReduction?: number;
+  /** Goods that came back: the sale they came from. */
+  returnOf?: string;
   items: Array<{
     name: string;
     productId?: number;
@@ -1022,6 +1031,7 @@ type DiscountSale = {
     buyPrice?: number;
     freeQty?: number;
     freeItemValue?: number;
+    line?: number;
   }>;
 };
 
@@ -1048,12 +1058,25 @@ export function saleHaggleReduction(sale: Pick<DiscountSale, "items">): number {
   );
 }
 
+/** Returned goods take their discount with them: the returns of each sale, by its id. */
+function returnsBySale(sales: DiscountSale[]): Map<string, DiscountSale[]> {
+  const bySale = new Map<string, DiscountSale[]>();
+  sales.forEach(s => {
+    if (s.returnOf) bySale.set(s.returnOf, [...(bySale.get(s.returnOf) || []), s]);
+  });
+  return bySale;
+}
+
 export function collectCashDiscounts(sales: DiscountSale[], range?: DateRange | null): CashDiscountEntry[] {
+  const returned = returnsBySale(sales);
   return sales
+    .filter(s => !s.returnOf)
     .map(s => {
       const time = recordTime(s);
-      const checkoutDiscount = Math.max(0, s.cashDiscount ?? s.discount ?? 0);
-      const priceReduction = saleHaggleReduction(s);
+      const back = returned.get(s.id) || [];
+      const net = (n: number) => Math.max(0, Number(n.toFixed(2)));
+      const checkoutDiscount = net(back.reduce((sum, r) => sum + (r.cashDiscount ?? r.discount ?? 0), s.cashDiscount ?? s.discount ?? 0));
+      const priceReduction = net(back.reduce((sum, r) => sum + (r.priceReduction || 0), saleHaggleReduction(s)));
       const discountValue = Number((checkoutDiscount + priceReduction).toFixed(2));
       const originalAmount = Number((s.subtotal + priceReduction).toFixed(2));
       return {
@@ -1090,11 +1113,13 @@ export interface NonCashDiscountEntry {
 
 export function collectNonCashDiscounts(sales: DiscountSale[], range?: DateRange | null): NonCashDiscountEntry[] {
   const list: NonCashDiscountEntry[] = [];
+  const returned = returnsBySale(sales);
   sales.forEach(s => {
     const time = recordTime(s);
-    if (!inRange(time, range)) return;
-    s.items.forEach(i => {
-      const free = i.freeQty || 0;
+    if (s.returnOf || !inRange(time, range)) return;
+    const back = (returned.get(s.id) || []).flatMap(r => r.items);
+    s.items.forEach((i, line) => {
+      const free = back.filter(r => r.line === line).reduce((sum, r) => sum + (r.freeQty || 0), i.freeQty || 0);
       if (free <= 0) return;
       const unitValue = i.freeItemValue || i.originalPrice || i.price;
       const unitCost = i.buyPrice ?? unitValue;
@@ -1193,11 +1218,12 @@ export interface MarginHistory {
  */
 export function productMarginHistory(
   product: { id: number; name: string },
-  sales: Array<{ date: string; createdAt?: string; items: Array<{ name: string; productId?: number; price: number; buyPrice?: number }> }>,
+  sales: Array<{ date: string; createdAt?: string; returnOf?: string; items: Array<{ name: string; productId?: number; price: number; buyPrice?: number }> }>,
   opts: { excludeCost?: number } = {}
 ): MarginHistory {
   const points: Array<{ t: number; pct: number }> = [];
   sales.forEach(s => {
+    if (s.returnOf) return;
     s.items.forEach(i => {
       if (!itemMatchesProduct(i, product)) return;
       if (!i.buyPrice || i.buyPrice <= 0 || i.price <= 0) return;
@@ -1302,6 +1328,7 @@ export function computePeriodMetrics({
   range: DateRange;
 }): PeriodMetricsDetail {
   const inPeriod = sales.filter(s => inRange(recordTime(s), range));
+  const salesCount = inPeriod.filter(s => !s.returnOf).length;
   const revenue = inPeriod.reduce((s, x) => s + x.grandTotal, 0);
   const cogs = inPeriod.reduce((s, x) => s + saleCost(x), 0);
   // VAT inside the totals belongs to GRA, so it is not profit
@@ -1317,7 +1344,7 @@ export function computePeriodMetrics({
 
   return {
     revenue: r2(revenue),
-    salesCount: inPeriod.length,
+    salesCount,
     grossProfit: r2(grossProfit),
     profitMarginPct: revenue > 0 ? Number(((grossProfit / revenue) * 100).toFixed(1)) : 0,
     operatingExpenses: r2(operatingExpenses),
@@ -1327,7 +1354,7 @@ export function computePeriodMetrics({
     stockMovementAvgUnitsPerDay: Number((unitsSold / days).toFixed(1)),
     netProfit: r2(grossProfit - operatingExpenses),
     unitsSold,
-    averageBasket: inPeriod.length > 0 ? r2(revenue / inPeriod.length) : 0,
+    averageBasket: salesCount > 0 ? r2(revenue / salesCount) : 0,
     days,
   };
 }

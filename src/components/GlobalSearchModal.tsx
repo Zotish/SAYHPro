@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
-import { Search, X, Package, Users, Receipt, LayoutDashboard, Scan, ShoppingCart, Truck, CreditCard, Wallet, UserCheck, BarChart2, Settings, ArrowRight, Sparkles, MessageSquare, Landmark, Store, Globe2, ShieldAlert, Target, UtensilsCrossed, Scissors, Sprout
+import { Search, X, Package, Users, Receipt, LayoutDashboard, Scan, ShoppingCart, Truck, CreditCard, Wallet, UserCheck, BarChart2, MapPin, Settings, ArrowRight, Sparkles, MessageSquare, Landmark, Store, Globe2, ShieldAlert, Target, UtensilsCrossed, Scissors, Sprout
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { useBack } from "../context/Trail";
+import { mayOpen, receiptsFor } from "../utils/rights";
 import ProductThumb from "./ProductThumb";
 
 interface GlobalSearchModalProps {
@@ -12,7 +13,8 @@ interface GlobalSearchModalProps {
 }
 
 export default function GlobalSearchModal({ isOpen, onClose, setScreen }: GlobalSearchModalProps) {
-  const { lang, products, customers, sales, settings, setCurrentInvoice, tNum, formatTaka } = useApp();
+  const { lang, products, customers, sales, settings, user, setCurrentInvoice, tNum, formatTaka } = useApp();
+  const rights = user?.rights || [];
   const [query, setQuery] = useState("");
   const isBn = lang === "bn";
 
@@ -35,7 +37,7 @@ export default function GlobalSearchModal({ isOpen, onClose, setScreen }: Global
 
   if (!isOpen) return null;
 
-  const filteredProducts = query.trim()
+  const filteredProducts = query.trim() && mayOpen("inventory", rights)
     ? products.filter(
         p =>
           p.name.toLowerCase().includes(query.toLowerCase()) ||
@@ -44,7 +46,7 @@ export default function GlobalSearchModal({ isOpen, onClose, setScreen }: Global
       ).slice(0, 4)
     : [];
 
-  const filteredCustomers = query.trim()
+  const filteredCustomers = query.trim() && mayOpen("dues", rights)
     ? customers.filter(
         c =>
           c.name.toLowerCase().includes(query.toLowerCase()) ||
@@ -53,8 +55,8 @@ export default function GlobalSearchModal({ isOpen, onClose, setScreen }: Global
       ).slice(0, 3)
     : [];
 
-  const filteredSales = query.trim()
-    ? sales.filter(
+  const filteredSales = query.trim() && mayOpen("invoice", rights)
+    ? receiptsFor(user, sales).filter(
         s =>
           s.invoiceNo.toLowerCase().includes(query.toLowerCase()) ||
           s.customer.toLowerCase().includes(query.toLowerCase())
@@ -83,8 +85,9 @@ export default function GlobalSearchModal({ isOpen, onClose, setScreen }: Global
     { id: "farm", label: "Farm - crops, harvest, costs", labelBn: "Afuo", icon: Sprout },
     { id: "analytics", label: "Business Analytics", labelBn: "Dukan Akontaabuo Ntianso", icon: BarChart2 },
     { id: "reports", label: "Reports - profit & loss", labelBn: "Amanneɛbɔ", icon: BarChart2 },
+    ...(user?.id === "owner" ? [{ id: "shops", label: "Shops - sales of each, stock from one to another", labelBn: "Dukan ahodoɔ", icon: MapPin }] : []),
     { id: "settings", label: "Settings", labelBn: "Nhyehyɛeɛ", icon: Settings },
-  ].filter(item =>
+  ].filter(item => mayOpen(item.id, rights)).filter(item =>
     query.trim()
       ? item.label.toLowerCase().includes(query.toLowerCase()) || item.labelBn.includes(query)
       : true

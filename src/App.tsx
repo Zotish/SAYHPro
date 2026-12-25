@@ -1,10 +1,12 @@
-import { Fragment, useState, useEffect } from "react";
+import { Fragment, useEffect, useState, useSyncExternalStore } from "react";
 import Layout from "./components/Layout";
-import { ToastProvider } from "./components/Toast";
+import { ToastProvider, toast } from "./components/Toast";
 import { AppProvider, useApp } from "./context/AppContext";
 import { StopProvider, useBack, usePhoneBack, useTrail } from "./context/Trail";
 
 import Login from "./screens/Login";
+import StaffLogin from "./screens/StaffLogin";
+import StaffHome from "./screens/StaffHome";
 import Onboarding from "./screens/Onboarding";
 import Dashboard from "./screens/Dashboard";
 import POS from "./screens/POS";
@@ -43,7 +45,11 @@ import Farm from "./screens/Farm";
 import LimitAlertPopup from "./components/LimitAlertPopup";
 import PWAInstallPrompt from "./components/PWAInstallPrompt";
 import SellPopups from "./components/SellPopups";
-import { clearSession, getLastPhone, getSession, isKnownAccount, localGhPhone, rememberAccount, setSession } from "./utils/auth";
+import Shops from "./screens/Shops";
+import { clearSession, getLastPhone, getSession, localGhPhone, rememberAccount, setSession } from "./utils/auth";
+import { mayOpen, seesShopHome } from "./utils/rights";
+import { shopsFor, startShop } from "./utils/shops";
+import { openShop, openShopId, openShopKey, watchOpenShop } from "./utils/shopStore";
 
 type AppState = "login" | "onboarding" | "app";
 type Screen =
@@ -53,7 +59,7 @@ type Screen =
   | "profitloss" | "mobile-dashboard" | "mobile-pos" | "invoice"
   | "marketing" | "delivery" | "fintech" | "reselling" | "website" | "alerts"
   | "messages" | "advisory" | "analytics" | "storefront" | "tax"
-  | "stockvelocity" | "priceshock" | "volumesimulator" | "targetprofit" | "restaurant" | "jobs" | "farm";
+  | "stockvelocity" | "priceshock" | "volumesimulator" | "targetprofit" | "restaurant" | "jobs" | "farm" | "shops";
 
 /** Tracks the same breakpoint Layout uses to swap to its mobile chrome (lg). */
 function useIsMobile() {
@@ -71,16 +77,30 @@ function useIsMobile() {
   return isMobile;
 }
 
+/** A code the owner showed as a picture opens the app with it in the address: "#link=ABCDEFGH". */
+const takeJoinCode = (): string => {
+  const code = /^#link=([A-Za-z0-9]{8})$/.exec(window.location.hash)?.[1] || "";
+  if (code) window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+  return code.toUpperCase();
+};
+
+/** Left alone this long, the app asks again who is using it. */
+const LOCK_AFTER = 10 * 60_000;
+
 function MainApp() {
-  const { lang, setLang, settings } = useApp();
+  const { lang, setLang, settings, user, lock } = useApp();
+  const [joinCode, setJoinCode] = useState(takeJoinCode);
   // Signed in on this device → straight into the app; otherwise phone sign-in first
-  const [appState, setAppState] = useState<AppState>(() => (getSession() ? "app" : "login"));
+  const [appState, setAppState] = useState<AppState>(() => (getSession() && !joinCode ? "app" : "login"));
   const [signupPhone, setSignupPhone] = useState("");
 
-  const signIn = (phone: string) => {
+  /** Into the shop of this number: the one last open if it is theirs, else the first. */
+  const signIn = (phone: string, shop?: string) => {
+    const shops = shopsFor(phone);
+    const id = shop ?? (shops.find(s => s.id === openShopId()) || shops[0]).id;
+    if (!shops.find(s => s.id === id)?.owner) rememberAccount(phone);
     setSession(phone);
-    rememberAccount(phone);
-    setAppState("app");
+    openShop(id);
   };
   const logout = () => {
     clearSession();
@@ -96,14 +116,31 @@ function MainApp() {
     }
     return "dashboard";
   }, "dashboard", isMobile);
-  const screenRaw = here.screen;
+  // All the owner's shops together are for the owner alone
+  const opens = (page: string) => !user || (page === "shops" ? user.id === "owner" : mayOpen(page, user.rights));
+  // A page this person may not open (from a link, or a button on another page) is Home for them
+  const screenRaw: Screen = opens(here.screen) ? here.screen : "dashboard";
 
   // The phone's back button. Signed out there is no way back into the shop's pages
-  usePhoneBack(appState === "app" || screenRaw === "storefront" ? steps : 0, goBack);
+  usePhoneBack((appState === "app" && user) || screenRaw === "storefront" ? steps : 0, goBack);
   useBack(appState === "onboarding" ? 1 : 0, () => setAppState("login"));
 
+  useEffect(() => {
+    if (!settings.staffLogin || !user) return;
+    let left = 0;
+    const onSwitch = () => {
+      if (document.visibilityState === "hidden") left = Date.now();
+      else if (left && Date.now() - left > LOCK_AFTER) lock();
+    };
+    document.addEventListener("visibilitychange", onSwitch);
+    return () => document.removeEventListener("visibilitychange", onSwitch);
+  }, [settings.staffLogin, user, lock]);
+
   /** `focus`: one customer or supplier the page should open straight away */
-  const setScreen = (s: string, focus?: number) => openPage(s as Screen, focus);
+  const setScreen = (s: string, focus?: number) => {
+    if (!opens(s)) toast({ type: "info", title: lang === "bn" ? "Wo nni ho kwan" : "Only the owner can open this" });
+    else openPage(s as Screen, focus);
+  };
 
   // Every view below gets the limit popup on top (Sell included)
   const renderBody = () => {
@@ -122,10 +159,12 @@ function MainApp() {
     return (
       <Login
         lang={lang}
-        isKnown={phone => isKnownAccount(phone, settings.phone)}
+        isKnown={phone => shopsFor(phone).length > 0}
         initialPhone={getLastPhone()}
+        joinCode={joinCode}
         onVerified={phone => {
-          if (isKnownAccount(phone, settings.phone)) {
+          setJoinCode("");
+          if (shopsFor(phone).length) {
             signIn(phone);
           } else {
             setSignupPhone(phone);
@@ -142,12 +181,18 @@ function MainApp() {
         lang={lang}
         setLang={setLang}
         phone={signupPhone ? localGhPhone(signupPhone) : undefined}
-        onComplete={() => {
-          if (signupPhone) signIn(signupPhone);
-          else setAppState("app");
-          setScreen("dashboard");
-        }}
+        onComplete={(shop, demo) => signIn(signupPhone, startShop(shop, signupPhone, demo))}
       />
+    );
+  }
+
+  if (!user) return <StaffLogin lang={lang} onForgot={logout} />;
+
+  if ((screenRaw === "dashboard" || screenRaw === "mobile-dashboard") && !seesShopHome(user.rights)) {
+    return (
+      <Layout currentScreen="dashboard" setScreen={setScreen} onLogout={logout} onBack={goBack} moreOpen={here.moreOpen} setMoreOpen={setMoreOpen}>
+        <StaffHome key={here.id} lang={lang} setScreen={setScreen} />
+      </Layout>
     );
   }
 
@@ -211,9 +256,11 @@ function MainApp() {
       case "profitloss":
         return <Reports lang={lang} showPL setScreen={setScreen} onBack={goBack} />;
       case "settings":
-        return <Settings lang={lang} setLang={setLang} onLogout={logout} />;
+        return <Settings lang={lang} setLang={setLang} setScreen={setScreen} onLogout={logout} />;
       case "employees":
         return <Employees lang={lang} onBack={goBack} />;
+      case "shops":
+        return <Shops lang={lang} setScreen={setScreen} />;
       case "notifications":
         return <Notifications lang={lang} setScreen={setScreen} />;
       case "marketing":
@@ -264,16 +311,24 @@ function MainApp() {
     <>
       <StopProvider value={{ kept: here.kept, openView }}>{renderBody()}</StopProvider>
       <ToastProvider lang={lang} />
-      {appState === "app" && <LimitAlertPopup setScreen={setScreen} />}
+      {appState === "app" && user?.rights.includes("reports") && <LimitAlertPopup setScreen={setScreen} />}
       {appState === "app" && screenRaw !== "storefront" && <PWAInstallPrompt lang={lang} />}
     </>
   );
 }
 
+/** Someone else at the phone starts at their own Home, not on the page the last person left open. */
+function ForUser() {
+  const { user } = useApp();
+  return <MainApp key={String(user?.id ?? "")} />;
+}
+
 export default function App() {
+  // Another shop is another set of records: everything starts over with it
+  const shop = useSyncExternalStore(watchOpenShop, openShopKey);
   return (
-    <AppProvider>
-      <MainApp />
+    <AppProvider key={shop}>
+      <ForUser />
     </AppProvider>
   );
 }

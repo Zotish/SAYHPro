@@ -4,6 +4,7 @@ import App from './App'
 import './index.css'
 import './utils/pwaInstall'
 import { dropSecondTaps } from './utils/oneTap'
+import { openStore } from './utils/shopStore'
 
 dropSecondTaps()
 
@@ -29,8 +30,11 @@ if ('serviceWorker' in navigator) {
   }
 }
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
+// The records are read first: the app starts with them on the screen
+openStore().finally(() =>
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>,
+  ),
 )

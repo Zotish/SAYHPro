@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { ArrowLeft, Check, ChevronRight } from "lucide-react";
-import { BUSINESS_TYPES, useApp } from "../context/AppContext";
+import { BUSINESS_TYPES } from "../context/AppContext";
+import type { ShopProfile } from "../utils/emptyShop";
 
 interface OnboardingProps {
   lang: "en" | "bn";
   setLang: (l: "en" | "bn") => void;
-  onComplete: () => void;
+  /** `demo`: with the demo's records in it, to look around. Otherwise the shop starts empty. */
+  onComplete: (shop: ShopProfile, demo: boolean) => void;
   /** Verified sign-up number. When set, language and phone are already known: setup is just the shop details. */
   phone?: string;
 }
@@ -21,7 +23,6 @@ type StepKey = "welcome" | "shop" | "business" | "done";
  * After phone sign-up it is only the shop details screen.
  */
 export default function Onboarding({ lang, setLang, onComplete, phone: verifiedPhone }: OnboardingProps) {
-  const { updateSettings } = useApp();
   const isBn = lang === "bn";
 
   // After phone sign-up it's one screen; business type defaults to Provisions (change it later in Settings)
@@ -39,16 +40,8 @@ export default function Onboarding({ lang, setLang, onComplete, phone: verifiedP
   const canContinue =
     key !== "shop" || (shopName.trim().length > 0 && (verifiedPhone ? ownerName.trim().length > 0 : phone.trim().length > 0));
 
-  const finish = () => {
-    updateSettings({
-      shopName: shopName.trim(),
-      phone: phone.trim(),
-      address: address.trim(),
-      businessType: type,
-      ...(verifiedPhone ? { ownerName: ownerName.trim() } : {}),
-    });
-    onComplete();
-  };
+  const finish = (demo = false) =>
+    onComplete({ shopName: shopName.trim(), ownerName: ownerName.trim(), phone: phone.trim(), address: address.trim(), businessType: type }, demo);
 
   const titles: Record<StepKey, { en: string; bn: string }> = {
     welcome: { en: "Welcome to HAID", bn: "Akwaaba kɔ HAID" },
@@ -119,6 +112,14 @@ export default function Onboarding({ lang, setLang, onComplete, phone: verifiedP
             className="w-full h-12 mt-5 rounded-xl bg-em-700 hover:bg-em-800 text-white text-[15px] font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {isBn ? "Bue me dukan" : "Open my shop"}
+          </button>
+          <button
+            type="button"
+            onClick={() => finish(true)}
+            disabled={!canContinue}
+            className="mx-auto mt-4 py-1 text-[13px] font-medium text-em-700 hover:text-em-800 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {isBn ? "Fa demo data sɔ hwɛ" : "Try it with demo data"}
           </button>
         </form>
       </div>

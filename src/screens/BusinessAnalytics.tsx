@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { BarChart, Bar, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
-import { useApp, cleanProductName, paymentLabel } from "../context/AppContext";
+import { useApp, cleanProductName, isReturn, paymentLabel } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import PeriodTabs, { type PeriodChoice } from "../components/PeriodTabs";
 import { periodRange } from "../components/PeriodSheet";
@@ -58,7 +58,9 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
   const otherItems = otherProfitItems(books, range);
   const profit = income - vatInSales - stockCost - shopCosts + otherItems;
   const margin = income > 0 ? (profit / income) * 100 : 0;
-  const avgSale = periodSales.length ? Math.round(income / periodSales.length) : 0;
+  // Goods that came back lower the income, but are no sales of their own
+  const saleCount = periodSales.filter(s => !isReturn(s)).length;
+  const avgSale = saleCount ? Math.round(income / saleCount) : 0;
   const onCredit = periodSales.reduce((sum, s) => sum + (s.due || 0), 0);
 
 
@@ -123,11 +125,13 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
   const payments = Array.from(
     periodSales.reduce((m, s) => {
       const paidPart = s.paymentMethod === "due" ? 0 : s.grandTotal - (s.due || 0);
-      if (paidPart > 0) m.set(s.paymentMethod, (m.get(s.paymentMethod) || 0) + paidPart);
-      if (s.due > 0) m.set("due", (m.get("due") || 0) + s.due);
+      if (paidPart) m.set(s.paymentMethod, (m.get(s.paymentMethod) || 0) + paidPart);
+      if (s.due) m.set("due", (m.get("due") || 0) + s.due);
       return m;
     }, new Map<string, number>())
-  ).sort((a, b) => b[1] - a[1]);
+  )
+    .filter(([, v]) => v > 0)
+    .sort((a, b) => b[1] - a[1]);
 
   const shortMoney = (v: number) => (v >= 1000 ? `${Number((v / 1000).toFixed(1))}k` : String(v));
   const money = (v: number) => formatTaka(Math.round(v));
@@ -220,7 +224,7 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
           </button>
           <div className="p-3.5 sm:p-5 min-w-0">
             <div className="text-[13px] font-medium text-ink/60 truncate">{isBn ? "Ntɔdeɛ" : "Orders"}</div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{tNum(periodSales.length)}</div>
+            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{tNum(saleCount)}</div>
             <div className="text-xs text-ink/55 mt-1.5 truncate">
               {isBn ? "Biara" : "Avg"} <span className="num font-semibold text-ink">{money(avgSale)}</span>
             </div>
@@ -337,7 +341,7 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
       >
         <div className="px-1">
           {plLine(isBn ? "Tɔn" : "Sales", income, {
-            hint: isBn ? `Tɔn ${tNum(periodSales.length)}` : `Sales ${tNum(periodSales.length)}`,
+            hint: isBn ? `Tɔn ${tNum(saleCount)}` : `Sales ${tNum(saleCount)}`,
           })}
           {vatInSales > 0 &&
             plLine("VAT", vatInSales, {

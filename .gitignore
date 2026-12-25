@@ -13,6 +13,9 @@ logs/
 .tmp-*
 .claude/
 
+# What the cloud keeps while developing (server/)
+.haid-data/
+
 # macOS
 .DS_Store
 

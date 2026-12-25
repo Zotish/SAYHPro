@@ -3,7 +3,8 @@ import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianG
 import { calculateRestockAdvisory, isNonOperationalExpense, inRange, recordTime, startOfDay, monthRange, lastDaysRange, DateRange, saleCost as bookedCost, saleVat } from "../utils/erpCalculations";
 import { otherProfitItems } from "../utils/financialStatements";
 import { useBooks } from "../context/useBooks";
-import { useApp } from "../context/AppContext";
+import { useApp, isReturn } from "../context/AppContext";
+import { returnMarks, returnWord } from "../utils/returns";
 import { useKept } from "../context/Trail";
 import { UTabs } from "../components/PlainPage";
 import ProductThumb from "../components/ProductThumb";
@@ -17,6 +18,7 @@ interface DashboardProps {
 
 export default function Dashboard({ lang, setScreen }: DashboardProps) {
   const { sales, products, customers, expenses, accounts, settings, setCurrentInvoice, tNum, formatTaka } = useApp();
+  const marks = returnMarks(sales);
   const books = useBooks();
   const isBn = lang === "bn";
 
@@ -123,7 +125,7 @@ export default function Dashboard({ lang, setScreen }: DashboardProps) {
         </div>
         <div className="flex items-center justify-between gap-4 px-4 sm:px-5 py-2.5 border-t border-nv-100 text-xs text-ink/55 overflow-x-auto">
           <span className="whitespace-nowrap">
-            {isBn ? "Tɔn" : "Orders"} <span className="num font-bold text-ink">{tNum(periodSales.length)}</span>
+            {isBn ? "Tɔn" : "Orders"} <span className="num font-bold text-ink">{tNum(periodSales.filter(s => !isReturn(s)).length)}</span>
           </span>
           <span className="whitespace-nowrap">
             {isBn ? "Nsakraeɛ" : "Change"}{" "}
@@ -239,7 +241,8 @@ export default function Dashboard({ lang, setScreen }: DashboardProps) {
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-semibold text-ink truncate">{s.customer}</div>
                     <div className="text-xs text-ink/50 truncate mt-0.5">
-                      {s.invoiceNo} · {isBn ? "Nneɛma" : "Items"} {tNum(s.items.length)} · {s.due > 0 ? (isBn ? "Aka" : "Owes") : paymentLabel(s.paymentMethod)}
+                      {s.invoiceNo} · {isBn ? "Nneɛma" : "Items"} {tNum(s.items.length)} ·{" "}
+                      {isReturn(s) || marks.has(s.id) ? returnWord(marks.get(s.id), isBn) : s.due > 0 ? (isBn ? "Aka" : "Owes") : paymentLabel(s.paymentMethod)}
                     </div>
                   </div>
                   <span className="num text-sm font-bold text-ink whitespace-nowrap">{formatTaka(s.grandTotal)}</span>

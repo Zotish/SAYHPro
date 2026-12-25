@@ -1,16 +1,24 @@
 import { useState } from "react";
 import type { ComponentType, ReactNode } from "react";
-import { ChevronRight, Check, Store, ReceiptText, Globe, Database, LogOut } from "lucide-react";
+import { ChevronRight, Check, Cloud, Store, ReceiptText, Globe, Database, LogOut, LockKeyhole, MapPin, UserCheck } from "lucide-react";
 import { BUSINESS_TYPES, GHANA_TAX_RATES, useApp } from "../context/AppContext";
 import { useBack } from "../context/Trail";
 import { toast } from "../components/Toast";
 import BottomSheet from "../components/BottomSheet";
+import CloudSheet, { useCloud } from "../components/CloudSheet";
+import LoadBackupSheet from "../components/LoadBackupSheet";
 import PlainPage, { plain } from "../components/PlainPage";
+import PinSheet from "../components/PinSheet";
+import { getSession } from "../utils/auth";
+import { backupName, backupText } from "../utils/backup";
+import { downloadBlob } from "../utils/pdf";
 import { OPEN_INSTALL_EVENT, useInstallMode } from "../utils/pwaInstall";
+import { shopsFor } from "../utils/shops";
 
 interface SettingsProps {
   lang: "en" | "bn";
   setLang: (l: "en" | "bn") => void;
+  setScreen: (s: string) => void;
   onLogout?: () => void;
 }
 
@@ -85,14 +93,29 @@ function ToggleRow({ title, hint, on, onChange }: { title: string; hint?: string
   );
 }
 
-export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
-  const { settings, updateSettings, resetToDefaultData, products, sales, customers, suppliers, purchases, expenses, accounts, employees, ledger, fixedAssets, books, vatPayments } = useApp();
+export default function Settings({ lang, setLang, setScreen, onLogout }: SettingsProps) {
+  const { settings, updateSettings, user, setUser, lock, ownShop, resetToDefaultData, startEmpty, allRecords, employees, tNum } = useApp();
   const isBn = lang === "bn";
   const installMode = useInstallMode();
+  const cloud = useCloud();
+  const cloudWord = {
+    off: isBn ? "Ɛnni so" : "Off", busy: isBn ? "Ɛrekora…" : "Saving…", saved: isBn ? "Ɛso" : "On", signin: isBn ? "Wura mu bio" : "Sign in again",
+    offline: cloud.waiting ? (isBn ? `${tNum(cloud.waiting)} retwɛn` : `${tNum(cloud.waiting)} waiting`) : isBn ? "Ɛso" : "On",
+  }[cloud.status];
 
-  const [sheet, setSheet] = useState<"shop" | "app" | "tax" | "data" | "footer" | "tin" | "reset" | null>(null);
+  // Someone on the staff may be let in here, but not to the data and to who may do what
+  const isOwner = user?.id === "owner";
+
+  const [sheet, setSheet] = useState<"shop" | "app" | "tax" | "data" | "footer" | "tin" | "reset" | "empty" | "load" | "staff" | "pin" | "cloud" | null>(null);
   // Opened from another sheet: the phone's back button returns to that one
-  const from = sheet === "footer" || sheet === "tin" ? "tax" : sheet === "reset" ? "data" : null;
+  const from = sheet === "footer" || sheet === "tin" ? "tax" : sheet === "reset" || sheet === "empty" ? "data" : null;
+  const withPin = employees.filter(e => e.pin && e.status === "active").length;
+  const setStaffLogin = (on: boolean) => {
+    // The owner needs a PIN of their own before anybody is asked for one
+    if (on && !settings.ownerPin) return setSheet("pin");
+    setUser("owner");
+    updateSettings({ staffLogin: on });
+  };
   useBack(from ? 1 : 0, () => setSheet(from));
 
   // Shop details form (filled when the sheet opens)
@@ -130,33 +153,7 @@ export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
 
   const exportBackup = () => {
     try {
-      const data = {
-        app: "HAID",
-        exportDate: new Date().toISOString(),
-        settings,
-        products,
-        sales,
-        customers,
-        suppliers,
-        purchases,
-        expenses,
-        accounts,
-        employees,
-        // The books behind the financial statements: loans, equipment, owner's money
-        ledger,
-        fixedAssets,
-        books,
-        vatPayments,
-      };
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${(settings.shopName || "shop").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadBlob(new Blob([backupText(allRecords())], { type: "application/json" }), backupName(settings.shopName));
       toast({ type: "success", title: isBn ? "Wɔde backup akɔ" : "Backup downloaded" });
     } catch {
       toast({ type: "error", title: isBn ? "Antumi" : "Backup not saved", again: exportBackup });
@@ -193,12 +190,22 @@ export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
           value={settings.vatRegistered ? (isBn ? "VAT wɔ so" : "VAT on") : isBn ? "VAT nni so" : "VAT off"}
           onClick={() => setSheet("tax")}
         />
+        {isOwner && (
+          <Row
+            icon={UserCheck}
+            title={isBn ? "Adwumayɛfoɔ PIN" : "Staff login"}
+            value={settings.staffLogin ? (isBn ? "Ɛso" : "On") : isBn ? "Ɛnni so" : "Off"}
+            onClick={() => setSheet("staff")}
+          />
+        )}
+        {isOwner && <Row icon={MapPin} title={isBn ? "Dukan ahodoɔ" : "Shops"} value={tNum(shopsFor(getSession()).length)} onClick={() => setScreen("shops")} />}
+        {isOwner && <Row icon={Cloud} title="Cloud" value={cloudWord} onClick={() => setSheet("cloud")} />}
       </Group>
 
       {/* What belongs to this phone: language, sounds, the backup file, the app itself */}
       <Group title={isBn ? "Saa fon yi" : "This phone"}>
         <Row icon={Globe} title="App" value={lang === "bn" ? "Twi" : "English"} onClick={() => setSheet("app")} />
-        <Row icon={Database} title={isBn ? "Nsɛm" : "Data"} value="Backup" onClick={() => setSheet("data")} />
+        {isOwner && <Row icon={Database} title={isBn ? "Nsɛm" : "Data"} value="Backup" onClick={() => setSheet("data")} />}
         {installMode && (
           <Row
             icon={InstallIcon}
@@ -208,7 +215,13 @@ export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
         )}
       </Group>
 
-      {onLogout && (
+      {settings.staffLogin && (
+        <button onClick={lock} className="self-start flex items-center gap-3 text-[15px] text-ink cursor-pointer">
+          <LockKeyhole size={20} strokeWidth={1.8} className="flex-shrink-0" aria-hidden />
+          {isBn ? "Sesa onipa" : "Switch user"}
+        </button>
+      )}
+      {onLogout && isOwner && (
         <button onClick={onLogout} className="self-start flex items-center gap-3 text-[15px] text-ink/55 hover:text-ink cursor-pointer">
           <LogOut size={20} strokeWidth={1.8} className="flex-shrink-0" aria-hidden />
           {isBn ? "Pue" : "Sign out"}
@@ -282,13 +295,45 @@ export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
         </div>
       </BottomSheet>
 
+      {/* ---------------- Staff login ---------------- */}
+      <BottomSheet open={sheet === "staff"} onClose={() => setSheet(null)} title={isBn ? "Adwumayɛfoɔ PIN" : "Staff login"}>
+        <div className="-my-1 border-t border-nv-100">
+          <ToggleRow title={isBn ? "Bisa PIN" : "Ask for a PIN"} on={!!settings.staffLogin} onChange={setStaffLogin} />
+          {settings.ownerPin && <Row title={isBn ? "Wo PIN" : "Your PIN"} value={isBn ? "Sesa" : "Change"} onClick={() => setSheet("pin")} />}
+          <Row
+            title={isBn ? "Adwumayɛfoɔ" : "Staff"}
+            value={isBn ? `${withPin} wɔ PIN` : `${withPin} of ${employees.length} have a PIN`}
+            onClick={() => setScreen("employees")}
+          />
+        </div>
+      </BottomSheet>
+      {sheet === "pin" && (
+        <PinSheet
+          isBn={isBn}
+          title={isBn ? "Wo PIN" : "Your PIN"}
+          onClose={() => setSheet(null)}
+          onBack={() => setSheet("staff")}
+          onDone={ownerPin => {
+            setUser("owner");
+            updateSettings({ ownerPin, staffLogin: true });
+            setSheet("staff");
+          }}
+        />
+      )}
+
       {/* ---------------- Data ---------------- */}
       <BottomSheet open={sheet === "data"} onClose={() => setSheet(null)} title={isBn ? "Nsɛm" : "Data"}>
         <div className="-my-1 border-t border-nv-100">
           <Row title={isBn ? "Twe backup" : "Download backup"} onClick={exportBackup} />
-          <Row title={isBn ? "San hyɛ demo data aseɛ" : "Reset demo data"} onClick={() => setSheet("reset")} />
+          <Row title={isBn ? "Fa backup san ba" : "Load backup"} onClick={() => setSheet("load")} />
+          {!ownShop && <Row title={isBn ? "San hyɛ demo data aseɛ" : "Reset demo data"} onClick={() => setSheet("reset")} />}
+          {!ownShop && <Row title={isBn ? "Fiti aseɛ foforɔ" : "Start with an empty shop"} onClick={() => setSheet("empty")} />}
         </div>
       </BottomSheet>
+      {sheet === "load" && <LoadBackupSheet isBn={isBn} onClose={() => setSheet(null)} onBack={() => setSheet("data")} />}
+
+      {/* ---------------- Cloud ---------------- */}
+      {sheet === "cloud" && <CloudSheet isBn={isBn} onClose={() => setSheet(null)} onStaffLogin={() => setSheet("staff")} />}
 
       {/* ---------------- Shop details ---------------- */}
       <BottomSheet
@@ -416,6 +461,34 @@ export default function Settings({ lang, setLang, onLogout }: SettingsProps) {
           {isBn
             ? "Nnoɔma, tɔn, akawnt, atɔfoɔ ne ka nyinaa bɛsan akɔ demo mu. Wontumi nsan nnya deɛ wode kaa ho."
             : "All products, sales, accounts, customers and expenses go back to the demo data. Anything you added will be lost — download a backup first if you need it."}
+        </p>
+      </BottomSheet>
+
+      {/* ---------------- Start empty ---------------- */}
+      <BottomSheet
+        open={sheet === "empty"}
+        onClose={() => setSheet(null)}
+        title={isBn ? "Fiti aseɛ foforɔ?" : "Start with an empty shop?"}
+        footer={
+          <div className="flex gap-2">
+            <button onClick={() => setSheet(null)} className="flex-1 h-12 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
+              {isBn ? "Gyae" : "Cancel"}
+            </button>
+            <button
+              onClick={() => {
+                const undo = startEmpty({ ...settings });
+                toast({ type: "success", title: isBn ? "Dukan no da mpan" : "The shop is empty", undo, undone: "Demo data is back" });
+                setSheet(null);
+              }}
+              className="flex-1 h-12 rounded-xl bg-ink hover:bg-ink/85 text-white text-sm font-bold cursor-pointer"
+            >
+              {isBn ? "Fiti aseɛ" : "Start empty"}
+            </button>
+          </div>
+        }
+      >
+        <p className="text-sm text-ink/70 leading-relaxed">
+          {isBn ? "Demo nneɛma, tɔn, atɔfoɔ ne sika nyinaa bɛfi hɔ. Wo dukan din ne wo nɔma bɛka hɔ." : "The demo items, sales, customers and money go. The shop's name and number stay."}
         </p>
       </BottomSheet>
     </PlainPage>

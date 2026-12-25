@@ -1,10 +1,11 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Printer, Download, Check, ChevronRight, MoreVertical, Landmark, Smartphone } from "lucide-react";
-import { useApp, paymentLabel } from "../context/AppContext";
+import { useApp, isReturn, paymentLabel } from "../context/AppContext";
 import { useKept, useStop } from "../context/Trail";
 import { toast } from "../components/Toast";
 import PerformancePanel from "../components/PerformancePanel";
+import StaffSales from "../components/StaffSales";
 import FinancialStatements, { type StatementExport } from "../components/FinancialStatements";
 import { useBooks } from "../context/useBooks";
 import { buildProfitAndLoss } from "../utils/financialStatements";
@@ -14,6 +15,8 @@ import DropMenu, { menuLine } from "../components/DropMenu";
 import PlainPage, { BarRow, UTabs, plain } from "../components/PlainPage";
 import PlainSheet, { Field, Hero, Part, Row, Tap, greenLink, mainButton } from "../components/SheetKit";
 import { shortName } from "../utils/avatar";
+import { returnMarks, returnWord } from "../utils/returns";
+import { vatMonths, type TaxMonthRecord } from "../utils/vatMonths";
 import {
   summarizeCashDiscounts,
   summarizeNonCashDiscounts,
@@ -35,21 +38,7 @@ interface ReportsProps {
   onBack?: () => void;
 }
 
-interface TaxMonthRecord {
-  id: string;
-  month: string;
-  monthBn: string;
-  year: number;
-  turnover: number;
-  outputVat: number;
-  inputRebate: number;
-  netPayable: number;
-  status: "paid" | "due";
-  challanNo?: string;
-  paidDate?: string;
-  paymentMethod?: string;
-}
-
+/** The VAT returns of the demo shop. */
 const initialTaxRecords: TaxMonthRecord[] = [
   {
     id: "TAX-2026-09",
@@ -148,14 +137,14 @@ function ReportMenu<T extends string>({
   );
 }
 
-export default function Reports({ lang, showPL, showTax }: ReportsProps) {
-  const { sales, expenses, customers, suppliers, settings, updateSettings, vatPayments, markVatPaid, undoThis, tNum, formatTaka } = useApp();
+export default function Reports({ lang, showPL, showTax, setScreen }: ReportsProps) {
+  const { sales, expenses, customers, suppliers, settings, ownShop, updateSettings, vatPayments, markVatPaid, undoThis, setCurrentInvoice, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
   // Phone app bar slot (rendered by Layout) for the print / download buttons
   const [barEl, setBarEl] = useState<HTMLElement | null>(null);
   useEffect(() => setBarEl(document.getElementById("mobile-bar-actions")), []);
 
-  const [activeTab] = useKept<"pl" | "sales" | "expenses" | "dues" | "tax" | "discounts" | "comparison">("reports.view", () => {
+  const [activeTab] = useKept<"pl" | "sales" | "staff" | "expenses" | "dues" | "tax" | "discounts" | "comparison">("reports.view", () => {
     // The limit popup can ask for a tab (e.g. Discounts)
     try {
       const asked = sessionStorage.getItem(REPORTS_TAB_KEY);
@@ -178,10 +167,12 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
 
   // VAT returns, with the ones marked as paid on this phone
   const taxRecords = useMemo<TaxMonthRecord[]>(
-    () => initialTaxRecords.map(t => (vatPayments[t.id] ? { ...t, ...vatPayments[t.id], status: "paid" } : t)),
-    [vatPayments]
+    () => (ownShop ? vatMonths(sales) : initialTaxRecords).map(t => (vatPayments[t.id] ? { ...t, ...vatPayments[t.id], status: "paid" } : t)),
+    [ownShop, sales, vatPayments]
   );
   const [selectedTaxMonth, setSelectedTaxMonth] = useState<TaxMonthRecord | null>(null);
+
+  const marks = useMemo(() => returnMarks(sales), [sales]);
 
   // Headline figures (all time). Profit comes from the same books as the statements below.
   const books = useBooks();
@@ -196,10 +187,11 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
 
   // Tax calculations
   const defaultTaxRate = settings.vatRegistered ? 20 : settings.taxRate || 5;
-  const totalSalesVatCollected = Math.round(totalRevenue * (defaultTaxRate / 100));
-  const totalInputVatRebate = Math.round(totalCOGS * 0.03); // 3% input credit
+  // The owner's own shop: the VAT inside its sales, of the months not paid yet
+  const totalSalesVatCollected = ownShop ? taxRecords.reduce((sum, t) => sum + (t.status === "due" ? t.outputVat : 0), 0) : Math.round(totalRevenue * (defaultTaxRate / 100));
+  const totalInputVatRebate = ownShop ? 0 : Math.round(totalCOGS * 0.03); // 3% input credit
   const currentNetVatPayable = Math.max(0, totalSalesVatCollected - totalInputVatRebate);
-  const totalTaxPaidThisYear = taxRecords.filter(t => t.status === "paid").reduce((sum, t) => sum + t.netPayable, 0);
+  const totalTaxPaidThisYear = taxRecords.filter(t => t.status === "paid" && (!ownShop || t.year === new Date().getFullYear())).reduce((sum, t) => sum + t.netPayable, 0);
 
   // Features 3 & 4: discount ledgers for the selected view
   const discountRange: DateRange | null = useMemo(() => {
@@ -255,10 +247,10 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const handleExportReport = () => {
-    if (activeTab === "sales") {
+    if (activeTab === "sales" || activeTab === "staff") {
       downloadCsv("sales", [
-        ["Invoice", "Date", "Time", "Customer", "Payment", "Subtotal", "Discount", "Total", "Paid", "Due"],
-        ...sales.map(x => [x.invoiceNo, x.date, x.time, x.customer, paymentLabel(x.paymentMethod), x.subtotal, x.discount, x.grandTotal, x.paid, x.due]),
+        ["Invoice", "Date", "Time", "Customer", "Payment", "Subtotal", "Discount", "Total", "Paid", "Due", "Return of", "Sold by"],
+        ...sales.map(x => [x.invoiceNo, x.date, x.time, x.customer, paymentLabel(x.paymentMethod), x.subtotal, x.discount, x.grandTotal, x.paid, x.due, x.returnOfNo || "", x.by || ""]),
       ]);
     } else if (activeTab === "expenses") {
       downloadCsv("expenses", [
@@ -342,6 +334,8 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
     { id: "pl" as const, label: "Statements", labelBn: "Nkontaa" },
     { id: "comparison" as const, label: "Compare", labelBn: "Toto ho" },
     { id: "sales" as const, label: "Sales", labelBn: "Tɔn" },
+    // Only once sales carry the name of who made them
+    ...(settings.staffLogin || sales.some(s => s.by) ? [{ id: "staff" as const, label: "Staff", labelBn: "Adwumayɛfoɔ" }] : []),
     { id: "expenses" as const, label: "Expenses", labelBn: "Ka" },
     { id: "dues" as const, label: "Dues", labelBn: "Aka" },
     { id: "discounts" as const, label: "Discounts", labelBn: "Teɛ" },
@@ -403,7 +397,7 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
 
   // ---------------- One VAT return (sheet) ----------------
   const openReturn = (rec: TaxMonthRecord) => setSelectedTaxMonth(rec);
-  const taxSheet = selectedTaxMonth?.status === "due" ? (
+  const taxSheet = selectedTaxMonth?.status === "due" && !selectedTaxMonth.running ? (
       <PayVatSheet
         isBn={isBn}
         month={selectedTaxMonth}
@@ -430,27 +424,29 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
             <div className="divide-y divide-nv-100 border-y border-nv-100">
               {line(isBn ? "Tɔn" : "Sales", formatTaka(selectedTaxMonth.turnover), { muted: true })}
               {line(isBn ? "Output VAT" : "Output VAT", formatTaka(selectedTaxMonth.outputVat), { muted: true })}
-              {line(isBn ? "Input VAT a ɛsan ba" : "Input VAT credit", `−${formatTaka(selectedTaxMonth.inputRebate)}`, { muted: true })}
+              {selectedTaxMonth.inputRebate > 0 && line(isBn ? "Input VAT a ɛsan ba" : "Input VAT credit", `−${formatTaka(selectedTaxMonth.inputRebate)}`, { muted: true })}
             </div>
 
-            <div className="rounded-xl bg-nv-50 border border-nv-200 px-3.5 py-3 space-y-1 text-sm">
-              <div className="flex justify-between gap-3">
-                <span className="text-ink/55">{isBn ? "Wɔatua" : "Paid on"}</span>
-                <span className="text-ink font-medium">{selectedTaxMonth.paidDate}</span>
+            {selectedTaxMonth.status === "paid" && (
+              <div className="rounded-xl bg-nv-50 border border-nv-200 px-3.5 py-3 space-y-1 text-sm">
+                <div className="flex justify-between gap-3">
+                  <span className="text-ink/55">{isBn ? "Wɔatua" : "Paid on"}</span>
+                  <span className="text-ink font-medium">{selectedTaxMonth.paidDate}</span>
+                </div>
+                {selectedTaxMonth.paymentMethod ? (
+                  <div className="flex justify-between gap-3">
+                    <span className="text-ink/55">{isBn ? "Kwan" : "Via"}</span>
+                    <span className="text-ink font-medium text-right">{selectedTaxMonth.paymentMethod}</span>
+                  </div>
+                ) : null}
+                {selectedTaxMonth.challanNo ? (
+                  <div className="flex justify-between gap-3">
+                    <span className="text-ink/55">{isBn ? "Nɔma" : "Reference"}</span>
+                    <span className="num text-ink font-medium">{selectedTaxMonth.challanNo}</span>
+                  </div>
+                ) : null}
               </div>
-              {selectedTaxMonth.paymentMethod ? (
-                <div className="flex justify-between gap-3">
-                  <span className="text-ink/55">{isBn ? "Kwan" : "Via"}</span>
-                  <span className="text-ink font-medium text-right">{selectedTaxMonth.paymentMethod}</span>
-                </div>
-              ) : null}
-              {selectedTaxMonth.challanNo ? (
-                <div className="flex justify-between gap-3">
-                  <span className="text-ink/55">{isBn ? "Nɔma" : "Reference"}</span>
-                  <span className="num text-ink font-medium">{selectedTaxMonth.challanNo}</span>
-                </div>
-              ) : null}
-            </div>
+            )}
           </div>
         )}
       </BottomSheet>
@@ -460,7 +456,7 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
   if (taxOnly) {
     const months = taxRecords.slice(0, 6).reverse(); // oldest on the left
     const tallest = Math.max(1, ...months.map(m => m.netPayable));
-    const dueReturns = taxRecords.filter(r => r.status === "due");
+    const dueReturns = taxRecords.filter(r => r.status === "due" && !r.running && r.netPayable > 0);
     const monthName = (rec: TaxMonthRecord) => (isBn ? `${rec.monthBn} ${rec.year}` : `${rec.month} ${rec.year}`);
     return (
       <PlainPage>
@@ -520,13 +516,15 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
           <span className="num text-ink">{formatTaka(currentNetVatPayable)}</span>
         </div>
         <div className="flex flex-col gap-3 -mt-2">
-          <BarRow label={<span className="text-ink/55">{isBn ? "VAT a wɔagye" : "Output VAT"}</span>} value={formatTaka(totalSalesVatCollected)} share={100} />
-          <BarRow
-            label={<span className="text-ink/55">{isBn ? "Input VAT a ɛsan ba" : "Input VAT credit"}</span>}
-            value={`−${formatTaka(totalInputVatRebate)}`}
-            share={totalSalesVatCollected > 0 ? (totalInputVatRebate / totalSalesVatCollected) * 100 : 0}
-            light
-          />
+          <BarRow label={<span className="text-ink/55">{isBn ? "VAT a wɔagye" : "Output VAT"}</span>} value={formatTaka(totalSalesVatCollected)} share={totalSalesVatCollected > 0 ? 100 : 0} />
+          {totalInputVatRebate > 0 && (
+            <BarRow
+              label={<span className="text-ink/55">{isBn ? "Input VAT a ɛsan ba" : "Input VAT credit"}</span>}
+              value={`−${formatTaka(totalInputVatRebate)}`}
+              share={totalSalesVatCollected > 0 ? (totalInputVatRebate / totalSalesVatCollected) * 100 : 0}
+              light
+            />
+          )}
         </div>
 
         {dueReturns.length > 0 && (
@@ -597,21 +595,32 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
       {/* ---------------- Sales ---------------- */}
       {activeTab === "sales" && (
         <div className={`${card} overflow-hidden`}>
-          {listHeader(isBn ? "Tɔn" : "Sales", `${isBn ? "Tɔn" : "Sales"} ${tNum(sales.length)}`)}
+          {listHeader(isBn ? "Tɔn" : "Sales", `${isBn ? "Tɔn" : "Sales"} ${tNum(sales.filter(s => !isReturn(s)).length)}`)}
           <div className="divide-y divide-nv-100">
             {(showAllSales ? sales : sales.slice(0, 40)).map(s => (
-              <div key={s.id} className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
+              <button
+                key={s.id}
+                onClick={() => {
+                  setCurrentInvoice(s);
+                  setScreen("invoice");
+                }}
+                className="w-full px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-left hover:bg-nv-50 cursor-pointer"
+              >
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-ink truncate">{s.customer}</div>
                   <div className="text-xs text-ink/50 truncate mt-0.5">
-                    {s.invoiceNo} · {s.date} {s.time} · {paymentLabel(s.paymentMethod)}
+                    {s.invoiceNo} · {s.date} {s.time} · {s.by || paymentLabel(s.paymentMethod)}
                   </div>
                 </div>
                 <div className="text-right flex-shrink-0">
-                  <div className="num text-sm font-bold text-ink">{formatTaka(s.grandTotal)}</div>
-                  {s.discount > 0 && <div className="num text-xs text-ink/45">−{formatTaka(s.discount)}</div>}
+                  <div className={`num text-sm font-bold ${marks.get(s.id) === "all" ? "text-ink/45" : "text-ink"}`}>{formatTaka(s.grandTotal)}</div>
+                  {isReturn(s) || marks.has(s.id) ? (
+                    <div className="text-xs text-ink/50">{returnWord(marks.get(s.id), isBn)}</div>
+                  ) : (
+                    s.discount > 0 && <div className="num text-xs text-ink/45">−{formatTaka(s.discount)}</div>
+                  )}
                 </div>
-              </div>
+              </button>
             ))}
           </div>
           {!showAllSales && sales.length > 40 && (
@@ -621,6 +630,9 @@ export default function Reports({ lang, showPL, showTax }: ReportsProps) {
           )}
         </div>
       )}
+
+      {/* ---------------- Who sold it ---------------- */}
+      {activeTab === "staff" && <StaffSales isBn={isBn} setScreen={setScreen} />}
 
       {/* ---------------- Expenses ---------------- */}
       {activeTab === "expenses" && (
@@ -881,7 +893,7 @@ function PayVatSheet({ month, isBn, onClose, onPaid }: { month: TaxMonthRecord; 
         <>
           <Row label={isBn ? "Tɔn" : "Sales"}>{formatTaka(month.turnover)}</Row>
           <Row label="Output VAT">{formatTaka(month.outputVat)}</Row>
-          <Row label={isBn ? "Input VAT a ɛsan ba" : "Input VAT credit"}>−{formatTaka(month.inputRebate)}</Row>
+          {month.inputRebate > 0 && <Row label={isBn ? "Input VAT a ɛsan ba" : "Input VAT credit"}>−{formatTaka(month.inputRebate)}</Row>}
           <Row label={isBn ? "Ɛsɛ sɛ wotua" : "To pay"} sum end>
             {formatTaka(month.netPayable)}
           </Row>

@@ -158,6 +158,8 @@ interface FieldProps {
   placeholder?: string;
   /** An amount in cedis. */
   money?: boolean;
+  /** A plain number, such as units in stock. */
+  count?: boolean;
   type?: "text" | "tel";
   dot?: Tone;
   autoFocus?: boolean;
@@ -167,7 +169,7 @@ interface FieldProps {
 }
 
 /** One line to type on. */
-export function Field({ label, value, onChange, placeholder, money, type = "text", dot, autoFocus, after, end }: FieldProps) {
+export function Field({ label, value, onChange, placeholder, money, count, type = "text", dot, autoFocus, after, end }: FieldProps) {
   return (
     <div className={`${LINE} ${hair(end)} ${TYPING}`}>
       <label className="flex flex-1 min-w-0 items-center justify-between gap-4 self-stretch cursor-text">
@@ -175,8 +177,8 @@ export function Field({ label, value, onChange, placeholder, money, type = "text
           {dot ? <Dot tone={dot} /> : null}
           {label}
         </span>
-        {money ? (
-          <AmountInput value={value} onChange={onChange} placeholder={placeholder} autoFocus={autoFocus} />
+        {money || count ? (
+          <AmountInput value={value} onChange={onChange} placeholder={placeholder} autoFocus={autoFocus} {...(count ? { unit: "", decimals: 3 } : {})} />
         ) : (
           <input
             type={type}

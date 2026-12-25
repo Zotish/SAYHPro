@@ -1,13 +1,22 @@
 import { useState } from "react";
-import { Search, Download, AlertTriangle, X, RotateCcw, Plus, Minus, ArrowRight, Sparkles, ChevronRight, PackagePlus } from "lucide-react";
+import { ChevronDown, Search, Download, FileUp, X, Plus, Minus, PackagePlus } from "lucide-react";
 import { useApp, Product } from "../context/AppContext";
 import { useBack, useKept } from "../context/Trail";
 import AddStockSheet from "../components/AddStockSheet";
+import { NO_BATCH, batchFits, batchOf, batchText } from "../components/BatchFields";
+import ImportItemsSheet from "../components/ImportItemsSheet";
+import ItemSheet from "../components/ItemSheet";
 import RestockSheet from "../components/RestockSheet";
 import ProductThumb from "../components/ProductThumb";
 import DonutBreakdown from "../components/DonutBreakdown";
 import TitleBar, { BarAdd, BarIcon } from "../components/TitleBar";
 import { toast } from "../components/Toast";
+import { exportItems } from "../utils/itemImport";
+import { downloadBlob } from "../utils/pdf";
+import { daysToExpiry, inSellingOrder, r3, stockStatus, typeExpiry } from "../utils/stock";
+
+/** Batches with a date this near are listed apart. */
+const SOON_DAYS = 60;
 
 interface InventoryProps {
   lang: "en" | "bn";
@@ -15,7 +24,7 @@ interface InventoryProps {
 }
 
 export default function Inventory({ lang, onBack }: InventoryProps) {
-  const { addProduct, products, adjustStock, tNum, formatTaka } = useApp();
+  const { products, batches, adjustStock, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [search, setSearch] = useKept("stock.search", "");
@@ -32,29 +41,21 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
   // The Restock button's sheet: pick the item, see the stock level, save a delivery as a purchase (no camera)
   const [restockOpen, setRestockOpen] = useState(false);
 
-  // New Product — goods with stock, or a service (tailoring, repairs…) with no stock
-  const emptyItem = { type: "goods" as "goods" | "service", name: "", category: "", buyPrice: "", sellPrice: "", stock: "", min: "5", unit: "pcs", packSize: "" };
-  const [newItem, setNewItem] = useState<typeof emptyItem | null>(null);
+  /** The item being changed, or what is known of a new one. */
+  const [itemSheet, setItemSheet] = useState<{ id?: number; start?: { name?: string; barcode?: string; image?: string } } | null>(null);
+  const [importing, setImporting] = useState(false);
+  const openItem = products.find(p => p.id === itemSheet?.id);
   useBack(selectedProduct ? 1 : 0, () => setSelectedProduct(null));
-  useBack(newItem ? 1 : 0, () => setNewItem(null));
-  const handleCreateItem = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newItem || !newItem.name.trim() || !(Number(newItem.sellPrice) > 0)) return;
-    const isService = newItem.type === "service";
-    addProduct({
-      name: newItem.name.trim(),
-      nameBn: newItem.name.trim(),
-      sku: `${(newItem.category || (isService ? "SRV" : "GEN")).slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`,
-      category: newItem.category.trim() || (isService ? "Services" : "General"),
-      buyPrice: Math.max(0, Number(newItem.buyPrice) || 0),
-      sellPrice: Number(newItem.sellPrice),
-      stock: isService ? 0 : Math.max(0, Number(newItem.stock) || 0),
-      min: isService ? 0 : Math.max(0, Number(newItem.min) || 0),
-      unit: isService ? "job" : newItem.unit.trim() || "pcs",
-      type: newItem.type,
-      packSize: !isService && Number(newItem.packSize) > 1 ? Number(newItem.packSize) : undefined,
-    });
-    setNewItem(null);
+
+  // More goods may come in with a batch number and date; those that go out come from one
+  const [adjustBatch, setAdjustBatch] = useState(NO_BATCH);
+  const [fromBatch, setFromBatch] = useState("");
+  const openAdjust = (p: Product) => {
+    setSelectedProduct(p);
+    setAdjustType("in");
+    setAdjustQty("10");
+    setAdjustBatch(NO_BATCH);
+    setFromBatch("");
   };
 
   const totalValue = products.reduce((s, i) => s + i.sellPrice * i.stock, 0);
@@ -91,38 +92,144 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
     const delta = adjustType === "in" ? Number(adjustQty) : -Number(adjustQty);
     const reasonText = adjustReason || (adjustType === "in" ? "Manual Stock Addition" : "Damage / Wastage Write-off");
 
-    adjustStock(selectedProduct.id, delta, reasonText);
+    if (adjustType === "in" && !batchFits(adjustBatch)) return;
+    const { batchNo, expiry } = batchOf(adjustBatch);
+
+    adjustStock(selectedProduct.id, delta, reasonText, adjustType === "in" ? { no: batchNo, expiry } : { id: fromBatch || undefined });
     setSelectedProduct(null);
     setAdjustQty("");
     setAdjustReason("");
   };
 
   const handleExportCSV = () => {
-    const csvRows = [
-      ["ID", "Name", "SKU", "Category", "Buy Price", "Sell Price", "Stock", "Unit", "Valuation"],
-      ...products.map(p => [
-        p.id,
-        p.name,
-        p.sku,
-        p.category,
-        p.buyPrice,
-        p.sellPrice,
-        p.stock,
-        p.unit,
-        p.sellPrice * p.stock,
-      ]),
-    ];
-    const csvContent = "data:text/csv;charset=utf-8," + csvRows.map(e => e.join(",")).join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `HAID_Stock_${Date.now()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
+    downloadBlob(new Blob([exportItems(products)], { type: "text/csv;charset=utf-8" }), `HAID_Stock_${new Date().toISOString().slice(0, 10)}.csv`);
     toast({ type: "success", title: isBn ? "Wɔde CSV akɔ" : "CSV downloaded" });
   };
+
+  // Goods with a date on them that is near or past, first the ones to look at first
+  const now = Date.now();
+  const datedSoon = batches
+    .filter(b => b.qty > 0 && daysToExpiry(b.expiry, now) <= SOON_DAYS)
+    .flatMap(b => {
+      const item = products.find(p => p.id === b.productId);
+      return item ? [{ ...b, item, days: daysToExpiry(b.expiry, now) }] : [];
+    })
+    .sort((a, b) => a.days - b.days);
+  const itemBatches = selectedProduct ? inSellingOrder(batches.filter(b => b.productId === selectedProduct.id && b.qty > 0), now) : [];
+
+  // The sizes and colours of one item stand under one line, opened with a tap
+  const [openGroups, setOpenGroups] = useKept<string[]>("stock.groups", []);
+  const lines: Array<{ key: string; items: Product[] }> = [];
+  const lineOf = new Map<string, number>();
+  filtered.forEach(p => {
+    const at = p.group ? lineOf.get(p.group) : undefined;
+    if (at !== undefined) return lines[at].items.push(p);
+    if (p.group) lineOf.set(p.group, lines.length);
+    lines.push({ key: p.group || String(p.id), items: [p] });
+  });
+  const kindOf = (p: Product) => [p.size, p.colour].filter(Boolean).join(" · ") || (isBn ? p.nameBn : p.name);
+  const groupFacts = (items: Product[]) => {
+    const stock = r3(items.reduce((sum, p) => sum + p.stock, 0));
+    const prices = items.map(p => p.sellPrice);
+    const [low, high] = [Math.min(...prices), Math.max(...prices)];
+    const worst = items.every(p => p.stock <= 0) ? "out-of-stock" : items.some(p => stockStatus(p.stock, p.min) !== "in-stock") ? "low-stock" : "in-stock";
+    const only = (part: "size" | "colour") => items.every(p => (part === "size" ? p.size && !p.colour : p.colour && !p.size));
+    return {
+      name: items[0].groupName || items[0].name,
+      stock,
+      meta: STATUS_META[worst],
+      price: low === high ? formatTaka(low) : `${formatTaka(low)}–${tNum(high)}`,
+      value: items.reduce((sum, p) => sum + p.sellPrice * p.stock, 0),
+      kinds: `${tNum(items.length)} ${only("size") ? (isBn ? "kɛseɛ" : "sizes") : only("colour") ? (isBn ? "kɔla" : "colours") : isBn ? "ahodoɔ" : "kinds"}`,
+      open: !!search.trim() || openGroups.includes(items[0].group!),
+      toggle: () => setOpenGroups(g => (g.includes(items[0].group!) ? g.filter(x => x !== items[0].group) : [...g, items[0].group!])),
+    };
+  };
+
+  /** One item on a phone. `inside` is one size or colour, under the item's own line. */
+  const phoneRow = (p: Product, inside = false) => {
+    const m = p.type === "service" ? null : STATUS_META[p.status as keyof typeof STATUS_META];
+    return (
+      <div key={p.id} className={`pr-3.5 flex items-center gap-3 ${inside ? "pl-[74px] py-2 bg-nv-50/60" : "pl-3.5 py-3"}`}>
+        <button onClick={() => setItemSheet({ id: p.id })} className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer">
+          {inside ? null : (
+            <ProductThumb
+              src={p.image}
+              alt={p.name}
+              className="w-12 h-12 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
+              sizeClass="text-2xl"
+            />
+          )}
+          <span className="block flex-1 min-w-0">
+            <span className={`block text-sm text-ink truncate ${inside ? "" : "font-bold"}`}>{inside ? kindOf(p) : isBn ? p.nameBn : p.name}</span>
+            <span className="flex items-center gap-1.5 mt-1 text-[11px] text-ink/60 min-w-0">
+              {m ? <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${m.dot}`} /> : null}
+              <span className={`num font-semibold flex-shrink-0 ${m ? m.text : "text-ink/70"}`}>
+                {p.type === "service" ? (isBn ? "Adwuma" : "Service") : `${qty(p.stock)} ${isBn ? "aka" : "left"}`}
+              </span>
+              <span className="flex-shrink-0">·</span>
+              <span className="num flex-shrink-0">{formatTaka(p.sellPrice)}</span>
+              {inside ? null : (
+                <>
+                  <span className="flex-shrink-0">·</span>
+                  <span className="truncate">{p.category}</span>
+                </>
+              )}
+            </span>
+          </span>
+        </button>
+        <div className="flex flex-col items-end gap-1 flex-shrink-0">
+          {inside ? null : <span className="num text-sm font-bold text-ink">{formatTaka(Math.round(p.sellPrice * p.stock))}</span>}
+          {p.type === "service" ? null : (
+            <button onClick={() => openAdjust(p)} className="h-7 px-2.5 bg-nv-100 active:bg-nv-200 text-ink rounded-lg text-[11px] font-semibold cursor-pointer">
+              {isBn ? "Siesie" : "Adjust"}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  /** The same on a computer. */
+  const tableRow = (p: Product, inside = false) => (
+    <tr key={p.id} className={`hover:bg-nv-50 transition-fast ${inside ? "bg-nv-50/60" : ""}`}>
+      <td className="px-4 py-3">
+        <button onClick={() => setItemSheet({ id: p.id })} className={`flex items-center gap-3 text-left cursor-pointer ${inside ? "pl-14" : ""}`}>
+          {inside ? null : (
+            <ProductThumb
+              src={p.image}
+              alt={p.name}
+              className="w-11 h-11 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
+              sizeClass="text-2xl"
+            />
+          )}
+          <span className="block">
+            <span className={`block text-ink ${inside ? "" : "font-bold"}`}>{inside ? kindOf(p) : isBn ? p.nameBn : p.name}</span>
+            <span className="block text-[10px] text-ink font-mono">{p.sku}</span>
+          </span>
+        </button>
+      </td>
+      <td className="px-4 py-3 text-xs text-ink">{inside ? "" : p.category}</td>
+      <td className="px-4 py-3">
+        {p.type === "service" ? (
+          <span className="text-xs font-semibold text-ink/60">{isBn ? "Adwuma" : "Service"}</span>
+        ) : (
+          <span className="num font-bold text-sm text-ink">
+            {tNum(p.stock)} {p.unit.split("/")[0]}
+          </span>
+        )}
+      </td>
+      <td className="px-4 py-3 num text-ink">{formatTaka(p.sellPrice)}</td>
+      <td className="px-4 py-3 num font-bold text-ink">{formatTaka(p.sellPrice * p.stock)}</td>
+      <td className="px-4 py-3 text-right">
+        {p.type === "service" ? null : (
+          <button onClick={() => openAdjust(p)} className="px-3 py-1.5 bg-nv-100 hover:bg-em-100 text-ink hover:text-ink rounded-lg text-xs font-semibold transition-fast">
+            {isBn ? "Siesie Nnoɔma Dodoɔ" : "Adjust Stock"}
+          </button>
+        )}
+      </td>
+    </tr>
+  );
 
   return (
     <div className="p-3 sm:p-6 space-y-3 sm:space-y-5 pb-6 lg:pb-8">
@@ -132,6 +239,7 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
           items={[
             { icon: PackagePlus, label: isBn ? "San fa ka ho" : "Restock", onClick: () => setRestockOpen(true) },
             { icon: Plus, label: isBn ? "Adeɛ foforɔ" : "New product", onClick: () => setAddStockFor(null) },
+            { icon: FileUp, label: isBn ? "Fa firi fael mu" : "Import", onClick: () => setImporting(true) },
           ]}
         />
       </TitleBar>
@@ -156,6 +264,13 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
         >
           <Download size={16} />
           {isBn ? "Export" : "Export CSV"}
+        </button>
+        <button
+          onClick={() => setImporting(true)}
+          className="h-9 px-3 flex items-center justify-center gap-1.5 bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink rounded-xl text-sm font-semibold transition-fast cursor-pointer flex-shrink-0 order-1"
+        >
+          <FileUp size={16} />
+          {isBn ? "Fa firi fael mu" : "Import"}
         </button>
       </div>
 
@@ -265,6 +380,48 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
         </div>
       </div>
 
+      {/* Goods whose date is near or past. A shop without dated goods never sees this. */}
+      {datedSoon.length > 0 && (
+        <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden">
+          <div className="flex items-center justify-between px-4 py-3.5 border-b border-nv-100">
+            <h3 className="font-display font-bold text-ink text-sm">{isBn ? "Ɛrebɛsɛe" : "Expiring soon"}</h3>
+            <span className="text-xs font-semibold text-ink/55">
+              {isBn ? "Batch" : "Batches"} {tNum(datedSoon.length)}
+            </span>
+          </div>
+          <div className="divide-y divide-nv-100 overflow-y-auto max-h-72">
+            {datedSoon.map(b => (
+              <div key={b.id} className="px-4 py-3 flex items-center gap-3">
+                <ProductThumb
+                  src={b.item.image}
+                  alt={b.item.name}
+                  className="w-11 h-11 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
+                  sizeClass="text-2xl"
+                />
+                <div className="flex-1 min-w-0">
+                  <div className="font-bold text-sm text-ink truncate">{isBn ? b.item.nameBn : b.item.name}</div>
+                  <div className="num text-[11px] text-ink/60 truncate mt-1">
+                    {batchText(b)} · {qty(b.qty)} {isBn ? "aka" : "left"}
+                  </div>
+                </div>
+                {b.days < 0 ? (
+                  <button
+                    onClick={() => adjustStock(b.productId, -b.qty, "Expired", { id: b.id })}
+                    className="h-9 px-3 flex items-center bg-em-50 hover:bg-em-100 active:bg-em-200 text-em-800 border border-em-200 rounded-lg text-xs font-bold transition-fast whitespace-nowrap flex-shrink-0 cursor-pointer"
+                  >
+                    {isBn ? "Yi fi hɔ" : "Take out"}
+                  </button>
+                ) : (
+                  <span className="num text-xs text-ink/70 whitespace-nowrap flex-shrink-0">
+                    {b.days === 0 ? (isBn ? "ɛnnɛ" : "today") : isBn ? `nna ${tNum(b.days)}` : `${tNum(b.days)} ${b.days === 1 ? "day" : "days"}`}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* All items */}
       <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden">
         <div className="p-3 sm:p-4 border-b border-nv-100 flex flex-col sm:flex-row sm:items-center gap-2.5">
@@ -291,42 +448,40 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
 
         {/* Phone: one aligned row per item */}
         <div className="sm:hidden divide-y divide-nv-100">
-          {filtered.map(p => {
-            const m = p.type === "service" ? null : STATUS_META[p.status as keyof typeof STATUS_META];
+          {lines.map(({ key, items }) => {
+            if (items.length === 1) return phoneRow(items[0]);
+            const g = groupFacts(items);
             return (
-              <div key={p.id} className="px-3.5 py-3 flex items-center gap-3">
-                <ProductThumb
-                  src={p.image}
-                  alt={p.name}
-                  className="w-12 h-12 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
-                  sizeClass="text-2xl"
-                />
-                <div className="flex-1 min-w-0">
-                  <div className="font-bold text-sm text-ink truncate">{isBn ? p.nameBn : p.name}</div>
-                  <div className="flex items-center gap-1.5 mt-1 text-[11px] text-ink/60 min-w-0">
-                    {m ? <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${m.dot}`} /> : null}
-                    <span className={`num font-semibold flex-shrink-0 ${m ? m.text : "text-ink/70"}`}>
-                      {p.type === "service" ? (isBn ? "Adwuma" : "Service") : `${qty(p.stock)} ${isBn ? "aka" : "left"}`}
+              <div key={key}>
+                <button onClick={g.toggle} aria-expanded={g.open} className="w-full px-3.5 py-3 flex items-center gap-3 text-left cursor-pointer">
+                  <ProductThumb
+                    src={items.find(p => p.image)?.image}
+                    alt={g.name}
+                    className="w-12 h-12 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
+                    sizeClass="text-2xl"
+                  />
+                  <span className="block flex-1 min-w-0">
+                    <span className="block font-bold text-sm text-ink truncate">{g.name}</span>
+                    <span className="flex items-center gap-1.5 mt-1 text-[11px] text-ink/60 min-w-0">
+                      <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${g.meta.dot}`} />
+                      <span className={`num font-semibold flex-shrink-0 ${g.meta.text}`}>
+                        {qty(g.stock)} {isBn ? "aka" : "left"}
+                      </span>
+                      <span className="flex-shrink-0">·</span>
+                      <span className="num flex-shrink-0">{g.price}</span>
+                      <span className="flex-shrink-0">·</span>
+                      <span className="truncate">{items[0].category}</span>
                     </span>
-                    <span className="flex-shrink-0">·</span>
-                    <span className="num flex-shrink-0">{formatTaka(p.sellPrice)}</span>
-                    <span className="flex-shrink-0">·</span>
-                    <span className="truncate">{p.category}</span>
-                  </div>
-                </div>
-                <div className="flex flex-col items-end gap-1 flex-shrink-0">
-                  <span className="num text-sm font-bold text-ink">{formatTaka(Math.round(p.sellPrice * p.stock))}</span>
-                  <button
-                    onClick={() => {
-                      setSelectedProduct(p);
-                      setAdjustType("in");
-                      setAdjustQty("10");
-                    }}
-                    className="h-7 px-2.5 bg-nv-100 active:bg-nv-200 text-ink rounded-lg text-[11px] font-semibold cursor-pointer"
-                  >
-                    {isBn ? "Siesie" : "Adjust"}
-                  </button>
-                </div>
+                  </span>
+                  <span className="flex flex-col items-end gap-1 flex-shrink-0">
+                    <span className="num text-sm font-bold text-ink">{formatTaka(Math.round(g.value))}</span>
+                    <span className="num h-7 flex items-center gap-1 text-[11px] font-semibold text-ink/70">
+                      {g.kinds}
+                      <ChevronDown size={14} className={`transition-transform ${g.open ? "rotate-180" : ""}`} />
+                    </span>
+                  </span>
+                </button>
+                {g.open ? <div className="divide-y divide-nv-100 border-t border-nv-100">{items.map(p => phoneRow(p, true))}</div> : null}
               </div>
             );
           })}
@@ -348,48 +503,41 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
               </tr>
             </thead>
             <tbody className="divide-y divide-nv-100">
-              {filtered.map(p => (
-                <tr key={p.id} className="hover:bg-nv-50 transition-fast">
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-3">
-                      <ProductThumb
-                        src={p.image}
-                        alt={p.name}
-                        className="w-11 h-11 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
-                        sizeClass="text-2xl"
-                      />
-                      <div>
-                        <div className="font-bold text-ink">{isBn ? p.nameBn : p.name}</div>
-                        <div className="text-[10px] text-ink font-mono">{p.sku}</div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-xs text-ink">{p.category}</td>
-                  <td className="px-4 py-3">
-                    {p.type === "service" ? (
-                      <span className="text-xs font-semibold text-ink/60">{isBn ? "Adwuma" : "Service"}</span>
-                    ) : (
+              {lines.flatMap(({ key, items }) => {
+                if (items.length === 1) return [tableRow(items[0])];
+                const g = groupFacts(items);
+                return [
+                  <tr key={key} className="hover:bg-nv-50 transition-fast">
+                    <td className="px-4 py-3">
+                      <button onClick={g.toggle} aria-expanded={g.open} className="flex items-center gap-3 text-left cursor-pointer">
+                        <ProductThumb
+                          src={items.find(p => p.image)?.image}
+                          alt={g.name}
+                          className="w-11 h-11 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
+                          sizeClass="text-2xl"
+                        />
+                        <span className="block">
+                          <span className="block font-bold text-ink">{g.name}</span>
+                          <span className="num flex items-center gap-1 text-[11px] text-ink/60">
+                            {g.kinds}
+                            <ChevronDown size={13} className={`transition-transform ${g.open ? "rotate-180" : ""}`} />
+                          </span>
+                        </span>
+                      </button>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-ink">{items[0].category}</td>
+                    <td className="px-4 py-3">
                       <span className="num font-bold text-sm text-ink">
-                        {tNum(p.stock)} {p.unit.split("/")[0]}
+                        {qty(g.stock)} {items[0].unit.split("/")[0]}
                       </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 num text-ink">{formatTaka(p.sellPrice)}</td>
-                  <td className="px-4 py-3 num font-bold text-ink">{formatTaka(p.sellPrice * p.stock)}</td>
-                  <td className="px-4 py-3 text-right">
-                    <button
-                      onClick={() => {
-                        setSelectedProduct(p);
-                        setAdjustType("in");
-                        setAdjustQty("10");
-                      }}
-                      className="px-3 py-1.5 bg-nv-100 hover:bg-em-100 text-ink hover:text-ink rounded-lg text-xs font-semibold transition-fast"
-                    >
-                      {isBn ? "Siesie Nnoɔma Dodoɔ" : "Adjust Stock"}
-                    </button>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="px-4 py-3 num text-ink">{g.price}</td>
+                    <td className="px-4 py-3 num font-bold text-ink">{formatTaka(g.value)}</td>
+                    <td />
+                  </tr>,
+                  ...(g.open ? items.map(p => tableRow(p, true)) : []),
+                ];
+              })}
             </tbody>
           </table>
         </div>
@@ -455,6 +603,43 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
                 />
               </div>
 
+              {adjustType === "in" ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block">
+                    <span className="block font-medium text-ink mb-1">{isBn ? "Batch nɔma" : "Batch no."}</span>
+                    <input
+                      value={adjustBatch.no}
+                      onChange={e => setAdjustBatch(b => ({ ...b, no: e.target.value }))}
+                      placeholder="A12"
+                      className="w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="block font-medium text-ink mb-1">{isBn ? "Ɛbɛsɛe" : "Expires"}</span>
+                    <input
+                      inputMode="tel"
+                      value={adjustBatch.expiry}
+                      onChange={e => setAdjustBatch(b => ({ ...b, expiry: typeExpiry(e.target.value) }))}
+                      placeholder="06/27"
+                      aria-invalid={!batchFits(adjustBatch)}
+                      className="num w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500"
+                    />
+                  </label>
+                </div>
+              ) : itemBatches.length > 0 ? (
+                <label className="block">
+                  <span className="block font-medium text-ink mb-1">Batch</span>
+                  <select value={fromBatch} onChange={e => setFromBatch(e.target.value)} className="w-full border border-nv-200 rounded-xl px-3 py-2 bg-white focus:border-em-500 cursor-pointer">
+                    <option value="">{isBn ? "Biara" : "Any"}</option>
+                    {itemBatches.map(b => (
+                      <option key={b.id} value={b.id}>
+                        {batchText(b)} ({qty(b.qty)})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+
               <div>
                 <label className="block font-medium text-ink mb-1">{isBn ? "Nteaseɛ / Nsɛm" : "Reason / Note"}</label>
                 <input
@@ -486,98 +671,31 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
         </div>
       )}
 
-      {/* New item modal */}
-      {newItem && (
-        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs">
-          <form onSubmit={handleCreateItem} className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-nv-200 p-5 space-y-3 text-xs sm:text-sm max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-2 border-b border-nv-100">
-              <h3 className="font-bold text-ink text-base">{isBn ? "Adeɛ foforɔ" : "New Product"}</h3>
-              <button type="button" onClick={() => setNewItem(null)} className="text-ink cursor-pointer" aria-label="Close">
-                <X size={18} />
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {(["goods", "service"] as const).map(t => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setNewItem({ ...newItem, type: t })}
-                  className={`py-2 rounded-xl border text-xs cursor-pointer ${newItem.type === t ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"}`}
-                >
-                  {t === "goods" ? (isBn ? "Nnoɔma (akorae)" : "Goods (with stock)") : isBn ? "Adwuma / Service" : "Service (no stock)"}
-                </button>
-              ))}
-            </div>
-            {newItem.type === "service" && (
-              <p className="text-[11px] text-ink/60">
-                {isBn ? "Sɛ: ntoma pam, kar siesie, ti twa." : "For artisans: tailoring, repairs, haircuts, labour. Sold in POS without stock."}
-              </p>
-            )}
-            <label className="block">
-              <span className="block font-medium text-ink mb-1">{isBn ? "Din" : "Name"} *</span>
-              <input required value={newItem.name} onChange={e => setNewItem({ ...newItem, name: e.target.value })} className="w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500" />
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <label className="block">
-                <span className="block font-medium text-ink mb-1">{isBn ? "Nkyekyɛmu" : "Category"}</span>
-                <input
-                  list="inv-categories"
-                  value={newItem.category}
-                  onChange={e => setNewItem({ ...newItem, category: e.target.value })}
-                  placeholder={newItem.type === "service" ? "Services" : "Grocery"}
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500"
-                />
-                <datalist id="inv-categories">
-                  {Array.from(new Set(products.map(p => p.category))).map(c => (
-                    <option key={c} value={c} />
-                  ))}
-                </datalist>
-              </label>
-              {newItem.type === "goods" && (
-                <label className="block">
-                  <span className="block font-medium text-ink mb-1">{isBn ? "Unit" : "Unit"}</span>
-                  <input value={newItem.unit} onChange={e => setNewItem({ ...newItem, unit: e.target.value })} placeholder="pcs, kg, tin" className="w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500" />
-                </label>
-              )}
-              <label className="block">
-                <span className="block font-medium text-ink mb-1">{newItem.type === "service" ? (isBn ? "Ka (₵)" : "Your cost (₵)") : isBn ? "Tɔ boɔ (₵)" : "Buying price (₵)"}</span>
-                <input type="number" min="0" step="any" value={newItem.buyPrice} onChange={e => setNewItem({ ...newItem, buyPrice: e.target.value })} className="num w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500" />
-              </label>
-              <label className="block">
-                <span className="block font-medium text-ink mb-1">{isBn ? "Tɔn boɔ (₵)" : "Selling price (₵)"} *</span>
-                <input required type="number" min="0.01" step="any" value={newItem.sellPrice} onChange={e => setNewItem({ ...newItem, sellPrice: e.target.value })} className="num w-full border border-nv-200 rounded-xl px-3 py-2 font-bold focus:border-em-500" />
-              </label>
-              {newItem.type === "goods" && (
-                <>
-                  <label className="block">
-                    <span className="block font-medium text-ink mb-1">{isBn ? "Akorae seesei" : "Stock now"}</span>
-                    <input type="number" min="0" step="any" value={newItem.stock} onChange={e => setNewItem({ ...newItem, stock: e.target.value })} className="num w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500" />
-                  </label>
-                  <label className="block">
-                    <span className="block font-medium text-ink mb-1">{isBn ? "Kɔkɔbɔ wɔ" : "Low-stock alert at"}</span>
-                    <input type="number" min="0" value={newItem.min} onChange={e => setNewItem({ ...newItem, min: e.target.value })} className="num w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500" />
-                  </label>
-                  <label className="block col-span-2">
-                    <span className="block font-medium text-ink mb-1">{isBn ? "Bɔkiso mu dodoɔ (wɔ holesela)" : "Units per wholesale pack (optional)"}</span>
-                    <input type="number" min="1" value={newItem.packSize} onChange={e => setNewItem({ ...newItem, packSize: e.target.value })} placeholder="e.g. 48 tins per carton" className="num w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500" />
-                  </label>
-                </>
-              )}
-            </div>
-            <div className="flex gap-2 pt-1">
-              <button type="button" onClick={() => setNewItem(null)} className="flex-1 py-2.5 border border-nv-200 rounded-xl font-semibold text-ink hover:bg-nv-50 cursor-pointer">
-                {isBn ? "Gyae" : "Cancel"}
-              </button>
-              <button type="submit" className="flex-1 py-2.5 bg-em-600 hover:bg-em-700 text-white rounded-xl font-bold cursor-pointer">
-                {isBn ? "Kora" : "Save item"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      {itemSheet && (!itemSheet.id || openItem) ? (
+        <ItemSheet
+          key={itemSheet.id ?? "new"}
+          isBn={isBn}
+          item={openItem}
+          start={itemSheet.start}
+          onClose={() => setItemSheet(null)}
+          onAdjust={p => {
+            setItemSheet(null);
+            openAdjust(p);
+          }}
+        />
+      ) : null}
+      {importing ? <ImportItemsSheet isBn={isBn} onClose={() => setImporting(false)} /> : null}
 
       {/* Restock — opened by the green Restock button */}
-      <RestockSheet isOpen={restockOpen} onClose={() => setRestockOpen(false)} lang={lang} />
+      <RestockSheet
+        isOpen={restockOpen}
+        onClose={() => setRestockOpen(false)}
+        lang={lang}
+        onNewItem={name => {
+          setRestockOpen(false);
+          setItemSheet({ start: { name } });
+        }}
+      />
 
       {/* Add stock — pick an item (search / barcode), enter quantity, confirm */}
       <AddStockSheet
@@ -585,6 +703,10 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
         onClose={() => setAddStockFor(undefined)}
         lang={lang}
         initialProductId={addStockFor ?? null}
+        onNewItem={start => {
+          setAddStockFor(undefined);
+          setItemSheet({ start });
+        }}
       />
     </div>
   );

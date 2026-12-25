@@ -259,6 +259,7 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
             ["Shop expenses paid", -cf.expensesPaid],
             ["VAT paid", -cf.vatPaid],
             ["Loan interest", -cf.interestPaid],
+            ["Drawer short or over", cf.drawerDiff],
             ["Net cash from operating", cf.operating],
             ["INVESTING", ""],
             ["Equipment bought", -cf.equipmentBought],
@@ -293,6 +294,7 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
           ["Loan interest", -pl.loanInterest],
           ["Bad debts", -pl.badDebts],
           ["Loss on equipment sold", -pl.assetLoss],
+          ["Drawer short or over", -pl.drawerShort],
           ["Total expenses", -pl.totalExpenses],
           ["Net profit", pl.netProfit],
           ["Owner drawings (family & personal)", -pl.drawings],
@@ -434,6 +436,7 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
     ...(pl.loanInterest > 0 ? [{ label: isBn ? "Bosea so mfɛntom" : "Loan interest", amount: pl.loanInterest, unpaid: 0 }] : []),
     ...(pl.badDebts > 0 ? [{ label: isBn ? "Aka a ɛrentua" : "Bad debts", amount: pl.badDebts, unpaid: 0 }] : []),
     ...(pl.assetLoss > 0 ? [{ label: isBn ? "Adwinnadeɛ tɔn nkogu" : "Loss on equipment sold", amount: pl.assetLoss, unpaid: 0 }] : []),
+    ...(pl.drawerShort > 0 ? [{ label: isBn ? "Sika adaka no asua" : "Drawer short", amount: pl.drawerShort, unpaid: 0 }] : []),
   ]
     .filter(e => e.amount > 0.005)
     .sort((x, y) => y.amount - x.amount);
@@ -477,8 +480,9 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
   };
 
   // Cash flow: everything that came in, and everything that went out
-  const moneyIn = cf.fromCustomers + cf.otherIncome + cf.equipmentSold + cf.ownerIn + cf.loansIn;
-  const moneyOut = cf.toSuppliers + cf.expensesPaid + cf.vatPaid + cf.interestPaid + cf.equipmentBought + cf.ownerOut + cf.loansRepaid;
+  const moneyIn = cf.fromCustomers + cf.otherIncome + cf.equipmentSold + cf.ownerIn + cf.loansIn + Math.max(0, cf.drawerDiff);
+  const moneyOut =
+    cf.toSuppliers + cf.expensesPaid + cf.vatPaid + cf.interestPaid + cf.equipmentBought + cf.ownerOut + cf.loansRepaid + Math.max(0, -cf.drawerDiff);
 
   return (
     <div className="space-y-5">
@@ -654,6 +658,9 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
                     { l: isBn ? "Dukan ka" : "Shop expenses", v: -cf.expensesPaid },
                     { l: isBn ? "VAT a wotuaeɛ" : "VAT paid", v: -cf.vatPaid },
                     { l: isBn ? "Bosea so mfɛntom" : "Loan interest", v: -cf.interestPaid },
+                    ...(cf.drawerDiff
+                      ? [{ l: cf.drawerDiff > 0 ? (isBn ? "Sika adaka no aboro so" : "Drawer over") : isBn ? "Sika adaka no asua" : "Drawer short", v: cf.drawerDiff }]
+                      : []),
                   ],
                 },
                 {
@@ -743,6 +750,8 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
             {pl.loanInterest > 0 && row(isBn ? "Bosea so mfɛntom" : "Loan interest", less(pl.loanInterest), { muted: true })}
             {pl.badDebts > 0 && row(isBn ? "Aka a ɛrentua" : "Bad debts", less(pl.badDebts), { muted: true })}
             {pl.assetLoss > 0 && row(isBn ? "Adwinnadeɛ tɔn nkogu" : "Loss on equipment sold", less(pl.assetLoss), { muted: true })}
+            {pl.drawerShort !== 0 &&
+              row(pl.drawerShort > 0 ? (isBn ? "Sika adaka no asua" : "Drawer short") : isBn ? "Sika adaka no aboro so" : "Drawer over", less(pl.drawerShort), { muted: true })}
             {pl.totalExpenses === 0 && <p className="text-sm text-ink/50 py-2.5">{isBn ? "Ka biara nni hɔ" : "No expenses in this period"}</p>}
             {row(isBn ? "Ka nyinaa" : "Total expenses", less(pl.totalExpenses), { total: true })}
           </div>

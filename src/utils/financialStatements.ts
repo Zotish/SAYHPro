@@ -64,12 +64,14 @@ export type LedgerKind =
   /** Equipment sold (amount is the money received). */
   | "asset_sold"
   /** VAT paid to GRA. */
-  | "vat_paid";
+  | "vat_paid"
+  /** The cash counted in the drawer against the records. Signed (+ is more than expected). */
+  | "drawer_diff";
 
 export interface LedgerEntry {
   id: string;
   kind: LedgerKind;
-  /** Positive, except "stock_adjust" and "opening_adjust", which are signed (+ raises what the business is worth). */
+  /** Positive, except "stock_adjust", "opening_adjust" and "drawer_diff", which are signed (+ raises what the business is worth). */
   amount: number;
   /** ISO timestamp. */
   at: string;
@@ -104,6 +106,8 @@ export interface BooksData {
     cogs?: number;
     /** Lines whose cost was not known when the sale was booked. */
     costMissing?: number;
+    /** Goods that came back: the sale they came from. Its amounts are below zero. */
+    returnOf?: string;
     tax?: { total: number } | null;
     items: Array<{ qty: number; price: number; buyPrice?: number | null; freeQty?: number }>;
   }>;
@@ -209,6 +213,8 @@ export interface ProfitAndLoss {
   badDebts: number;
   /** Equipment sold below its value. */
   assetLoss: number;
+  /** Cash missing from the drawer when it was counted, net (negative = there was more). */
+  drawerShort: number;
   totalExpenses: number;
   netProfit: number;
   /** Family & personal spending: the owner's money, not a business cost. */
@@ -232,6 +238,7 @@ export function buildProfitAndLoss(data: BooksData, range: DateRange | null = nu
   const purchasesExpensed = ledgerSum(data, "purchase_expensed", range);
   const loanInterest = ledgerSum(data, "loan_interest", range);
   const badDebts = ledgerSum(data, "bad_debt", range);
+  const drawerShort = -ledgerSum(data, "drawer_diff", range);
 
   // Expenses count in the period they belong to, paid or not (accrual basis)
   const periodExpenses = data.expenses.filter(e => inRange(recordTime(e), range));
@@ -267,7 +274,7 @@ export function buildProfitAndLoss(data: BooksData, range: DateRange | null = nu
   const income = sales + creditGiven + otherIncome + assetGain;
   const costOfSales = costOfGoods + stockLosses + purchasesExpensed;
   const grossProfit = income - costOfSales;
-  const totalExpenses = shopExpenses + depreciation + loanInterest + badDebts + assetLoss;
+  const totalExpenses = shopExpenses + depreciation + loanInterest + badDebts + assetLoss + drawerShort;
   const netProfit = grossProfit - totalExpenses;
 
   return {
@@ -290,11 +297,13 @@ export function buildProfitAndLoss(data: BooksData, range: DateRange | null = nu
     loanInterest: r2(loanInterest),
     badDebts: r2(badDebts),
     assetLoss: r2(assetLoss),
+    drawerShort: r2(drawerShort),
     totalExpenses: r2(totalExpenses),
     netProfit: r2(netProfit),
     drawings: r2(drawings),
     retained: r2(netProfit - drawings),
-    salesCount: inPeriod.length,
+    // Goods that came back lower the sales; they are not a sale of their own
+    salesCount: inPeriod.filter(s => !s.returnOf).length,
     linesWithoutCost: sum(inPeriod, s => s.costMissing ?? (typeof s.cogs === "number" ? 0 : saleLinesWithoutCost(s))),
   };
 }
@@ -401,7 +410,8 @@ function rawNetProfit(data: BooksData, now: number): number {
     ledgerSum(data, "purchase_expensed", null) +
     sum(data.expenses.filter(e => !isNonOperationalExpense(e)), e => e.amount) +
     ledgerSum(data, "loan_interest", null) +
-    ledgerSum(data, "bad_debt", null);
+    ledgerSum(data, "bad_debt", null) -
+    ledgerSum(data, "drawer_diff", null);
   let equipment = 0;
   data.fixedAssets.forEach(a => {
     const sold = parseDateValue(a.soldAt);
@@ -499,6 +509,8 @@ export interface CashFlow {
   expensesPaid: number;
   vatPaid: number;
   interestPaid: number;
+  /** Cash found over (+) or short (−) when the drawer was counted. */
+  drawerDiff: number;
   operating: number;
   // Investing: equipment
   equipmentBought: number;
@@ -528,6 +540,7 @@ function cashMovements(data: BooksData, range: DateRange | null) {
     expensesPaid: sum(paidExpenses.filter(e => !isNonOperationalExpense(e)), e => e.amount),
     vatPaid: ledgerSum(data, "vat_paid", range),
     interestPaid: ledgerSum(data, "loan_interest", range),
+    drawerDiff: ledgerSum(data, "drawer_diff", range),
     equipmentBought: ledgerSum(data, "asset_bought", range),
     equipmentSold: ledgerSum(data, "asset_sold", range),
     ownerIn: ledgerSum(data, "capital_in", range),
@@ -538,7 +551,7 @@ function cashMovements(data: BooksData, range: DateRange | null) {
 }
 
 const netOf = (m: ReturnType<typeof cashMovements>) =>
-  m.fromCustomers + m.otherIncome - m.toSuppliers - m.expensesPaid - m.vatPaid - m.interestPaid -
+  m.fromCustomers + m.otherIncome - m.toSuppliers - m.expensesPaid - m.vatPaid - m.interestPaid + m.drawerDiff -
   m.equipmentBought + m.equipmentSold +
   m.ownerIn - m.ownerOut + m.loansIn - m.loansRepaid;
 
@@ -548,7 +561,7 @@ export function buildCashFlow(data: BooksData, asked: DateRange | null = null, n
   const cut = !isNaN(opened) && (!asked || asked.start < opened);
   const range: DateRange | null = cut ? { start: opened, end: Math.max(opened, asked ? asked.end : Infinity) } : asked;
   const m = cashMovements(data, range);
-  const operating = m.fromCustomers + m.otherIncome - m.toSuppliers - m.expensesPaid - m.vatPaid - m.interestPaid;
+  const operating = m.fromCustomers + m.otherIncome - m.toSuppliers - m.expensesPaid - m.vatPaid - m.interestPaid + m.drawerDiff;
   const investing = m.equipmentSold - m.equipmentBought;
   const financing = m.ownerIn - m.ownerOut + m.loansIn - m.loansRepaid;
   const netChange = operating + investing + financing;
@@ -566,6 +579,7 @@ export function buildCashFlow(data: BooksData, asked: DateRange | null = null, n
     expensesPaid: r2(m.expensesPaid),
     vatPaid: r2(m.vatPaid),
     interestPaid: r2(m.interestPaid),
+    drawerDiff: r2(m.drawerDiff),
     operating: r2(operating),
     equipmentBought: r2(m.equipmentBought),
     equipmentSold: r2(m.equipmentSold),

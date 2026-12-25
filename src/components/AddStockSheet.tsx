@@ -5,6 +5,8 @@ import {
 } from "lucide-react";
 import { useApp, Product } from "../context/AppContext";
 import { useBack } from "../context/Trail";
+import { smallPhoto } from "../utils/photo";
+import BatchFields, { NO_BATCH, batchFits, batchOf } from "./BatchFields";
 import ProductThumb from "./ProductThumb";
 import {
   barcodeDetectorAvailable, detectBarcode, matchBarcode, matchProductsFromText, readLabelText, warmUpLabelReader, ProductMatch,
@@ -16,6 +18,8 @@ interface AddStockSheetProps {
   lang: "en" | "bn";
   /** Open straight on the quantity step for this product (e.g. from a low-stock row). */
   initialProductId?: number | null;
+  /** The item is not on the list yet: opens the sheet for a new one, with what is known of it. */
+  onNewItem?: (start: { name?: string; barcode?: string; image?: string }) => void;
 }
 
 type Reason = "purchase" | "return" | "correction";
@@ -53,13 +57,14 @@ function toCanvas(source: HTMLVideoElement | HTMLImageElement): HTMLCanvasElemen
 }
 
 /**
- * Add stock to an item you already sell. Opens on the camera: a barcode is
- * picked up live, or capture/upload a photo and the label text is read (AI
- * OCR) and matched to your items. You confirm the match, enter how many
- * arrived, and see the new stock level before saving. Search by name is
- * always one tap away.
+ * An item that came in. Opens on the camera: a barcode is picked up live, or
+ * capture/upload a photo and the label text is read (AI OCR) and matched to
+ * your items. You confirm the match, enter how many arrived, and see the new
+ * stock level before saving. Search by name is always one tap away. When the
+ * item is not on the list yet, it goes on to the sheet for a new one with the
+ * code or the photo already filled in.
  */
-export default function AddStockSheet({ isOpen, onClose, lang, initialProductId = null }: AddStockSheetProps) {
+export default function AddStockSheet({ isOpen, onClose, lang, initialProductId = null, onNewItem }: AddStockSheetProps) {
   const { products, adjustStock, tNum } = useApp();
   const isBn = lang === "bn";
 
@@ -71,6 +76,9 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
   const [query, setQuery] = useState("");
   const [qty, setQty] = useState("");
   const [reason, setReason] = useState<Reason>("purchase");
+  const [batch, setBatch] = useState(NO_BATCH);
+  /** A barcode the camera sees that no item has. */
+  const [unknown, setUnknown] = useState("");
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -85,6 +93,7 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
     setProductId(p.id);
     setFoundVia(via);
     setQty(String(defaultQty(p)));
+    setBatch(NO_BATCH);
   };
 
   // Reset every time the sheet opens
@@ -94,6 +103,8 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
     setScan({ status: "live" });
     setQuery("");
     setReason("purchase");
+    setBatch(NO_BATCH);
+    setUnknown("");
     setFoundVia(null);
     setProductId(initialProductId);
     if (initialProductId == null) warmUpLabelReader();
@@ -141,6 +152,7 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
                 choose(hit.product, "barcode");
                 return;
               }
+              if (code && !cancelled) setUnknown(code);
             }
             timer = window.setTimeout(tick, 400);
           };
@@ -164,6 +176,7 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
   const analyse = async (canvas: HTMLCanvasElement) => {
     const photo = canvas.toDataURL("image/jpeg", 0.85);
     setScan({ status: "reading", photo, pct: 0 });
+    setUnknown("");
 
     const code = await detectBarcode(canvas);
     const byCode = code ? matchBarcode(code, goods) : null;
@@ -171,6 +184,7 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
       choose(byCode.product, "barcode");
       return;
     }
+    setUnknown(code || "");
 
     try {
       const text = await readLabelText(canvas, pct => setScan(s => (s.status === "reading" ? { ...s, pct } : s)));
@@ -218,9 +232,13 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
   const confirm = () => {
     if (!product || amount <= 0) return;
     const r = REASONS.find(x => x.id === reason)!;
-    adjustStock(product.id, amount, foundVia ? `${r.note} (scanned)` : r.note);
+    const { batchNo, expiry } = batchOf(batch);
+    adjustStock(product.id, amount, foundVia ? `${r.note} (scanned)` : r.note, { no: batchNo, expiry });
     onClose();
   };
+  /** On to the sheet for a new item, with the photo made small enough to keep. */
+  const newItem = async (photo?: string) => onNewItem?.({ barcode: unknown || undefined, name: query.trim() || undefined, image: photo ? (await smallPhoto(photo)) || undefined : undefined });
+  const title = initialProductId ? (isBn ? "San fa ka ho" : "Restock") : isBn ? "Adeɛ foforɔ" : "New product";
 
   const back = () => {
     if (product) {
@@ -249,7 +267,7 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={isBn ? "San fa ka ho" : "Restock"}
+        aria-label={title}
         onClick={e => e.stopPropagation()}
         className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[94vh] sm:max-h-[88vh] pb-[env(safe-area-inset-bottom)]"
       >
@@ -270,7 +288,7 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
             </button>
           )}
           <div className="flex-1 min-w-0">
-            <h2 className="font-display font-bold text-base text-ink">{isBn ? "San fa ka ho" : "Restock"}</h2>
+            <h2 className="font-display font-bold text-base text-ink">{title}</h2>
           </div>
           <button
             onClick={onClose}
@@ -377,6 +395,15 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
                 </button>
               </div>
             )}
+            {scan.status === "live" && onNewItem && (
+              <button
+                onClick={() => newItem()}
+                className="w-full h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 flex items-center justify-center gap-1.5 min-w-0 px-3 cursor-pointer"
+              >
+                <Plus size={16} className="flex-shrink-0" />
+                <span className="num truncate">{unknown ? (isBn ? `Fa ${unknown} ka ho` : `Add ${unknown}`) : isBn ? "Kyerɛw" : "Type it in"}</span>
+              </button>
+            )}
 
             {scan.status === "matches" && (
               <div className="space-y-3">
@@ -437,7 +464,7 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
                     {scan.message ||
                       (isBn
                         ? "Ma ne din no nna hɔ pefee wɔ hann mu, anaa hwehwɛ ne din."
-                        : "Keep the brand name clear and well lit, or find it by name. Items you haven't added yet need “New Product” first.")}
+                        : "Find it by name, or add it as a new product.")}
                   </p>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -449,11 +476,19 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
                   </button>
                   <button
                     onClick={() => setStep("list")}
-                    className="h-11 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Search size={15} /> {isBn ? "Hwehwɛ din" : "Search by name"}
                   </button>
                 </div>
+                {onNewItem && (
+                  <button
+                    onClick={() => newItem(scan.photo)}
+                    className="w-full h-11 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus size={16} /> {isBn ? "Adeɛ foforɔ" : "Add as new product"}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -473,8 +508,17 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
               </div>
             </div>
             <div className="flex-1 overflow-y-auto px-2 sm:px-3 pb-3">
+              {onNewItem && (
+                <button onClick={() => newItem()} className="w-full flex items-center gap-3 px-2.5 py-2.5 rounded-xl hover:bg-nv-50 active:bg-nv-100 text-left cursor-pointer">
+                  <span className="w-11 h-11 rounded-xl border border-nv-200/70 flex items-center justify-center text-em-700 flex-shrink-0">
+                    <Plus size={20} />
+                  </span>
+                  <span className="flex-1 min-w-0 text-sm font-semibold text-ink truncate">{query.trim() || (isBn ? "Adeɛ foforɔ" : "New product")}</span>
+                  <ChevronRight size={16} className="text-ink/40 flex-shrink-0" />
+                </button>
+              )}
               {list.length === 0 ? (
-                <div className="py-12 text-center text-sm text-ink/55">{isBn ? "Biribiara nni hɔ." : "No items match your search."}</div>
+                onNewItem ? null : <div className="py-12 text-center text-sm text-ink/55">{isBn ? "Biribiara nni hɔ." : "No items match your search."}</div>
               ) : (
                 list.map(p => (
                   <button
@@ -609,6 +653,10 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
                 </div>
               </div>
 
+              <div className="border-t border-nv-100">
+                <BatchFields key={product.id} value={batch} onChange={setBatch} isBn={isBn} end />
+              </div>
+
               {/* Before → after */}
               <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 p-3.5 rounded-2xl bg-nv-50 border border-nv-200">
                 <div>
@@ -637,7 +685,7 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
               </button>
               <button
                 onClick={confirm}
-                disabled={amount <= 0}
+                disabled={amount <= 0 || !batchFits(batch)}
                 className="flex-1 h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
               >
                 <PackageCheck size={18} />

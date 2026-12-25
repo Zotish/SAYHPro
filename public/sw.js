@@ -1,4 +1,4 @@
-const CACHE_NAME = 'haid-pwa-v12';
+const CACHE_NAME = 'haid-pwa-v13';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -42,6 +42,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (/^\/(@vite|@react-refresh|src\/|node_modules\/)/.test(url.pathname)) {
+    return;
+  }
+  // The cloud always answers itself: a kept answer would be an old one
+  if (url.pathname.startsWith('/api/')) {
     return;
   }
 

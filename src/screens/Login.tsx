@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, Delete, Eye, EyeOff, Fingerprint } from "lucide-react";
+import { ChevronLeft, Eye, EyeOff, Fingerprint } from "lucide-react";
+import Keypad from "../components/Keypad";
 import {
   type PasskeyResult,
   MIN_PASSWORD,
@@ -15,20 +16,26 @@ import {
   sendCode,
   verifyCode,
 } from "../utils/auth";
+import { hasAccount, inCloud, join, problemOf, recover, signIn, signUp } from "../sync/cloud";
+import { cloudWords } from "../utils/cloudWords";
+import { firstIsFree } from "../utils/shops";
 import { useBack } from "../context/Trail";
 
 interface LoginProps {
   lang: "en" | "bn";
-  /** Is this number already registered? */
+  /** Does this number open a shop on this phone? */
   isKnown: (phone: string) => boolean;
   /** Number last used on this device: opens straight on its login. */
   initialPhone?: string | null;
+  /** Opened from a link the owner showed: the code in it lets this phone into the shop. */
+  joinCode?: string;
   /** Called once the user has proved who they are. */
   onVerified: (phone: string) => void;
 }
 
-type Step = "phone" | "code" | "password" | "create" | "passkey";
-type CodeFor = "signup" | "reset" | "setup";
+type Step = "phone" | "code" | "password" | "create" | "passkey" | "recover" | "join";
+/** What the new password is for. "recover": the number has an account in the cloud, so its recovery code is asked instead of an SMS. */
+type CodeFor = "signup" | "reset" | "setup" | "recover";
 
 const RESEND_SECONDS = 30;
 const btnPrimary =
@@ -51,37 +58,18 @@ function useVisibleHeight(): number | null {
   return height;
 }
 
-/** The app's own number pad: the phone keyboard never covers the screen while a number is typed. */
-function Keypad({ onDigit, onDelete, deleteLabel }: { onDigit: (d: string) => void; onDelete: () => void; deleteLabel: string }) {
-  const key = "h-[54px] rounded-xl text-2xl font-normal text-ink hover:bg-nv-50 active:bg-nv-100 cursor-pointer touch-manipulation select-none";
-  return (
-    <div className="grid grid-cols-3 gap-y-1 flex-shrink-0">
-      {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map(d => (
-        <button key={d} type="button" onClick={() => onDigit(d)} className={`num ${key}`}>
-          {d}
-        </button>
-      ))}
-      <span />
-      <button type="button" onClick={() => onDigit("0")} className={`num ${key}`}>
-        0
-      </button>
-      <button type="button" onClick={onDelete} aria-label={deleteLabel} className={`${key} flex items-center justify-center text-ink/70`}>
-        <Delete size={22} strokeWidth={1.8} />
-      </button>
-    </div>
-  );
-}
-
 /**
  * Sign up: phone → SMS code → password → fingerprint (optional) → shop setup.
- * Log in:  phone → password, or fingerprint. Forgot password goes through an SMS code.
+ * Log in:  phone → password, or fingerprint. Forgot password goes through an SMS code,
+ *          or the recovery code of an account in the cloud.
+ * Join:    a code from the owner, and this phone opens that shop.
  */
-export default function Login({ lang, isKnown, initialPhone, onVerified }: LoginProps) {
+export default function Login({ lang, isKnown, initialPhone, joinCode, onVerified }: LoginProps) {
   const isBn = lang === "bn";
-  const returning = !!initialPhone && isKnown(initialPhone) && hasPassword(initialPhone);
+  const returning = !!initialPhone && isKnown(initialPhone) && (hasPassword(initialPhone) || inCloud(initialPhone));
 
-  const [mode, setMode] = useState<"login" | "signup">(returning ? "login" : "signup");
-  const [step, setStep] = useState<Step>(returning ? "password" : "phone");
+  const [mode, setMode] = useState<"login" | "signup">(returning || joinCode ? "login" : "signup");
+  const [step, setStep] = useState<Step>(joinCode ? "join" : returning ? "password" : "phone");
   const [codeFor, setCodeFor] = useState<CodeFor>("signup");
   const [phone, setPhone] = useState(returning ? initialPhone! : "");
   const [touched, setTouched] = useState(false);
@@ -92,6 +80,12 @@ export default function Login({ lang, isKnown, initialPhone, onVerified }: Login
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [pwError, setPwError] = useState(false);
+  /** The code that lets this phone in, or the recovery code. */
+  const [typed, setTyped] = useState(joinCode || "");
+  /** What went wrong with the cloud. */
+  const [trouble, setTrouble] = useState("");
+  /** Shops the owner took off this phone since it was last open: said once. */
+  const [gone, setGone] = useState(() => localStorage.getItem("haid-left") || "");
   const [passkeyError, setPasskeyError] = useState<"" | Exclude<PasskeyResult, "ok">>("");
   const [busy, setBusy] = useState(false);
   const codeRef = useRef<HTMLInputElement>(null);
@@ -114,6 +108,8 @@ export default function Login({ lang, isKnown, initialPhone, onVerified }: Login
     if (step === "code") codeRef.current?.focus();
   }, [step]);
 
+  useEffect(() => localStorage.removeItem("haid-left"), []);
+
   // Returning user with fingerprint on: ask for it straight away (once per number)
   useEffect(() => {
     if (step !== "password" || !hasPasskey(p) || autoTried.current === p) return;
@@ -126,6 +122,7 @@ export default function Login({ lang, isKnown, initialPhone, onVerified }: Login
     setPassword("");
     setShowPw(false);
     setPwError(false);
+    setTrouble("");
     setStep(next);
   };
 
@@ -144,12 +141,22 @@ export default function Login({ lang, isKnown, initialPhone, onVerified }: Login
     setTouched(true);
     if (!valid || busy) return;
     const known = isKnown(p);
-    if (mode === "login") {
-      if (!known) return setNotice("notFound");
-      return hasPassword(p) ? go("password") : startCode("setup");
+    if (known && (hasPassword(p) || inCloud(p))) return mode === "login" ? go("password") : setNotice("exists");
+    // Not on this phone yet: the number may have its shop in the cloud
+    let there = false;
+    setBusy(true);
+    try {
+      there = await hasAccount(p);
+    } catch (e) {
+      // Without a server, or to start a new shop, this phone does alone
+      if (mode === "login" && !known && problemOf(e) !== "none") return setTrouble(cloudWords(e, isBn));
+    } finally {
+      setBusy(false);
     }
-    if (known && hasPassword(p)) return setNotice("exists");
-    startCode(known ? "setup" : "signup");
+    if (there) return mode === "login" ? go("password") : setNotice("exists");
+    if (known) return startCode("setup");
+    if (mode === "signup") return startCode("signup");
+    setNotice("notFound");
   };
 
   const submitCode = async (value = code) => {
@@ -179,10 +186,43 @@ export default function Login({ lang, isKnown, initialPhone, onVerified }: Login
   const submitPassword = async () => {
     if (!password || busy) return;
     setBusy(true);
-    const ok = await checkPassword(p, password);
-    setBusy(false);
-    if (ok) onVerified(p);
-    else setPwError(true);
+    setTrouble("");
+    try {
+      const here = isKnown(p);
+      const right = await checkPassword(p, password);
+      if (!right || !here) {
+        if (here && hasPassword(p) && !inCloud(p)) return setPwError(true);
+        // The server knows the number, or the password was changed on another phone
+        await signIn(p, password, firstIsFree());
+        await savePassword(p, password);
+      }
+      onVerified(p);
+    } catch (e) {
+      if (problemOf(e) === "wrong") setPwError(true);
+      else setTrouble(cloudWords(e, isBn));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const forgot = () => {
+    if (hasPassword(p) && !inCloud(p)) return startCode("reset");
+    setTyped("");
+    setCodeFor("recover");
+    go("recover");
+  };
+
+  const submitJoin = async () => {
+    if (typed.length < 8 || busy) return;
+    setBusy(true);
+    setTrouble("");
+    try {
+      onVerified(await join(typed, firstIsFree()));
+    } catch (e) {
+      setTrouble(problemOf(e) === "code" ? (isBn ? "Koodu no nyɛ" : "Wrong code, or it is too old") : cloudWords(e, isBn));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const fingerprintLogin = async () => {
@@ -195,8 +235,30 @@ export default function Login({ lang, isKnown, initialPhone, onVerified }: Login
   const createPassword = async () => {
     if (password.length < MIN_PASSWORD || busy) return;
     setBusy(true);
-    await savePassword(p, password);
-    setBusy(false);
+    setTrouble("");
+    try {
+      if (codeFor === "recover") await recover(p, typed, password, firstIsFree());
+      if (codeFor === "signup") {
+        // Without a server or a connection the shop starts on this phone; the cloud can be turned on later
+        await signUp(p, password).catch(e => {
+          if (problemOf(e) !== "none" && problemOf(e) !== "offline") throw e;
+        });
+      }
+      await savePassword(p, password);
+    } catch (e) {
+      const problem = problemOf(e);
+      if (problem === "taken") {
+        setMode("login");
+        go("phone");
+        setNotice("exists");
+      } else if (problem === "code") {
+        go("recover");
+        setTrouble(isBn ? "Koodu no nyɛ" : "Wrong code");
+      } else setTrouble(cloudWords(e, isBn));
+      return;
+    } finally {
+      setBusy(false);
+    }
     // Always offer it; if this device or link can't do it, "Turn on" says why
     if (!hasPasskey(p)) {
       setPasskeyError("");
@@ -216,7 +278,9 @@ export default function Login({ lang, isKnown, initialPhone, onVerified }: Login
   const typeDigit = (d: string) => {
     if (step === "code") return onCodeChange(code + d);
     setPhone(normalizeGhPhone(p + d));
+    setGone("");
     setNotice("");
+    setTrouble("");
   };
   const deleteDigit = () => {
     if (step === "code") return onCodeChange(code.slice(0, -1));
@@ -247,17 +311,20 @@ export default function Login({ lang, isKnown, initialPhone, onVerified }: Login
   });
 
   const back = () => {
-    if (step === "code" || step === "create") go(codeFor === "reset" ? "password" : "phone");
+    if (step === "create" && codeFor === "recover") go("recover");
+    else if (step === "recover" || ((step === "code" || step === "create") && codeFor === "reset")) go("password");
     else go("phone");
   };
   // Steps back to the number. A forgotten password goes back through Login; on the fingerprint
   // question back is "Not now", on to the shop's page, which takes a step itself
   const viaLogin = codeFor === "reset" ? 2 : 1;
-  useBack({ phone: 0, password: 1, code: viaLogin, create: viaLogin, passkey: 2 }[step], step === "passkey" ? () => onVerified(p) : back);
+  const create = codeFor === "recover" ? 3 : viaLogin;
+  useBack({ phone: 0, join: 1, password: 1, recover: 2, code: viaLogin, create, passkey: 2 }[step], step === "passkey" ? () => onVerified(p) : back);
 
   const switchMode = () => {
     setMode(mode === "signup" ? "login" : "signup");
     setNotice("");
+    setTrouble("");
   };
 
   const toSignup = () => {
@@ -272,7 +339,9 @@ export default function Login({ lang, isKnown, initialPhone, onVerified }: Login
     phone: mode === "login" ? (isBn ? "Wura mu" : "Login") : isBn ? "Kyerɛw wo din" : "Sign up",
     code: isBn ? "Hyɛ koodu no" : "Enter code",
     password: isBn ? "Wura mu" : "Login",
-    create: codeFor === "reset" ? (isBn ? "Password foforɔ" : "New password") : isBn ? "Yɛ password" : "Create password",
+    create: codeFor === "reset" || codeFor === "recover" ? (isBn ? "Password foforɔ" : "New password") : isBn ? "Yɛ password" : "Create password",
+    recover: isBn ? "Recovery koodu" : "Recovery code",
+    join: isBn ? "Hyɛ dukan bi mu" : "Join a shop",
     passkey: isBn ? "Fa nsateaa wura mu?" : "Use fingerprint to log in?",
   }[step];
 
@@ -371,6 +440,13 @@ export default function Login({ lang, isKnown, initialPhone, onVerified }: Login
                 </button>
               </p>
             )}
+            {trouble && <p className="text-[13px] font-medium text-ink mt-2">{trouble}</p>}
+            {gone && <p className="text-[13px] font-medium text-ink mt-2">{isBn ? `Wɔayi ${gone} afi fon yi so` : `${gone} was taken off this phone`}</p>}
+            {mode === "login" && !notice && !trouble && (
+              <button type="button" onClick={() => (setTyped(""), go("join"))} className={`${link} self-start mt-4`}>
+                {isBn ? "Mewɔ koodu" : "I have a code"}
+              </button>
+            )}
             <div className="flex-1 min-h-5" />
             {pad}
             <button type="button" onClick={submitPhone} disabled={!valid || busy} className={`${btnPrimary} mt-5`}>
@@ -465,12 +541,16 @@ export default function Login({ lang, isKnown, initialPhone, onVerified }: Login
                 {showPw ? <EyeOff size={20} strokeWidth={1.8} /> : <Eye size={20} strokeWidth={1.8} />}
               </button>
             </div>
-            {pwError && <p className="text-[13px] font-medium text-ink mt-2">{isBn ? "Password no nyɛ" : "Wrong password"}</p>}
+            {(pwError || trouble) && (
+              <p className="text-[13px] font-medium text-ink mt-2">
+                {trouble || (isKnown(p) ? (isBn ? "Password no nyɛ" : "Wrong password") : isBn ? "Nɔma anaa password no nyɛ" : "Wrong number or password")}
+              </p>
+            )}
             <button type="button" onClick={submitPassword} disabled={!password || busy} className={`${btnPrimary} mt-5`}>
               {isBn ? "Wura mu" : "Log in"}
             </button>
             <div className="flex items-center justify-between mt-5 flex-shrink-0">
-              <button type="button" onClick={() => startCode("reset")} className={link}>
+              <button type="button" onClick={forgot} className={link}>
                 {isBn ? "Wo werɛ afi password?" : "Forgot password?"}
               </button>
               <button type="button" onClick={toSignup} className={link}>
@@ -510,9 +590,43 @@ export default function Login({ lang, isKnown, initialPhone, onVerified }: Login
             <p className="text-[13px] text-ink/55 mt-5">
               {isBn ? "Nkyerɛwde" : "At least"} <span className="num">{MIN_PASSWORD}</span> {isBn ? "anaa nea ɛboro saa" : "characters"}
             </p>
+            {trouble && <p className="text-[13px] font-medium text-ink mt-2">{trouble}</p>}
             <div className="flex-1 min-h-5" />
             <button type="button" onClick={createPassword} disabled={password.length < MIN_PASSWORD || busy} className={btnPrimary}>
               {isBn ? "Toa so" : "Continue"}
+            </button>
+          </>
+        )}
+
+        {/* A code of letters and digits: from the owner to join a shop, or the recovery code */}
+        {(step === "join" || step === "recover") && (
+          <>
+            <input
+              value={typed.replace(/(.{4})(?=.)/g, "$1 ")}
+              onChange={e => {
+                setTyped(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, step === "join" ? 8 : 12));
+                setTrouble("");
+              }}
+              onKeyDown={e => e.key === "Enter" && (e.preventDefault(), step === "join" ? submitJoin() : typed.length === 12 && go("create"))}
+              autoFocus
+              autoCapitalize="characters"
+              autoComplete="one-time-code"
+              autoCorrect="off"
+              spellCheck={false}
+              aria-label={title}
+              placeholder={step === "join" ? "ABCD EFGH" : "ABCD EFGH JKMN"}
+              className={`num w-full h-9 mt-[60px] pb-3.5 box-content text-2xl! tracking-[2px] border-b-2 border-ink focus:border-ink! placeholder:text-ink/20 ${bare}`}
+            />
+            {step === "recover" && <p className="text-[13px] text-ink/55 mt-5">{isBn ? "Woyɛɛ no wɔ Settings › Cloud" : "Made in Settings › Cloud"}</p>}
+            {trouble && <p className="text-[13px] font-medium text-ink mt-2">{trouble}</p>}
+            <div className="flex-1 min-h-5" />
+            <button
+              type="button"
+              onClick={step === "join" ? submitJoin : () => go("create")}
+              disabled={typed.length < (step === "join" ? 8 : 12) || busy}
+              className={btnPrimary}
+            >
+              {step === "join" ? (isBn ? "Hyɛ mu" : "Join") : isBn ? "Toa so" : "Continue"}
             </button>
           </>
         )}

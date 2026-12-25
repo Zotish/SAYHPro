@@ -7,15 +7,19 @@ For how to use the app, see the [User Guide](docs/USER_GUIDE.md).
 ## Features
 
 - **Sell:** point of sale with bargaining, free extras, camera barcode scanning, and five payment methods (Cash, MTN MoMo, Telecel Cash, Card / GhQR, Credit / Due)
-- **Stock:** items, services, low-stock alerts, restocking and CSV export
+- **Returns:** take back some or all of a sale, or cancel it, with stock, money, dues and profit put right
+- **Stock:** items, services, sizes and colours, batches with expiry dates, low-stock alerts, restocking, import from Excel or CSV, and CSV export
 - **Customers and dues:** credit sales, payment collection and SMS reminders
 - **Suppliers and purchases:** purchases that update stock, and supplier balances
-- **Money:** cash and mobile money accounts, income, transfers and expenses, with a monthly limit for personal spending
+- **Money:** cash and mobile money accounts, income, transfers and expenses, with a monthly limit for personal spending, and a drawer count that shows what is short or over
+- **Staff:** a PIN for each person, nine rights the owner ticks, and the name of who did it on every sale, return, expense and count
+- **Cloud:** the shop on several phones at once, also without a network, and back again after a phone is lost
+- **Shops:** several shops for one owner, with their sales side by side and stock sent from one to another
 - **Financial statements:** profit and loss, balance sheet (statement of financial position) and cash flow, for any period, with CSV export
 - **Reports and Tax & VAT:** sales, expenses, dues, discount costs, and GRA VAT returns
 - **Planning tools:** restock and price advisory, stock movement rates, volume predictor, performance comparison and business analytics
 - **More:** employees, marketing SMS, delivery hub, banking and loans, reselling, and restaurant, job order or farm modes depending on business type
-- **Account:** phone sign-up (+233) with SMS code, password and fingerprint (passkey) login
+- **Account:** phone sign-up (+233) with SMS code, password, recovery code and fingerprint (passkey) login
 - **Installable:** PWA with offline caching, home screen shortcuts and an install prompt
 
 ## Tech stack
@@ -26,6 +30,7 @@ For how to use the app, see the [User Guide](docs/USER_GUIDE.md).
 - Recharts for charts, lucide-react for icons
 - `@zxing/library` for barcode scanning on browsers without a built-in `BarcodeDetector` (for example iPhone Safari)
 - `tesseract.js` for reading product labels
+- The cloud server (`server/`) is plain Node.js with no packages of its own
 
 ## Getting started
 
@@ -36,7 +41,9 @@ pnpm install
 pnpm dev
 ```
 
-The dev server listens on the port in `PORT`, or 8444 by default.
+The dev server listens on the port in `PORT`, or 8444 by default. The cloud runs inside it and keeps its records in `.haid-data/`, which is not in git.
+
+`pnpm dev` can be opened from other phones on the same Wi-Fi, at the "Network" address it prints. To try a second phone, go to **Settings → Cloud → Phones → Add a phone** and scan the picture.
 
 ### Scripts
 
@@ -45,7 +52,8 @@ The dev server listens on the port in `PORT`, or 8444 by default.
 | `pnpm dev` | Start the development server |
 | `pnpm build` | Build for production into `dist/` |
 | `pnpm preview` | Serve the production build locally |
-| `pnpm test` | Run the business-calculation, financial-statement and demo-data tests |
+| `pnpm start` | Serve the production build together with the cloud (see [Deployment](#deployment)) |
+| `pnpm test` | Run all tests in `scripts/` |
 | `pnpm format` | Format the code with oxfmt (review the diff before committing) |
 
 ## Project structure
@@ -55,25 +63,41 @@ src/
   main.tsx              Entry point; registers the service worker in production
   App.tsx               Screen routing and sign-in state
   index.css             Tailwind import, theme colours and global styles
-  context/AppContext.tsx  App data, settings and actions (saved to localStorage)
+  context/AppContext.tsx  App data, settings and actions (saved on the phone)
   context/useBooks.ts   The records in the shape the financial statements read
-  screens/              One file per screen (POS, Inventory, Expenses, Login, ...)
+  screens/              One file per screen (POS, Inventory, Expenses, Login, StaffLogin, Shops, ...)
   components/           Shared UI: Layout, BottomSheet, PlainPage, BarcodeScanner, FinancialStatements, PWA install prompt
   utils/
     auth.ts             Phone, password and passkey sign-in
+    rights.ts           Staff PINs, and which pages each right opens
+    returns.ts          What a return does to stock, money, dues and profit
+    stock.ts            Batches and expiry dates
+    itemImport.ts       Reads item lists from Excel and CSV
+    shopStore.ts        Where each shop's records are kept on the phone
+    shops.ts, sendStock.ts, backup.ts, emptyShop.ts  Several shops, stock between them, backup files, a new shop
     pwaInstall.ts       Install prompt handling
     erpCalculations.ts  Profit, restock, pricing and limit calculations
     financialStatements.ts  Profit and loss, balance sheet and cash flow
     demoTrading.ts      Keeps the demo shop's sales and costs running up to today
     productRecognition.ts  Barcode and label matching
+  sync/                 The cloud, on the phone's side
+    records.ts          The lists that are kept, and how two changes to one record are joined
+    ops.ts, merge.ts    The difference between two states, and putting changes together
+    settle.ts           Puts stock and books right when two phones changed the same thing
+    engine.ts           Outbox, and one exchange with the server
+    saved.ts            The records as one open tab has them
+    cloud.ts            Accounts, phones, and keeping the open shop up to date
+server/
+  start.ts              Serves the built app and the cloud (`pnpm start`)
+  api.ts                The questions the app can ask, under /api/
+  accounts.ts           Accounts, phones, codes and passwords
+  shops.ts, files.ts    Each shop's records, as files
 public/
   manifest.json         PWA manifest
   sw.js                 Service worker
   icons/                App icons
 scripts/
-  test-erp-calculations.ts     Tests run by `pnpm test`
-  test-financial-statements.ts Tests run by `pnpm test`
-  test-demo-trading.ts         Tests run by `pnpm test`
+  test-*.ts             Tests run by `pnpm test`
 docs/
   USER_GUIDE.md         Guide for shop owners
 ```
@@ -89,22 +113,31 @@ docs/
 - **Cash flow** starts on the day the books were opened (`BooksMeta.openedAt`). Demo data opens before its first sale. Data saved before this feature opens on the day of the upgrade, because its earlier cash history is incomplete.
 - **Other screens.** Home, Dashboard, Business Analytics and Compare add `otherProfitItems()` to their quick profit, so they show the statement's net profit for the same days.
 
-Not covered yet: unpaid salaries are not accrued automatically (record them as a "Not paid yet" expense), VAT on purchases is not tracked, and the Tax & VAT tab still shows its own estimate.
+Not covered yet: unpaid salaries are not accrued automatically (record them as a "Not paid yet" expense), and VAT on purchases is not tracked. Tax & VAT lists the VAT inside the shop's own sales month by month; in the demo shop it still shows sample returns.
 
 ## Data and sign-in
 
-There is no backend yet. All records, settings and sign-in details are stored in the browser's `localStorage`.
+Every phone works from its own copy, so the app is fast and goes on without a network. The copy is in `localStorage`; when that is full, the longest list moves to IndexedDB (`src/utils/shopStore.ts`). With the cloud on, each change also goes to the server and from there to the shop's other phones.
 
-- **SMS codes** are not sent. Any 6-digit code is accepted. Connect an SMS provider in `sendCode` and `verifyCode` in `src/utils/auth.ts`.
-- **Passwords** are stored as a salted SHA-256 hash on the device.
-- **Passkeys** use the device's fingerprint, face or screen lock through WebAuthn. Browsers allow them only on `https://` or `localhost`, not on IP addresses such as `127.0.0.1`. Without a server, the passkey signature is not verified.
-- Sign-in details exist only on the device where the account was created.
+- **SMS codes** are not sent. Any 6-digit code is accepted, so a number's owner is not proven. Connect an SMS provider in `sendCode` and `verifyCode` in `src/utils/auth.ts` before real use.
+- **Passwords** are kept as a salted SHA-256 hash on the phone, and as a salted scrypt hash on the server.
+- **Passkeys** use the device's fingerprint, face or screen lock through WebAuthn. Browsers allow them only on `https://` or `localhost`, not on IP addresses such as `127.0.0.1`. They open the app on that phone; the signature is not verified by the server.
+- **Staff PINs and rights** are checked in the app. They keep staff on their own pages, but someone who can read the browser's storage can get around them.
 
-Before production, move data, password checks and passkey verification to a server.
+### The cloud
+
+- **What travels.** `diffRecords` turns a save into small changes ("stock −2", "a new sale"). They wait in an outbox on the phone until the server says it has them, so nothing is lost or counted twice when an answer gets lost.
+- **Two phones at once.** Amounts and counts are added up, so two sales of one item both count. For other fields the later change wins. If the stock or an account would go below zero, or a debt is paid twice, `settle.ts` puts it right with an entry in the ledger, and the books still balance.
+- **Two tabs.** Only one tab of a browser saves a shop at a time (`inTurn` in `src/utils/shopStore.ts`), so windows side by side do not wipe out each other's changes. This needs `https://` or `localhost`.
+- **Whole copies.** A phone that was away for long, or whose totals differ from the server's, gets the whole shop again. What only that phone has goes up first.
+- **On the server.** Each shop is a folder in `HAID_DATA`: the last whole copy and the changes since. Files are written so that a power cut cannot spoil them.
+- **Phones.** The owner signs in with number and password and gets all their shops. A staff phone is let into one shop with a code that works once, for a few minutes. The owner can take any phone out again.
+
+Without a server the app works as before, on one phone, and Settings › Cloud says "Not set up at this address yet".
 
 ### Demo data
 
-Every account opens on the same demo shop: sixty days of sales, purchases and expenses dated up to the day it is first loaded. Because that history is saved in the browser, it would go stale: the next day "Today" would be empty, a week later the whole Home.
+A new shop starts empty. "Try it with demo data" at sign-up opens the demo shop instead: sixty days of sales, purchases and expenses dated up to the day it is first loaded. Because that history is saved in the browser, it would go stale: the next day "Today" would be empty, a week later the whole Home.
 
 `src/utils/demoTrading.ts` keeps the demo shop trading. When the app opens, when it returns to the front and every minute while it is open, it adds what happened since the last sale on record:
 
@@ -114,10 +147,29 @@ Every account opens on the same demo shop: sixty days of sales, purchases and ex
 
 Each entry moves the cash accounts like a real one, so the three statements stay balanced. A gap longer than sixty days is filled for the last sixty only.
 
-It only runs for a shop that still holds demo sales (ids `sale-1001…` or `sale-d…`), and stops at 2,400 sales so the browser's storage does not fill up; **Settings → Data → Reset demo data** starts over. Set `DEMO_TRADING` to `false` in that file before real shops use the app. When its rules change, raise `DEMO_BUILD`: each browser then removes the demo's own entries since the shop's last other sale and trades those days again.
+It only runs for a shop that still holds demo sales (ids `sale-1001…` or `sale-d…`), and stops at 2,400 sales so the browser's storage does not fill up; **Settings → Data → Reset demo data** starts over, and **Start with an empty shop** ends the demo. A demo shop that goes into the cloud is no longer continued. Set `DEMO_TRADING` to `false` in that file to switch it off everywhere. When its rules change, raise `DEMO_BUILD`: each browser then removes the demo's own entries since the shop's last other sale and trades those days again.
 
 ## Deployment
 
-The app is a static site and is deployed on Vercel, which installs with pnpm and a frozen lockfile. The repo has both `pnpm-lock.yaml` and `package-lock.json`. When you add or update a dependency, update both lockfiles, or the Vercel build fails.
+The app alone is a static site and is deployed on Vercel, which installs with pnpm and a frozen lockfile. The repo has both `pnpm-lock.yaml` and `package-lock.json`. When you add or update a dependency, update both lockfiles, or the Vercel build fails.
 
 The service worker runs only in production builds. Change `CACHE_NAME` in `public/sw.js` when cached files must be refreshed.
+
+### With the cloud
+
+The cloud needs a host that runs Node.js 22 all the time and has a disk that lasts, such as a small virtual server. Vercel has neither. One process serves everything:
+
+```bash
+npm install && npm run build && npm start
+```
+
+| Setting | Meaning |
+|---|---|
+| `PORT` | The port it listens on (8080) |
+| `HAID_DATA` | The folder all records are kept in (`.haid-data`). **Back it up.** |
+| `HAID_PROXY` | `1` when it stands behind a proxy that adds `X-Forwarded-For`, so that limits count per visitor |
+| `HAID_ORIGINS` | Other sites the app may be opened from, separated by commas |
+
+Put it behind `https://`: phones need that for the camera, fingerprints and installing. Run one process only, because the shops' files belong to it.
+
+To leave the app on Vercel and run only the cloud elsewhere, build the app with `VITE_HAID_API` set to the server's address and put the app's address in `HAID_ORIGINS`.

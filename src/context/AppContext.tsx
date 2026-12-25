@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useRef } from "react";
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { flushSync } from "react-dom";
 import {
   monthKey,
   monthRange,
@@ -14,9 +15,27 @@ import type { LedgerEntry, FixedAsset } from "../utils/financialStatements";
 import { continueDemo, removeDemoTail, addRestocks, moveMoney, runningCosts, demoCostId, DEMO_BUILD } from "../utils/demoTrading";
 import { shortName, tradingName } from "../utils/avatar";
 import { undoFields, undoRows } from "../utils/undo";
+import { newId } from "../utils/ids";
+import { openShopId, recordsOf, shopStore, watchOtherTabs } from "../utils/shopStore";
+import { ARRIVES, sendOut, takeIn, worthOf } from "../utils/sendStock";
+import { keepInSync, pushSoon, syncOthers } from "../sync/cloud";
+import { changeKept, readLink, readRecords, saveChange } from "../sync/engine";
+import { savedRecords } from "../sync/saved";
+import { mergeOne } from "../sync/merge";
+import { intoBatch, moveBatches, stockStatus, takeFromBatches } from "../utils/stock";
+import type { Batch, BatchPart } from "../utils/stock";
+import { planReturn, returnRecord } from "../utils/returns";
+import { buildTables, emptyRecords, MONITORING_RULES } from "../utils/emptyShop";
+import type { ShopProfile } from "../utils/emptyShop";
+import { RIGHTS, rightsOfRole } from "../utils/rights";
+import type { Pin, Right } from "../utils/rights";
+import { asFields, fromFields, isList, nameOfKey, RECORD_NAMES } from "../sync/records";
+import type { RecordName } from "../sync/records";
+import type { Records } from "../sync/ops";
 import { toast } from "../components/Toast";
 
 export type { LedgerEntry, FixedAsset } from "../utils/financialStatements";
+export type { Batch } from "../utils/stock";
 
 export const toBnDigits = (val: number | string | undefined | null): string => {
   if (val === undefined || val === null) return "";
@@ -91,6 +110,12 @@ export interface Product {
   /** Units in one wholesale pack, e.g. 48 tins per carton. */
   packSize?: number;
   packLabel?: string;
+  /** Sizes and colours of one item are items of their own, each with its own stock. This is what they share. */
+  group?: string;
+  /** The name they share: "T-shirt". */
+  groupName?: string;
+  size?: string;
+  colour?: string;
 }
 
 export interface CartItem {
@@ -121,6 +146,10 @@ export interface SaleItem {
   /** Restaurant dish — stock is taken from its recipe ingredients. */
   menuItemId?: number;
   note?: string;
+  /** The batches the units came from, so a return goes back to the right one. */
+  batches?: BatchPart[];
+  /** On a return: which line of the sale this is. */
+  line?: number;
 }
 
 export interface SaleTax {
@@ -162,6 +191,61 @@ export interface Sale {
   cogs?: number;
   /** Lines whose cost was not known when the sale was booked (profit on them is overstated). */
   costMissing?: number;
+  /** Who made the sale, when staff sign in with their own PIN. */
+  by?: string;
+  byId?: UserId;
+  /**
+   * Goods that came back are a sale the other way round: every amount in it is
+   * negative, so the statements and reports need nothing special. This is the
+   * sale they came from.
+   */
+  returnOf?: string;
+  returnOfNo?: string;
+  /** The goods that came back are damaged, so they did not go back on the shelf. */
+  damaged?: boolean;
+}
+
+export const isReturn = (s: Pick<Sale, "returnOf">) => !!s.returnOf;
+
+/** Is a sale kept on a customer's record? A sale on credit always is: someone owes it. */
+const isNamed = (s: Pick<Sale, "customer" | "due">) => !["", "Walk-in", "Walk-in Customer"].includes((s.customer || "").trim()) || s.due > 0;
+/** Where that customer is in the list, by name or number. */
+const customerAt = (list: Customer[], s: Pick<Sale, "customer" | "customerPhone">) => {
+  const name = ((s.customer || "").trim() || "Walk-in Customer").toLowerCase();
+  return list.findIndex(c => c.name.toLowerCase() === name || (!!s.customerPhone && c.phone === s.customerPhone));
+};
+/** The customer whose record a sale is on, if it is on one. */
+export const customerOf = (list: Customer[], s: Pick<Sale, "customer" | "customerPhone" | "due">): Customer | undefined =>
+  isNamed(s) ? list[customerAt(list, s)] : undefined;
+
+/** "owner", or the id of someone on the staff list. */
+export type UserId = "owner" | number;
+
+/** Who is using the app now. Without staff sign-in that is always the owner. */
+export interface ShopUser {
+  id: UserId;
+  name: string;
+  rights: readonly Right[];
+}
+
+/** A new item, with the batch it came in when it has a number or a date on it. */
+export type NewProduct = Omit<Product, "id" | "status"> & { batchNo?: string; expiry?: string };
+
+/** The cash in the drawer, counted by hand, against what the records say should be there. */
+export interface DrawerCount {
+  id: string;
+  /** ISO */
+  at: string;
+  expected: number;
+  counted: number;
+  /** How many of each note and coin, when they were counted one by one: { "200": 3 }. */
+  notes?: Record<string, number>;
+  /** All the money that had gone into and out of the drawer by then, so the next count can say what moved since. */
+  in?: number;
+  out?: number;
+  note?: string;
+  by?: string;
+  byId?: UserId;
 }
 
 /** Display names for the stored payment ids (the ids are kept for old records). */
@@ -360,6 +444,10 @@ export interface PurchaseItem {
   product: string;
   qty: number;
   cost: number;
+  /** For goods with a date on them. */
+  batchNo?: string;
+  /** YYYY-MM-DD */
+  expiry?: string;
 }
 
 export interface Purchase {
@@ -376,6 +464,7 @@ export interface Purchase {
   /** Paid on the day of the purchase. `paid` also grows with later payments to the supplier. */
   paidUpfront?: number;
   createdAt?: string;
+  by?: string;
 }
 
 export interface Expense {
@@ -392,6 +481,7 @@ export interface Expense {
   unpaid?: boolean;
   /** When an unpaid bill was paid later (ISO). */
   paidAt?: string;
+  by?: string;
 }
 
 /** A monthly VAT return marked as paid: when, how, and GRA's reference. */
@@ -427,6 +517,7 @@ export interface CashTransaction {
   amount: number;
   time: string;
   date?: string;
+  by?: string;
 }
 
 export interface Employee {
@@ -443,6 +534,10 @@ export interface Employee {
   photo?: string;
   status: "active" | "inactive";
   lastPaid?: string;
+  /** Lets this person sign in. Without one they are only on the staff list. */
+  pin?: Pin;
+  /** What they may open. Missing: what their role usually needs (utils/rights). */
+  rights?: Right[];
 }
 
 export interface NotificationItem {
@@ -482,6 +577,9 @@ export interface ShopSettings {
   serviceChargePct?: number;
   /** Notify when a sale takes an item to its minimum stock or below (default on). */
   lowStockAlerts?: boolean;
+  /** The app asks who is using it, and staff sign in with their own PIN. */
+  staffLogin?: boolean;
+  ownerPin?: Pin;
 }
 
 export interface NewPurchase {
@@ -684,18 +782,36 @@ export interface BusinessAlert {
 interface AppContextType {
   lang: "en" | "bn";
   setLang: (l: "en" | "bn") => void;
+  // Who is using the app (null: it asks for a PIN first)
+  user: ShopUser | null;
+  can: (right: Right) => boolean;
+  /** Someone signed in with their PIN. */
+  setUser: (id: UserId) => void;
+  /** Back to the question who is using the app. */
+  lock: () => void;
+
   // Products
   products: Product[];
-  addProduct: (product: Omit<Product, "id" | "status">) => void;
+  addProduct: (product: NewProduct) => void;
+  /** Several in one tap: the sizes of one item, or a list from a file. `changes` are for items already there. Returns the new ones. */
+  addProducts: (list: NewProduct[], changes?: Array<{ id: number; change: Partial<Product> }>) => Product[];
   updateProduct: (id: number, product: Partial<Product>) => void;
   deleteProduct: (id: number) => void;
-  adjustStock: (id: number, qtyDelta: number, reason: string) => void;
+  /** `batch`: which batch the units go out of, or the number and date they came in with. */
+  adjustStock: (id: number, qtyDelta: number, reason: string, batch?: { id?: string; no?: string; expiry?: string }) => void;
+  batches: Batch[];
 
   // Sales
   sales: Sale[];
   currentInvoice: Sale | null;
   setCurrentInvoice: (sale: Sale | null) => void;
   completeSale: (saleData: Omit<Sale, "id" | "invoiceNo" | "date" | "time" | "status">) => Sale;
+  /**
+   * Takes goods back: `qty` of each line of the sale. What was never paid for comes
+   * off the customer's due; the rest is paid out of the account, or also comes off
+   * their due when `accountId` is "due".
+   */
+  returnSale: (saleId: string, qty: number[], back: { accountId: string; damaged?: boolean }) => Sale | null;
   lastSaleIncome: number | null;
   setLastSaleIncome: (val: number | null) => void;
 
@@ -772,6 +888,9 @@ interface AppContextType {
   /** Money into an account: the owner's own money (default), a loan, or other income. */
   addCashDeposit: (accountId: string, amount: number, note: string, source?: "capital" | "loan" | "income") => void;
   transferCash: (fromId: string, toId: string, amount: number, note?: string) => void;
+  drawerCounts: DrawerCount[];
+  /** The drawer was counted by hand: its balance becomes what is really in it, and the difference goes into the books. */
+  countDrawer: (count: { counted: number; notes?: Record<string, number>; note?: string }) => void;
 
   // Books: everything the three financial statements need beyond sales, purchases and expenses
   ledger: LedgerEntry[];
@@ -873,6 +992,18 @@ interface AppContextType {
 
   // Reset demo data
   resetToDefaultData: () => void;
+  /** True once the shop holds the owner's own records, not the demo's. */
+  ownShop: boolean;
+  /** From now on it does: the demo adds nothing to it any more. */
+  makeOwn: () => void;
+  /** Clears the shop, for an owner who starts with their own records. Returns the way back. */
+  startEmpty: (profile: ShopProfile) => () => void;
+  /** Puts these records in place of what is there: from a backup file. Returns the way back. */
+  loadRecords: (records: Partial<Record<RecordName, unknown>>) => () => void;
+  /** Everything the shop is made of, for a backup file. */
+  allRecords: () => Record<RecordName, unknown>;
+  /** Moves goods to another shop on this phone, with their batches and what they are worth. */
+  sendStock: (to: { id: string; name: string }, lines: Array<{ id: number; qty: number }>) => void;
 }
 
 /** What the Expenses page calls the kinds that go by another name in the books. */
@@ -1168,7 +1299,7 @@ const initialLedger: LedgerEntry[] = initialCustomers.flatMap((c, i) => {
 /** True when nothing has been saved on this device yet: the app starts on its demo data. */
 const isFreshStart = () => {
   try {
-    return localStorage.getItem("dukan_sales") === null && localStorage.getItem("dukan_accounts") === null;
+    return shopStore.getItem("dukan_sales") === null && shopStore.getItem("dukan_accounts") === null;
   } catch {
     return true;
   }
@@ -1214,9 +1345,6 @@ const initialMenuItems: MenuItem[] = [
   { id: 7, name: "Voltic Water 1.5L", category: "Drinks", price: 10, emoji: "💧", available: true, recipe: [{ productId: 11, qty: 1 }] },
   { id: 8, name: "Hot Milo", category: "Drinks", price: 15, emoji: "☕", available: true, recipe: [{ productId: 5, qty: 0.1 }, { productId: 3, qty: 0.25 }] },
 ];
-
-const buildTables = (count: number): RestaurantTable[] =>
-  Array.from({ length: Math.max(1, Math.min(40, count)) }, (_, i) => ({ id: i + 1, name: `Table ${i + 1}`, seats: i % 4 === 3 ? 6 : 4 }));
 
 const initialSettings: ShopSettings = {
   shopName: "Kofi Provisions & Retail Mart",
@@ -1344,12 +1472,8 @@ const initialStorefrontConfig: StorefrontConfig = {
 };
 
 // Initial Data: 6. Monitoring & Alerts
-const initialMonitoringRules: MonitoringRule[] = [
-  { id: "RULE-01", name: "Low Stock Emergency Alert", nameBn: "Nneɛma a Aka Wɔ Fom Kɔkɔbɔ", type: "low_stock", enabled: true, thresholdValue: 5, channel: "sms", lastTriggered: "Today, 09:15 AM" },
-  { id: "RULE-02", name: "Customer Credit Aging (> 30 Days)", nameBn: "Aka a Akyɛ (> 30 Days)", type: "high_due", enabled: true, thresholdValue: 500, channel: "push", lastTriggered: "Yesterday" },
-  { id: "RULE-03", name: "Cash Drawer Discrepancy Alert", nameBn: "Sika Fom Kɔkɔbɔ", type: "cash_discrepancy", enabled: true, thresholdValue: 50, channel: "whatsapp", lastTriggered: "3 days ago" },
-  { id: "RULE-04", name: "Daily Automatic Closing Report", nameBn: "Da Koro Biara Amanneɛbɔ", type: "daily_profit_sms", enabled: true, thresholdValue: 0, channel: "sms", lastTriggered: "Yesterday, 10:00 PM" },
-];
+const RULES_LAST_RAN = ["Today, 09:15 AM", "Yesterday", "3 days ago", "Yesterday, 10:00 PM"];
+const initialMonitoringRules: MonitoringRule[] = MONITORING_RULES.map((rule, i) => ({ ...rule, lastTriggered: RULES_LAST_RAN[i] }));
 
 const initialBusinessAlerts: BusinessAlert[] = [
   { id: "ALT-01", ruleType: "low_stock", title: "Low Stock Alert: Ideal Milk 160g", titleBn: "Akorae Fom: Ideal Nufusuo", message: "Only 8 tins remaining in inventory. Please restock immediately.", messageBn: "Ideal Nufusuo aka 8 pɛ wɔ akorae. Tɔ bi bio ntɛm.", severity: "warning", time: "2 hours ago", resolved: false },
@@ -1357,13 +1481,53 @@ const initialBusinessAlerts: BusinessAlert[] = [
   { id: "ALT-03", ruleType: "daily_profit_sms", title: "Daily Sales Summary Dispatched", titleBn: "Da Biara Tɔn Nnoɔma Amanneɛbɔ", message: "Today's Net Profit summary SMS successfully delivered to Owner phone.", messageBn: "Ɛnnɛ mfasoɔ ho amanneɛbɔ akɔ wura no fon so.", severity: "info", time: "Yesterday", resolved: true },
 ];
 
+/** v6: demo data dated relative to today + restaurant */
+const DEMO_VERSION = "ghana_v6";
+
+/** What is saved for a shop that starts with the demo, under a name of its own. */
+export const demoStart = (profile: ShopProfile): Record<string, string> => ({
+  dukan_loc_version: DEMO_VERSION,
+  dukan_settings: JSON.stringify({ ...initialSettings, ...profile, shopNameBn: profile.shopName }),
+});
+
 function loadStored<T>(key: string, fallback: T): T {
   try {
-    const saved = localStorage.getItem(key);
+    const saved = shopStore.getItem(key);
     return saved ? (JSON.parse(saved) as T) : fallback;
   } catch {
     return fallback;
   }
+}
+
+/** Something this phone remembers by itself, whichever shop is open. */
+const readPhone = (key: string) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const writePhone = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* not remembered */
+  }
+};
+
+/** Started empty, or filled from a backup or another phone: no demo records belong in it. */
+const isOwnShop = () => shopStore.getItem("dukan_own") === "1";
+
+/** Older versions could give two records of one tap the same id. Each gets its own. */
+function ownIds<T extends { id: string | number }>(list: T[]): T[] {
+  const seen = new Set<string | number>();
+  return list.map(r => {
+    if (!seen.has(r.id)) {
+      seen.add(r.id);
+      return r;
+    }
+    return { ...r, id: typeof r.id === "number" ? newId() : `${r.id}-${newId()}` };
+  });
 }
 
 /**
@@ -1394,9 +1558,9 @@ function stampSaleCosts(list: Sale[], products: Product[]): Sale[] {
  */
 function refreshUntouchedDemo() {
   try {
-    if (localStorage.getItem("dukan_books") !== null || localStorage.getItem("dukan_ledger") !== null) return;
+    if (shopStore.getItem("dukan_books") !== null || shopStore.getItem("dukan_ledger") !== null) return;
     const read = <T,>(key: string): T | null => {
-      const raw = localStorage.getItem(key);
+      const raw = shopStore.getItem(key);
       return raw ? (JSON.parse(raw) as T) : null;
     };
     const accounts = read<CashAccount[]>("dukan_accounts");
@@ -1418,7 +1582,7 @@ function refreshUntouchedDemo() {
       same(read<Product[]>("dukan_products"), initialProducts, x => x.stock * 1000 + x.buyPrice);
     if (!untouched) return;
     ["dukan_products", "dukan_sales", "dukan_customers", "dukan_suppliers", "dukan_purchases", "dukan_expenses", "dukan_accounts", "dukan_fixed_assets"].forEach(k =>
-      localStorage.removeItem(k)
+      shopStore.removeItem(k)
     );
   } catch {
     /* leave the stored data as it is */
@@ -1428,345 +1592,205 @@ function refreshUntouchedDemo() {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [lang, setLang] = useState<"en" | "bn">("en");
+  const [lang, setLang] = useState<"en" | "bn">(() => (readPhone("haid-lang") === "bn" ? "bn" : "en"));
+  useEffect(() => writePhone("haid-lang", lang), [lang]);
+
+  /** This shop's place on the phone. It stays the same here when another shop is opened. */
+  const [shopId] = useState(openShopId);
+  const [store] = useState(() => recordsOf(shopId));
+  /** The records as they are saved on the phone. */
+  const [onPhone] = useState(() => savedRecords(store));
 
   // Migration for Ghana localization
-  if (typeof window !== "undefined") {
+  if (typeof window !== "undefined" && !isOwnShop()) {
     try {
-      const LOC_VERSION = "ghana_v6"; // v6: demo data dated relative to today + restaurant
-      if (localStorage.getItem("dukan_loc_version") !== LOC_VERSION) {
-        localStorage.setItem("dukan_loc_version", LOC_VERSION);
-        localStorage.removeItem("dukan_products");
-        localStorage.removeItem("dukan_sales");
-        localStorage.removeItem("dukan_customers");
-        localStorage.removeItem("dukan_suppliers");
-        localStorage.removeItem("dukan_purchases");
-        localStorage.removeItem("dukan_expenses");
-        localStorage.removeItem("dukan_accounts");
-        localStorage.removeItem("dukan_transactions");
-        localStorage.removeItem("dukan_employees");
-        localStorage.removeItem("dukan_notifications");
-        localStorage.removeItem("dukan_settings");
-        localStorage.removeItem("dukan_courier_parcels");
-        localStorage.removeItem("dukan_bank_apps");
-        localStorage.removeItem("dukan_loan_offers");
-        localStorage.removeItem("dukan_digital_payments");
-        localStorage.removeItem("dukan_payment_links");
-        localStorage.removeItem("dukan_storefront");
-        localStorage.removeItem("dukan_resell_products");
-        localStorage.removeItem("dukan_monitoring_rules");
-        localStorage.removeItem("dukan_business_alerts");
-        localStorage.removeItem("dukan_menu_items");
-        localStorage.removeItem("dukan_tables");
-        localStorage.removeItem("dukan_restaurant_orders");
-        localStorage.removeItem("dukan_kitchen_tickets");
-        localStorage.removeItem("dukan_alert_log");
-        localStorage.removeItem("dukan_ledger");
-        localStorage.removeItem("dukan_fixed_assets");
-        localStorage.removeItem("dukan_books");
-        localStorage.removeItem("dukan_vat_payments");
+      if (shopStore.getItem("dukan_loc_version") !== DEMO_VERSION) {
+        shopStore.setItem("dukan_loc_version", DEMO_VERSION);
+        shopStore.removeItem("dukan_products");
+        shopStore.removeItem("dukan_sales");
+        shopStore.removeItem("dukan_customers");
+        shopStore.removeItem("dukan_suppliers");
+        shopStore.removeItem("dukan_purchases");
+        shopStore.removeItem("dukan_expenses");
+        shopStore.removeItem("dukan_accounts");
+        shopStore.removeItem("dukan_transactions");
+        shopStore.removeItem("dukan_employees");
+        shopStore.removeItem("dukan_notifications");
+        shopStore.removeItem("dukan_settings");
+        shopStore.removeItem("dukan_courier_parcels");
+        shopStore.removeItem("dukan_bank_apps");
+        shopStore.removeItem("dukan_loan_offers");
+        shopStore.removeItem("dukan_digital_payments");
+        shopStore.removeItem("dukan_payment_links");
+        shopStore.removeItem("dukan_storefront");
+        shopStore.removeItem("dukan_resell_products");
+        shopStore.removeItem("dukan_monitoring_rules");
+        shopStore.removeItem("dukan_business_alerts");
+        shopStore.removeItem("dukan_menu_items");
+        shopStore.removeItem("dukan_tables");
+        shopStore.removeItem("dukan_restaurant_orders");
+        shopStore.removeItem("dukan_kitchen_tickets");
+        shopStore.removeItem("dukan_alert_log");
+        shopStore.removeItem("dukan_ledger");
+        shopStore.removeItem("dukan_fixed_assets");
+        shopStore.removeItem("dukan_books");
+        shopStore.removeItem("dukan_vat_payments");
       }
     } catch {}
     refreshUntouchedDemo();
   }
 
-  // Load from localStorage or defaults with auto-cleaning for short, understandable names
-  const [products, setProducts] = useState<Product[]>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_products");
-      if (saved) {
-        let parsed: Product[] = JSON.parse(saved);
-        parsed = parsed.map(p => ({
-          ...p,
-          name: cleanProductName(p.name),
-          nameBn: cleanProductNameBn(p.nameBn),
-        }));
-        if (!parsed.some(p => p.sku === "VEG-013" || p.name.toLowerCase().includes("potato"))) {
-          parsed.unshift(initialProducts[0]);
-        }
-        try {
-          localStorage.setItem("dukan_products", JSON.stringify(parsed));
-        } catch {}
-        return parsed;
-      }
-      return initialProducts;
-    } catch {
-      return initialProducts;
-    }
-  });
+  // A shop that was started empty, or came from a backup or another phone, never falls back on the demo
+  const [ownShop, setOwnShop] = useState(isOwnShop);
+  const [blank] = useState(() => (ownShop ? emptyRecords({ shopName: "", ownerName: "", phone: "" }) : null));
+  const loadSaved = <T,>(name: RecordName, otherwise: T): T => (onPhone.open(name) as T | undefined) ?? otherwise;
+  /** What was saved, else the demo's (or nothing, in the owner's own shop). */
+  const load = <T,>(name: RecordName, demo: T): T => loadSaved(name, blank ? (blank[name] as T) : demo);
 
-  const [sales, setSales] = useState<Sale[]>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_sales");
-      return saved ? stampSaleCosts(JSON.parse(saved), products) : initialSales;
-    } catch {
-      return initialSales;
-    }
+  const [products, setProducts] = useState<Product[]>(() => {
+    const list = load("products", initialProducts);
+    if (blank || list === initialProducts) return list;
+    // Older demo shops: short, understandable names, and the potatoes that were added later
+    const clean = list.map(p => ({ ...p, name: cleanProductName(p.name), nameBn: cleanProductNameBn(p.nameBn) }));
+    if (!clean.some(p => p.sku === "VEG-013" || p.name.toLowerCase().includes("potato"))) clean.unshift(initialProducts[0]);
+    return clean;
   });
+  const [batches, setBatches] = useState<Batch[]>(() => load("batches", []));
+
+  const [sales, setSales] = useState<Sale[]>(() => stampSaleCosts(load("sales", initialSales), products));
 
   const [lastSaleIncome, setLastSaleIncome] = useState<number | null>(null);
 
-  const [customers, setCustomers] = useState<Customer[]>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_customers");
-      return saved ? JSON.parse(saved) : initialCustomers;
-    } catch {
-      return initialCustomers;
-    }
-  });
+  const [customers, setCustomers] = useState<Customer[]>(() => load("customers", initialCustomers));
+  const [suppliers, setSuppliers] = useState<Supplier[]>(() => load("suppliers", initialSuppliers));
+  const [purchases, setPurchases] = useState<Purchase[]>(() => load("purchases", initialPurchases));
+  const [expenses, setExpenses] = useState<Expense[]>(() => load("expenses", initialExpenses));
+  const [accounts, setAccounts] = useState<CashAccount[]>(() => load("accounts", initialAccounts));
+  const [transactions, setTransactions] = useState<CashTransaction[]>(() => ownIds(load("transactions", initialTransactions)));
+  const [drawerCounts, setDrawerCounts] = useState<DrawerCount[]>(() => load("drawerCounts", []));
+  const [employees, setEmployees] = useState<Employee[]>(() => load("employees", initialEmployees));
+  const [messagesRead, setMessagesRead] = useState<string[]>(() => load("messagesRead", []));
+  const [notifications, setNotifications] = useState<NotificationItem[]>(() => ownIds(load("notifications", initialNotifications)));
+  const [settings, setSettings] = useState<ShopSettings>(() => load("settings", initialSettings));
 
-  const [suppliers, setSuppliers] = useState<Supplier[]>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_suppliers");
-      return saved ? JSON.parse(saved) : initialSuppliers;
-    } catch {
-      return initialSuppliers;
-    }
-  });
-
-  const [purchases, setPurchases] = useState<Purchase[]>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_purchases");
-      return saved ? JSON.parse(saved) : initialPurchases;
-    } catch {
-      return initialPurchases;
-    }
-  });
-
-  const [expenses, setExpenses] = useState<Expense[]>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_expenses");
-      return saved ? JSON.parse(saved) : initialExpenses;
-    } catch {
-      return initialExpenses;
-    }
-  });
-
-  const [accounts, setAccounts] = useState<CashAccount[]>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_accounts");
-      return saved ? JSON.parse(saved) : initialAccounts;
-    } catch {
-      return initialAccounts;
-    }
-  });
-
-  const [transactions, setTransactions] = useState<CashTransaction[]>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_transactions");
-      return saved ? JSON.parse(saved) : initialTransactions;
-    } catch {
-      return initialTransactions;
-    }
-  });
-
-  const [employees, setEmployees] = useState<Employee[]>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_employees");
-      return saved ? JSON.parse(saved) : initialEmployees;
-    } catch {
-      return initialEmployees;
-    }
-  });
-
-  const [messagesRead, setMessagesRead] = useState<string[]>(() => loadStored<string[]>("dukan_messages_read", []));
-
-  const [notifications, setNotifications] = useState<NotificationItem[]>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_notifications");
-      return saved ? JSON.parse(saved) : initialNotifications;
-    } catch {
-      return initialNotifications;
-    }
-  });
-
-  const [settings, setSettings] = useState<ShopSettings>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_settings");
-      return saved ? JSON.parse(saved) : initialSettings;
-    } catch {
-      return initialSettings;
-    }
-  });
-
-  const [currentInvoice, setCurrentInvoice] = useState<Sale | null>(() => sales[0] || initialSales[0] || null);
+  const [currentInvoice, setCurrentInvoice] = useState<Sale | null>(() => sales[0] || null);
 
   // Books: the dated list of money that is not a sale, purchase or expense, plus equipment
   const [ledger, setLedger] = useState<LedgerEntry[]>(
-    () => loadStored<LedgerEntry[] | null>("dukan_ledger", null) ?? (isFreshStart() ? initialLedger : [])
+    () => loadSaved<LedgerEntry[] | null>("ledger", null) ?? (!blank && isFreshStart() ? initialLedger : [])
   );
-  const [fixedAssets, setFixedAssets] = useState<FixedAsset[]>(() => loadStored("dukan_fixed_assets", []));
-  const [vatPayments, setVatPayments] = useState<Record<string, VatPayment>>(() => loadStored("dukan_vat_payments", {}));
+  const [fixedAssets, setFixedAssets] = useState<FixedAsset[]>(() => load("fixedAssets", []));
+  const [vatPayments, setVatPayments] = useState<Record<string, VatPayment>>(() => load("vatPayments", {}));
   // Opened once: the capital figure that makes Assets = Liabilities + Capital on that day.
   // Fresh demo data opens where its history starts. Records kept before the books existed
   // open today: their cash history is not complete, so cash flow is only counted from now on.
   const [books, setBooks] = useState<BooksMeta>(() => {
-    const stored = loadStored<BooksMeta | null>("dukan_books", null);
+    const stored = loadSaved<BooksMeta | null>("books", null);
     if (stored) return stored;
-    if (isFreshStart()) return initialBooks();
+    if (!blank && isFreshStart()) return initialBooks();
     return {
       openingCapital: computeOpeningCapital({ sales, expenses, purchases, products, customers, suppliers, accounts, ledger, fixedAssets }),
       openedAt: new Date().toISOString(),
     };
   });
-  const ledgerSeq = useRef(0);
 
   // Restaurant
-  const [menuItems, setMenuItems] = useState<MenuItem[]>(() => loadStored("dukan_menu_items", initialMenuItems));
-  const [restaurantTables, setRestaurantTables] = useState<RestaurantTable[]>(() => loadStored("dukan_tables", buildTables(8)));
-  const [restaurantOrders, setRestaurantOrders] = useState<RestaurantOrder[]>(() => loadStored("dukan_restaurant_orders", []));
-  const [kitchenTickets, setKitchenTickets] = useState<KitchenTicket[]>(() => loadStored("dukan_kitchen_tickets", []));
+  const [menuItems, setMenuItems] = useState<MenuItem[]>(() => load("menuItems", initialMenuItems));
+  const [restaurantTables, setRestaurantTables] = useState<RestaurantTable[]>(() => load("restaurantTables", buildTables(8)));
+  const [restaurantOrders, setRestaurantOrders] = useState<RestaurantOrder[]>(() => load("restaurantOrders", []));
+  const [kitchenTickets, setKitchenTickets] = useState<KitchenTicket[]>(() => load("kitchenTickets", []));
 
   // Which month each threshold alert already fired in ({ "cashDiscount:reached": "2026-11" }),
   // so an alert is raised once per month instead of on every sale.
-  const [alertLog, setAlertLog] = useState<Record<string, string>>(() => loadStored("dukan_alert_log", {}));
+  const [alertLog, setAlertLog] = useState<Record<string, string>>(() => load("alertLog", {}));
   const [limitAlert, setLimitAlert] = useState<LimitAlert | null>(null);
-  const [jobs, setJobs] = useState<Job[]>(() => loadStored("dukan_jobs", []));
-  const [farmCrops, setFarmCrops] = useState<FarmCrop[]>(() => loadStored("dukan_farm_crops", []));
+  const [jobs, setJobs] = useState<Job[]>(() => load("jobs", []));
+  const [farmCrops, setFarmCrops] = useState<FarmCrop[]>(() => load("farmCrops", []));
   const alertLogRef = useRef(alertLog);
   alertLogRef.current = alertLog;
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [quickModal, setQuickModal] = useState<string | null>(null);
 
-  const [vgoContributions, setVgoContributions] = useState<VGOContribution[]>(() => {
-    try {
-      const saved = localStorage.getItem("vgo_contributions");
-      return saved ? JSON.parse(saved) : initialVgoContributions;
-    } catch {
-      return initialVgoContributions;
-    }
-  });
-
-  const [vgoWallets, setVgoWallets] = useState<VGOWallet[]>(() => {
-    try {
-      const saved = localStorage.getItem("vgo_wallets");
-      return saved ? JSON.parse(saved) : initialVgoWallets;
-    } catch {
-      return initialVgoWallets;
-    }
-  });
-
-  const [vgoPool, setVgoPool] = useState<VGONetworkPool>(() => {
-    try {
-      const saved = localStorage.getItem("vgo_pool");
-      return saved ? JSON.parse(saved) : initialVgoPool;
-    } catch {
-      return initialVgoPool;
-    }
-  });
+  const [vgoContributions, setVgoContributions] = useState<VGOContribution[]>(() => load("vgoContributions", initialVgoContributions));
+  const [vgoWallets, setVgoWallets] = useState<VGOWallet[]>(() => load("vgoWallets", initialVgoWallets));
+  const [vgoPool, setVgoPool] = useState<VGONetworkPool>(() => load("vgoPool", initialVgoPool));
 
   // 1. Marketing State
-  const [smsCampaigns, setSmsCampaigns] = useState<SMSCampaign[]>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_sms_campaigns");
-      return saved ? JSON.parse(saved) : initialSmsCampaigns;
-    } catch {
-      return initialSmsCampaigns;
-    }
-  });
-  const [smsBalance, setSmsBalance] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_sms_balance");
-      return saved ? JSON.parse(saved) : 420;
-    } catch {
-      return 420;
-    }
-  });
-  const [metaAdSync, setMetaAdSync] = useState<MetaAdSync>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_meta_sync");
-      return saved ? JSON.parse(saved) : initialMetaAdSync;
-    } catch {
-      return initialMetaAdSync;
-    }
-  });
+  const [smsCampaigns, setSmsCampaigns] = useState<SMSCampaign[]>(() => load("smsCampaigns", initialSmsCampaigns));
+  const [smsBalance, setSmsBalance] = useState<number>(() => load("smsBalance", 420));
+  const [metaAdSync, setMetaAdSync] = useState<MetaAdSync>(() => load("metaAdSync", initialMetaAdSync));
 
   // 2. Delivery Aggregator State
-  const [courierParcels, setCourierParcels] = useState<CourierParcel[]>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_courier_parcels");
-      return saved ? JSON.parse(saved) : initialCourierParcels;
-    } catch {
-      return initialCourierParcels;
-    }
-  });
+  const [courierParcels, setCourierParcels] = useState<CourierParcel[]>(() => load("courierParcels", initialCourierParcels));
 
   // 3. Fintech, Banking & Loans State
-  const [bankApplications, setBankApplications] = useState<BankAccountApplication[]>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_bank_apps");
-      return saved ? JSON.parse(saved) : initialBankApplications;
-    } catch {
-      return initialBankApplications;
-    }
-  });
+  const [bankApplications, setBankApplications] = useState<BankAccountApplication[]>(() => load("bankApplications", initialBankApplications));
   const [smeLoanOffers, setSmeLoanOffers] = useState<SMELoanOffer[]>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_loan_offers");
-      const list: SMELoanOffer[] = saved ? JSON.parse(saved) : initialLoanOffers;
-      // A loan marked as taken before the books existed never reached an account,
-      // so it is not a debt on record: offer it again.
-      const booked = new Set(loadStored<LedgerEntry[]>("dukan_ledger", []).filter(e => e.kind === "loan_in").map(e => e.ref));
-      return list.map(o => (o.status === "disbursed" && !booked.has(o.id) ? { ...o, status: "pre_approved", activeLoanAmount: 0, paidInstallments: 0 } : o));
-    } catch {
-      return initialLoanOffers;
-    }
+    // A loan marked as taken before the books existed never reached an account,
+    // so it is not a debt on record: offer it again.
+    const booked = new Set(loadStored<LedgerEntry[]>("dukan_ledger", []).filter(e => e.kind === "loan_in").map(e => e.ref));
+    return load("smeLoanOffers", initialLoanOffers).map(o =>
+      o.status === "disbursed" && !booked.has(o.id) ? { ...o, status: "pre_approved", activeLoanAmount: 0, paidInstallments: 0 } : o
+    );
   });
-  const [digitalPayments, setDigitalPayments] = useState<DigitalPaymentConfig>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_digital_payments");
-      return saved ? JSON.parse(saved) : initialDigitalPayments;
-    } catch {
-      return initialDigitalPayments;
-    }
-  });
-  const [paymentLinks, setPaymentLinks] = useState<PaymentLinkItem[]>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_payment_links");
-      return saved ? JSON.parse(saved) : initialPaymentLinks;
-    } catch {
-      return initialPaymentLinks;
-    }
-  });
+  const [digitalPayments, setDigitalPayments] = useState<DigitalPaymentConfig>(() => load("digitalPayments", initialDigitalPayments));
+  const [paymentLinks, setPaymentLinks] = useState<PaymentLinkItem[]>(() => load("paymentLinks", initialPaymentLinks));
 
   // 4. Reselling State
-  const [resellProducts, setResellProducts] = useState<ResellProduct[]>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_resell_products");
-      return saved ? JSON.parse(saved) : initialResellProducts;
-    } catch {
-      return initialResellProducts;
-    }
-  });
+  const [resellProducts, setResellProducts] = useState<ResellProduct[]>(() => load("resellProducts", initialResellProducts));
 
   // 5. Storefront State
-  const [storefront, setStorefront] = useState<StorefrontConfig>(() => {
-    try {
-      const saved = localStorage.getItem("dukan_storefront");
-      return saved ? JSON.parse(saved) : initialStorefrontConfig;
-    } catch {
-      return initialStorefrontConfig;
-    }
-  });
+  const [storefront, setStorefront] = useState<StorefrontConfig>(() => load("storefront", initialStorefrontConfig));
 
   // 6. Monitoring & Alerts State
-  const [monitoringRules, setMonitoringRules] = useState<MonitoringRule[]>(() => {
+  const [monitoringRules, setMonitoringRules] = useState<MonitoringRule[]>(() => load("monitoringRules", initialMonitoringRules));
+  const [businessAlerts, setBusinessAlerts] = useState<BusinessAlert[]>(() => load("businessAlerts", initialBusinessAlerts));
+
+  // Who is using the app. With staff sign-in on it asks each time it is opened; a reload keeps the person.
+  const userKey = `haid-user:${shopId}`;
+  const [userId, setUserId] = useState<UserId | null>(() => {
     try {
-      const saved = localStorage.getItem("dukan_monitoring_rules");
-      return saved ? JSON.parse(saved) : initialMonitoringRules;
+      return JSON.parse(sessionStorage.getItem(userKey) || "null");
     } catch {
-      return initialMonitoringRules;
+      return null;
     }
   });
-  const [businessAlerts, setBusinessAlerts] = useState<BusinessAlert[]>(() => {
+  const setUser = (id: UserId | null) => {
+    setUserId(id);
     try {
-      const saved = localStorage.getItem("dukan_business_alerts");
-      return saved ? JSON.parse(saved) : initialBusinessAlerts;
+      if (id === null) sessionStorage.removeItem(userKey);
+      else sessionStorage.setItem(userKey, JSON.stringify(id));
     } catch {
-      return initialBusinessAlerts;
+      /* asked again after a reload */
     }
-  });
+  };
+  const user = useMemo((): ShopUser | null => {
+    if (!settings.staffLogin || userId === "owner") return { id: "owner", name: settings.ownerName || "Owner", rights: RIGHTS.map(r => r.id) };
+    const e = employees.find(x => x.id === userId && x.pin && x.status === "active");
+    return e ? { id: e.id, name: e.name, rights: e.rights ?? rightsOfRole(e.role) } : null;
+  }, [settings.staffLogin, settings.ownerName, userId, employees]);
+  const can = (right: Right) => !!user?.rights.includes(right);
+  /** Goes on everything they record, once people sign in by name. */
+  const by = settings.staffLogin && user ? { by: user.name, byId: user.id } : {};
+
+  /** Everything the shop is made of, as of this render, and how each part is changed. */
+  const records = {
+    products, batches, sales, customers, suppliers, purchases, expenses, accounts, transactions, drawerCounts, employees, notifications,
+    ledger, fixedAssets, menuItems, restaurantTables, restaurantOrders, kitchenTickets, jobs, farmCrops, smsCampaigns, courierParcels,
+    bankApplications, smeLoanOffers, paymentLinks, resellProducts, monitoringRules, businessAlerts, vgoContributions, vgoWallets,
+    settings, books, vatPayments, alertLog, metaAdSync, digitalPayments, storefront, vgoPool, smsBalance, messagesRead,
+  } satisfies Record<RecordName, unknown>;
+  const change = {
+    products: setProducts, batches: setBatches, sales: setSales, customers: setCustomers, suppliers: setSuppliers, purchases: setPurchases,
+    expenses: setExpenses, accounts: setAccounts, transactions: setTransactions, drawerCounts: setDrawerCounts, employees: setEmployees,
+    notifications: setNotifications, ledger: setLedger, fixedAssets: setFixedAssets, menuItems: setMenuItems, restaurantTables: setRestaurantTables,
+    restaurantOrders: setRestaurantOrders, kitchenTickets: setKitchenTickets, jobs: setJobs, farmCrops: setFarmCrops, smsCampaigns: setSmsCampaigns,
+    courierParcels: setCourierParcels, bankApplications: setBankApplications, smeLoanOffers: setSmeLoanOffers, paymentLinks: setPaymentLinks,
+    resellProducts: setResellProducts, monitoringRules: setMonitoringRules, businessAlerts: setBusinessAlerts, vgoContributions: setVgoContributions,
+    vgoWallets: setVgoWallets, settings: setSettings, books: setBooks, vatPayments: setVatPayments, alertLog: setAlertLog, metaAdSync: setMetaAdSync,
+    digitalPayments: setDigitalPayments, storefront: setStorefront, vgoPool: setVgoPool, smsBalance: setSmsBalance, messagesRead: setMessagesRead,
+  } as Record<RecordName, React.Dispatch<React.SetStateAction<any>>>;
 
   // The demo shop keeps trading (utils/demoTrading): when the app opens, when it
   // comes back to the front and every minute while it is open, its history is
@@ -1781,7 +1805,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const demoPending = useRef(false);
   demoPending.current = false;
   const continueDemoNow = () => {
-    if (demoPending.current) return;
+    if (demoPending.current || store.getItem("dukan_own") === "1") return;
     const data = demoRecords.current;
     if (demoUntil.current === undefined) {
       demoUntil.current = loadStored<number | null>("dukan_demo_until", null);
@@ -1789,8 +1813,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (loadStored<number | null>("dukan_demo_build", null) !== DEMO_BUILD) {
         const clean = removeDemoTail(data);
         try {
-          localStorage.setItem("dukan_demo_build", JSON.stringify(DEMO_BUILD));
-          if (clean) localStorage.removeItem("dukan_demo_until");
+          store.setItem("dukan_demo_build", JSON.stringify(DEMO_BUILD));
+          if (clean) store.removeItem("dukan_demo_until");
         } catch {}
         if (clean) {
           demoPending.current = true;
@@ -1804,6 +1828,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
     }
+    // Another tab may have continued it already
+    demoUntil.current = loadStored("dukan_demo_until", demoUntil.current);
     const run = continueDemo(
       { ...data, products: data.products.map(p => ({ ...p, name: cleanProductName(p.name), nameBn: cleanProductNameBn(p.nameBn) })) },
       demoUntil.current,
@@ -1813,7 +1839,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     demoPending.current = true;
     demoUntil.current = run.until;
     try {
-      localStorage.setItem("dukan_demo_until", JSON.stringify(run.until));
+      store.setItem("dukan_demo_until", JSON.stringify(run.until));
     } catch {}
     setSales(prev => [...run.sales, ...prev]);
     setExpenses(prev => [...run.expenses, ...prev]);
@@ -1835,73 +1861,69 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  // Sync to localStorage
-  useEffect(() => {
-    try {
-      localStorage.setItem("dukan_products", JSON.stringify(products));
-      localStorage.setItem("dukan_sales", JSON.stringify(sales));
-      localStorage.setItem("dukan_customers", JSON.stringify(customers));
-      localStorage.setItem("dukan_suppliers", JSON.stringify(suppliers));
-      localStorage.setItem("dukan_purchases", JSON.stringify(purchases));
-      localStorage.setItem("dukan_expenses", JSON.stringify(expenses));
-      localStorage.setItem("dukan_accounts", JSON.stringify(accounts));
-      localStorage.setItem("dukan_transactions", JSON.stringify(transactions));
-      localStorage.setItem("dukan_employees", JSON.stringify(employees));
-      localStorage.setItem("dukan_notifications", JSON.stringify(notifications));
-      localStorage.setItem("dukan_messages_read", JSON.stringify(messagesRead));
-      localStorage.setItem("dukan_settings", JSON.stringify(settings));
-      localStorage.setItem("vgo_contributions", JSON.stringify(vgoContributions));
-      localStorage.setItem("vgo_wallets", JSON.stringify(vgoWallets));
-      localStorage.setItem("vgo_pool", JSON.stringify(vgoPool));
-      localStorage.setItem("dukan_sms_campaigns", JSON.stringify(smsCampaigns));
-      localStorage.setItem("dukan_sms_balance", JSON.stringify(smsBalance));
-      localStorage.setItem("dukan_meta_sync", JSON.stringify(metaAdSync));
-      localStorage.setItem("dukan_courier_parcels", JSON.stringify(courierParcels));
-      localStorage.setItem("dukan_bank_apps", JSON.stringify(bankApplications));
-      localStorage.setItem("dukan_loan_offers", JSON.stringify(smeLoanOffers));
-      localStorage.setItem("dukan_digital_payments", JSON.stringify(digitalPayments));
-      localStorage.setItem("dukan_payment_links", JSON.stringify(paymentLinks));
-      localStorage.setItem("dukan_resell_products", JSON.stringify(resellProducts));
-      localStorage.setItem("dukan_storefront", JSON.stringify(storefront));
-      localStorage.setItem("dukan_monitoring_rules", JSON.stringify(monitoringRules));
-      localStorage.setItem("dukan_business_alerts", JSON.stringify(businessAlerts));
-      localStorage.setItem("dukan_menu_items", JSON.stringify(menuItems));
-      localStorage.setItem("dukan_tables", JSON.stringify(restaurantTables));
-      localStorage.setItem("dukan_restaurant_orders", JSON.stringify(restaurantOrders));
-      localStorage.setItem("dukan_kitchen_tickets", JSON.stringify(kitchenTickets));
-      localStorage.setItem("dukan_alert_log", JSON.stringify(alertLog));
-      localStorage.setItem("dukan_jobs", JSON.stringify(jobs));
-      localStorage.setItem("dukan_farm_crops", JSON.stringify(farmCrops));
-      localStorage.setItem("dukan_ledger", JSON.stringify(ledger));
-      localStorage.setItem("dukan_fixed_assets", JSON.stringify(fixedAssets));
-      localStorage.setItem("dukan_books", JSON.stringify(books));
-    } catch (e) {
-      console.error("Storage error:", e);
-    }
-  }, [
-    products, sales, customers, suppliers, purchases, expenses, accounts, transactions, employees,
-    notifications, messagesRead, settings, vgoContributions, vgoWallets, vgoPool, smsCampaigns, smsBalance, metaAdSync,
-    courierParcels, bankApplications, smeLoanOffers, digitalPayments, paymentLinks, resellProducts,
-    storefront, monitoringRules, businessAlerts,
-    menuItems, restaurantTables, restaurantOrders, kitchenTickets, alertLog, jobs, farmCrops,
-    ledger, fixedAssets, books
-  ]);
-
-  // Saved on its own: another open tab saving its sales must not put its older copy back
-  useEffect(() => {
-    try {
-      localStorage.setItem("dukan_vat_payments", JSON.stringify(vatPayments));
-    } catch (e) {
-      console.error("Storage error:", e);
-    }
-  }, [vatPayments]);
-
-  const updateProductStatus = (stock: number, min: number, type?: Product["type"]): Product["status"] => {
-    if (type === "service") return "in-stock";
-    if (stock <= 0) return "out-of-stock";
-    if (stock <= min) return "low-stock";
-    return "in-stock";
+  // ---------- Saving, and what other tabs and other phones change ----------
+  /** The records as they were last drawn, and whether that is saved yet. */
+  const latest = useRef(records);
+  const unsaved = useRef(false);
+  /** Waiting for this tab's turn to save. */
+  const queued = useRef(false);
+  useLayoutEffect(() => {
+    latest.current = records;
+    unsaved.current = true;
+  });
+  /** Puts on the screen what was saved from outside, under anything typed here since. */
+  const drawNews = () => {
+    const news = onPhone.news();
+    if (!news.length) return;
+    // Drawn at once: a save in between would take the news for something this phone took out
+    const more = unsaved.current;
+    unsaved.current = false;
+    flushSync(() => news.forEach(({ name, was, is }) => change[name]((now: unknown) => mergeOne(name, was, now, is))));
+    unsaved.current ||= more;
   };
+  /**
+   * Each part is saved when it changes, on its own: another open tab saving its
+   * sales must not put its older copy of the rest back. In the cloud, what is
+   * different goes to the server too.
+   */
+  const save = () => {
+    if (!unsaved.current) return;
+    unsaved.current = false;
+    if (!onPhone.save(latest.current)) return;
+    pushSoon();
+    // In case another tab saved the same part a moment ago
+    queueMicrotask(drawNews);
+  };
+  useEffect(() => {
+    if (!unsaved.current || queued.current) return;
+    queued.current = true;
+    void store.inTurn(() => {
+      queued.current = false;
+      save();
+    });
+  });
+  useEffect(() => save, []);
+  useEffect(
+    () =>
+      watchOtherTabs(key => {
+        const name = nameOfKey(key);
+        if (!name) return;
+        onPhone.look(name);
+        drawNews();
+      }),
+    []
+  );
+  useEffect(
+    () =>
+      keepInSync(shopId, {
+        save,
+        show: records => {
+          onPhone.took(records);
+          drawNews();
+        },
+      }),
+    []
+  );
 
   /** Raises a notification at most once per calendar month for a given alert key. */
   const fireMonthlyAlert = (key: string, item: Omit<NotificationItem, "id" | "time" | "read">): boolean => {
@@ -1952,47 +1974,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // ---------- Undo ----------
-  /** The records one tap can change, as of this render. */
-  const records = {
-    products, customers, suppliers, purchases, expenses, accounts, transactions, employees, notifications,
-    ledger, fixedAssets, vatPayments, smeLoanOffers, menuItems, restaurantOrders, kitchenTickets, jobs, farmCrops,
-    alertLog, limitAlert,
-  };
-  const latest = useRef(records);
   /** The records on both sides of the tap being handled. */
   const tap = useRef<{ before: typeof records; after: typeof records } | null>(null);
+  const popup = useRef(limitAlert);
   useLayoutEffect(() => {
     if (tap.current) tap.current.after = records;
     tap.current = null;
-    latest.current = records;
+    popup.current = limitAlert;
   });
 
   /** For a toast: takes back everything this tap changes, and leaves what comes after it. */
   const undoThis = () => {
     const step = (tap.current ??= { before: latest.current, after: latest.current });
+    const shown = popup.current;
     return () => {
       const { before, after } = step;
-      setProducts(now => undoRows(now, before.products, after.products));
-      setCustomers(now => undoRows(now, before.customers, after.customers));
-      setSuppliers(now => undoRows(now, before.suppliers, after.suppliers));
-      setPurchases(now => undoRows(now, before.purchases, after.purchases));
-      setExpenses(now => undoRows(now, before.expenses, after.expenses));
-      setAccounts(now => undoRows(now, before.accounts, after.accounts));
-      setTransactions(now => undoRows(now, before.transactions, after.transactions));
-      setEmployees(now => undoRows(now, before.employees, after.employees));
-      setNotifications(now => undoRows(now, before.notifications, after.notifications));
-      setLedger(now => undoRows(now, before.ledger, after.ledger));
-      setFixedAssets(now => undoRows(now, before.fixedAssets, after.fixedAssets));
-      setVatPayments(now => undoFields(now, before.vatPayments, after.vatPayments));
-      setSmeLoanOffers(now => undoRows(now, before.smeLoanOffers, after.smeLoanOffers));
-      setMenuItems(now => undoRows(now, before.menuItems, after.menuItems));
-      setRestaurantOrders(now => undoRows(now, before.restaurantOrders, after.restaurantOrders));
-      setKitchenTickets(now => undoRows(now, before.kitchenTickets, after.kitchenTickets));
-      setJobs(now => undoRows(now, before.jobs, after.jobs));
-      setFarmCrops(now => undoRows(now, before.farmCrops, after.farmCrops));
+      for (const name of RECORD_NAMES) {
+        const was = before[name] as any;
+        const became = after[name] as any;
+        if (was === became) continue;
+        change[name]((now: any) =>
+          isList(name)
+            ? undoRows(now, was, became)
+            : now === became
+              ? was
+              : fromFields(name, undoFields(asFields(name, now), asFields(name, was), asFields(name, became)))
+        );
+      }
       // A limit this tap reached: its popup goes, and it may warn again
-      setAlertLog(now => undoFields(now, before.alertLog, after.alertLog));
-      setLimitAlert(now => (now === after.limitAlert ? before.limitAlert : now));
+      setLimitAlert(now => (now === shown ? now : null));
     };
   };
 
@@ -2017,7 +2027,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const at = new Date().toISOString();
     const stamped: LedgerEntry[] = entries
       .filter(e => Math.abs(e.amount) > 0.000001)
-      .map(e => ({ ...e, id: `LG-${Date.now()}-${ledgerSeq.current++}`, at: e.at || at }));
+      .map(e => ({ ...e, id: `LG-${newId()}`, at: e.at || at }));
     if (stamped.length) setLedger(prev => [...stamped, ...prev]);
   };
 
@@ -2035,109 +2045,194 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     post({ kind: "capital_in", amount: amount - fromAccount, accountId: acc?.id, note: `Owner covered ${what}` });
   };
 
+  /** One line in the list of money in and out. */
+  const logMoney = (entry: Omit<CashTransaction, "id" | "time" | "by"> & { time?: string }) =>
+    setTransactions(prev => [{ id: `TX-${newId()}`, time: "Today", ...entry, ...(user && settings.staffLogin ? { by: user.name } : {}) }, ...prev]);
+
+  /**
+   * The next number of a series: INV-1086 after INV-1085. A deleted number is never
+   * used again. Every other phone of the shop puts its own letter behind it
+   * (INV-1086-B), so two phones cannot give out the same one.
+   */
+  const nextNumber = (series: string, used: string[], skip = 0) => {
+    const numbered = new RegExp(`^${series}-(\\d+)`);
+    const highest = used.reduce((max, no) => Math.max(max, Number(numbered.exec(no)?.[1]) || 0), 1000);
+    // Two phones may write a sale at the same moment: each further phone puts its letter behind its numbers
+    const letter = readLink(store)?.letter;
+    return `${series}-${highest + 1 + skip}${letter ? `-${letter}` : ""}`;
+  };
+
   const isGoods = (p: Pick<Product, "type">) => p.type !== "service";
   const stockWorth = (p: Pick<Product, "type" | "stock" | "buyPrice">) => (isGoods(p) ? Math.max(0, p.stock || 0) * (p.buyPrice || 0) : 0);
 
   // Products Actions
-  const addProduct = (p: Omit<Product, "id" | "status">) => {
-    const id = Date.now();
-    const status = updateProductStatus(p.stock, p.min, p.type);
-    const newProduct: Product = { ...p, id, status };
-    setProducts(prev => [newProduct, ...prev]);
-    // Stock that arrives with a new item was not bought through Purchases: the owner brought it in
-    post({ kind: "capital_kind", amount: stockWorth(newProduct), ref: String(id), note: `Stock added: ${p.name}` });
-    toast({ type: "success", lead: cleanProductName(p.name), title: lang === "bn" ? "aka ho" : "added" });
+  /** What a change to an item does to the value of the stock, for the books. */
+  const stockPosts = (before: Product, after: Product): Array<Parameters<typeof post>[0]> => {
+    const ref = String(before.id);
+    if (!isGoods(before) || !isGoods(after))
+      return [{ kind: "stock_adjust", amount: stockWorth(after) - stockWorth(before), ref, note: `Item changed: ${before.name}` }];
+    // More or fewer units, at the old buying price…
+    const units = (Math.max(0, after.stock || 0) - Math.max(0, before.stock || 0)) * (before.buyPrice || 0);
+    return [
+      units > 0
+        ? { kind: "capital_kind", amount: units, ref, note: `Stock added: ${before.name}` }
+        : { kind: "stock_adjust", amount: units, ref, note: `Stock removed: ${before.name}` },
+      // …then the units in hand re-priced at the new buying price
+      {
+        kind: "stock_adjust",
+        amount: Math.max(0, after.stock || 0) * ((after.buyPrice || 0) - (before.buyPrice || 0)),
+        ref,
+        note: `Buying price changed: ${before.name}`,
+      },
+    ];
   };
+
+  /** The item with these changes, and a stock status that fits them. */
+  const withChange = (item: Product, change: Partial<Product>): Product => {
+    const next = { ...item, ...change };
+    return { ...next, status: stockStatus(next.stock, next.min, next.type) };
+  };
+
+  /** Fewer units on the shelf: the batches they came out of get smaller too. */
+  const fewerInBatches = (item: Product, stock: number): BatchPart[] =>
+    stock < item.stock ? takeFromBatches(batches, item.id, item.stock - stock, item.stock, Date.now()) : [];
+
+  const addProducts: AppContextType["addProducts"] = (list, changes = []) => {
+    // The newest item comes first in the list, and these keep the order they are in
+    const ids = list.map(() => newId()).reverse();
+    const fresh = list.map(({ batchNo, expiry, ...p }, i) => ({
+      item: { ...p, id: ids[i], status: stockStatus(p.stock, p.min, p.type) } as Product,
+      batchNo,
+      expiry,
+    }));
+    const edits = changes.flatMap(({ id, change }) => {
+      const before = products.find(p => p.id === id);
+      return before ? [{ before, after: withChange(before, change) }] : [];
+    });
+    const edited = new Map(edits.map(e => [e.after.id, e.after]));
+    setProducts(prev => [...fresh.map(f => f.item), ...prev.map(p => edited.get(p.id) ?? p)]);
+    setBatches(prev =>
+      fresh.reduce(
+        (all, f) => intoBatch(all, f.item.id, f.item.stock, f.batchNo, f.expiry),
+        moveBatches(prev, edits.flatMap(e => fewerInBatches(e.before, e.after.stock)))
+      )
+    );
+    const posts = [
+      // Stock that arrives with a new item was not bought through Purchases: the owner brought it in
+      ...fresh.map(f => ({ kind: "capital_kind" as const, amount: stockWorth(f.item), ref: String(f.item.id), note: `Stock added: ${f.item.name}` })),
+      ...edits.flatMap(e => stockPosts(e.before, e.after)),
+    ];
+    const first = fresh[0]?.item;
+    const n = fresh.length || edits.length;
+    const added = fresh.map(f => f.item);
+    if (!n) return added;
+    // A whole list is one line in the books for each kind of change, not one for every item
+    const kinds = [...new Set(posts.map(x => x.kind))];
+    if (fresh.length + edits.length === 1) post(...posts);
+    else post(...kinds.map(kind => ({ kind, amount: posts.filter(x => x.kind === kind).reduce((sum, x) => sum + x.amount, 0), note: `Stock of ${fresh.length + edits.length} items` })));
+    const what =
+      fresh.length === 0 ? `${formatNum(n)} ${n === 1 ? "item" : "items"}`
+      : n === 1 ? cleanProductName(first.name)
+      : first.group && fresh.every(f => f.item.group === first.group) ? first.groupName || cleanProductName(first.name)
+      : `${formatNum(n)} items`;
+    toast({
+      type: "success",
+      lead: what,
+      title: fresh.length ? (lang === "bn" ? "aka ho" : "added") : lang === "bn" ? "ayɛ foforɔ" : "updated",
+      undo: undoThis(),
+      undone: `${what} undone`,
+    });
+    return added;
+  };
+  const addProduct = (p: NewProduct) => void addProducts([p]);
 
   const updateProduct = (id: number, p: Partial<Product>) => {
     const before = products.find(item => item.id === id);
     if (before) {
-      const after = { ...before, ...p };
-      if (isGoods(before) && isGoods(after)) {
-        // More or fewer units, at the old buying price…
-        const units = (Math.max(0, after.stock || 0) - Math.max(0, before.stock || 0)) * (before.buyPrice || 0);
-        if (units > 0) post({ kind: "capital_kind", amount: units, ref: String(id), note: `Stock added: ${before.name}` });
-        else post({ kind: "stock_adjust", amount: units, ref: String(id), note: `Stock removed: ${before.name}` });
-        // …then the units in hand re-priced at the new buying price
-        post({
-          kind: "stock_adjust",
-          amount: Math.max(0, after.stock || 0) * ((after.buyPrice || 0) - (before.buyPrice || 0)),
-          ref: String(id),
-          note: `Buying price changed: ${before.name}`,
-        });
-      } else {
-        post({ kind: "stock_adjust", amount: stockWorth(after) - stockWorth(before), ref: String(id), note: `Item changed: ${before.name}` });
-      }
+      const after = withChange(before, p);
+      post(...stockPosts(before, after));
+      const out = fewerInBatches(before, after.stock);
+      if (out.length) setBatches(prev => moveBatches(prev, out));
     }
-    setProducts(prev =>
-      prev.map(item => {
-        if (item.id === id) {
-          const updated = { ...item, ...p };
-          updated.status = updateProductStatus(updated.stock, updated.min, updated.type);
-          return updated;
-        }
-        return item;
-      })
-    );
+    setProducts(prev => prev.map(item => (item.id === id ? withChange(item, p) : item)));
     toast({ type: "success", lead: cleanProductName(before?.name || ""), title: lang === "bn" ? "ayɛ foforɔ" : "updated" });
   };
 
   const deleteProduct = (id: number) => {
     const p = products.find(x => x.id === id);
     setProducts(prev => prev.filter(item => item.id !== id));
+    if (batches.some(b => b.productId === id)) setBatches(prev => prev.filter(b => b.productId !== id));
     // Whatever was still on the shelf is written off
     if (p) post({ kind: "stock_adjust", amount: -stockWorth(p), ref: String(id), note: `Item removed: ${p.name}` });
     if (p) toastDeleted(cleanProductName(p.name));
   };
 
-  const adjustStock = (id: number, qtyDelta: number, reason: string) => {
+  const adjustStock: AppContextType["adjustStock"] = (id, qtyDelta, reason, batch) => {
     const before = products.find(item => item.id === id);
-    if (before && isGoods(before)) {
-      const moved = (Math.max(0, before.stock + qtyDelta) - before.stock) * (before.buyPrice || 0);
+    if (!before) return;
+    const stock = Math.max(0, before.stock + qtyDelta);
+    if (isGoods(before)) {
+      const moved = (stock - before.stock) * (before.buyPrice || 0);
       // Units added without a purchase are the owner's own stock; units lost or damaged are a cost
       if (moved > 0) post({ kind: "capital_kind", amount: moved, ref: String(id), note: `Stock added: ${before.name}` });
       else post({ kind: "stock_adjust", amount: moved, ref: String(id), note: `${reason}: ${before.name}` });
     }
-    setProducts(prev =>
-      prev.map(item => {
-        if (item.id === id) {
-          const newStock = Math.max(0, item.stock + qtyDelta);
-          return {
-            ...item,
-            stock: newStock,
-            status: updateProductStatus(newStock, item.min, item.type),
-          };
-        }
-        return item;
-      })
-    );
-    const inStock = formatNum(Math.max(0, (before?.stock || 0) + qtyDelta));
+    const out = batch?.id ? [{ id: batch.id, qty: before.stock - stock }] : fewerInBatches(before, stock);
+    if (out.length) setBatches(prev => moveBatches(prev, out));
+    else if (qtyDelta > 0 && (batch?.no || batch?.expiry)) setBatches(prev => intoBatch(prev, id, qtyDelta, batch.no, batch.expiry));
+    setProducts(prev => prev.map(item => (item.id === id ? withChange(item, { stock: Math.max(0, item.stock + qtyDelta) }) : item)));
     toast({
       type: "success",
-      lead: cleanProductName(before?.name || ""),
-      title: lang === "bn" ? `akorae: ${inStock}` : `stock: ${inStock}`,
+      lead: cleanProductName(before.name),
+      title: lang === "bn" ? `akorae: ${formatNum(stock)}` : `stock: ${formatNum(stock)}`,
       undo: undoThis(),
       undone: "Stock put back",
     });
   };
 
-  /** Next invoice number after the highest one ever issued (deletes never reuse a number). */
-  const nextInvoiceNumber = () => {
-    const max = sales.reduce((m, s) => {
-      const n = parseInt(s.invoiceNo.replace(/\D/g, ""), 10);
-      return isNaN(n) ? m : Math.max(m, n);
-    }, 1000);
-    return `INV-${max + 1}`;
+  const sendStock: AppContextType["sendStock"] = (to, lines) => {
+    const { sent, products: left, batches: leftBatches } = sendOut(products, batches, lines, Date.now());
+    if (!sent.length) return;
+    setProducts(left);
+    setBatches(leftBatches);
+    const what = sent.length === 1 ? `${formatNum(sent[0].qty)} × ${sent[0].item.name}` : `${formatNum(sent.length)} items`;
+    post({ kind: "capital_kind", amount: -worthOf(sent), note: `Stock to ${to.name}: ${what}` });
+
+    const there = recordsOf(to.id);
+    let was: Records = {};
+    let became: Records = {};
+    const saved = there.inTurn(() => {
+      was = readRecords(there, ARRIVES);
+      became = takeIn(was, sent, settings.shopName);
+      saveChange(there, was, became);
+    });
+    void saved.then(syncOthers);
+    const back = undoThis();
+    toast({
+      type: "success",
+      lead: sent.length === 1 ? cleanProductName(sent[0].item.name) : lang === "bn" ? `Nneɛma ${formatNum(sent.length)}` : `${formatNum(sent.length)} items`,
+      title: lang === "bn" ? `kɔ ${to.name}` : `sent to ${to.name}`,
+      undo: () => {
+        back();
+        const undone = there.inTurn(() =>
+          changeKept(there, ARRIVES, now => Object.fromEntries(ARRIVES.map(name => [name, undoRows((now[name] as any[]) || [], (was[name] as any[]) || [], (became[name] as any[]) || [])])))
+        );
+        void undone.then(syncOthers);
+      },
+      undone: "Stock put back",
+    });
   };
 
   /**
    * Stock that leaves the shelf for a sale: paid + free units of goods, and the
    * recipe ingredients of restaurant dishes. Services take nothing.
    */
-  const stockDeductionsFor = (items: SaleItem[]): { deductions: Map<number, number>; tookStock: boolean[] } => {
+  const stockDeductionsFor = (items: SaleItem[]): { deductions: Map<number, number>; tookStock: boolean[]; parts: BatchPart[][] } => {
     const out = new Map<number, number>();
     const add = (id: number, qty: number) => out.set(id, (out.get(id) || 0) + qty);
-    const tookStock = items.map(i => {
+    let batchesLeft = batches;
+    const parts: BatchPart[][] = items.map(() => []);
+    const tookStock = items.map((i, line) => {
       if (i.menuItemId !== undefined) {
         const dish = menuItems.find(m => m.id === i.menuItemId);
         dish?.recipe.forEach(r => add(r.productId, r.qty * i.qty));
@@ -2147,15 +2242,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         (i.productId !== undefined && products.find(p => p.id === i.productId)) ||
         products.find(p => p.name === i.name || (!!i.nameBn && p.nameBn === i.nameBn));
       if (!product || product.type === "service") return false;
-      add(product.id, (i.qty || 0) + (i.freeQty || 0));
+      const units = (i.qty || 0) + (i.freeQty || 0);
+      const gone = out.get(product.id) || 0;
+      add(product.id, units);
+      const from = takeFromBatches(batchesLeft, product.id, units, product.stock - gone, Date.now());
+      batchesLeft = moveBatches(batchesLeft, from);
+      parts[line] = from;
       return true;
     });
-    return { deductions: out, tookStock };
+    return { deductions: out, tookStock, parts };
   };
 
   // POS & Sale Action
   const completeSale = (saleData: Omit<Sale, "id" | "invoiceNo" | "date" | "time" | "status">): Sale => {
-    const invoiceNumber = nextInvoiceNumber();
+    const invoiceNumber = nextNumber("INV", sales.map(s => s.invoiceNo));
     const now = new Date();
     const dateStr = now.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
     const timeStr = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
@@ -2166,7 +2266,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // price (exactly what comes off the stock value). Lines that take no stock
     // (services, jobs) use the cost entered on the line: nothing was paid from the
     // accounts for it, so it is booked as paid by the owner.
-    const { deductions, tookStock } = stockDeductionsFor(saleData.items);
+    const { deductions, tookStock, parts } = stockDeductionsFor(saleData.items);
     let stockCost = 0;
     deductions.forEach((qty, id) => {
       const p = products.find(x => x.id === id);
@@ -2182,9 +2282,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       else otherCost += i.buyPrice * ((i.qty || 0) + (i.freeQty || 0));
     });
 
-    const saleId = `sale-${Date.now()}`;
+    const saleId = `sale-${newId()}`;
     const newSale: Sale = {
       ...saleData,
+      ...by,
+      items: saleData.items.map((i, line) => (parts[line].length ? { ...i, batches: parts[line] } : i)),
       priceReduction: saleData.priceReduction ?? saleHaggleReduction(saleData),
       vat: tax ? tax.total : saleData.vat || 0,
       tax,
@@ -2201,13 +2303,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     post({ kind: "capital_kind", amount: otherCost, ref: saleId, note: `Costs paid outside the accounts (${invoiceNumber})` });
 
     // 1. Deduct stock (paid + free units, recipe ingredients)
+    if (parts.some(x => x.length)) setBatches(prev => moveBatches(prev, parts.flat()));
     if (deductions.size > 0) {
       setProducts(prev =>
         prev.map(p => {
           const qty = deductions.get(p.id);
           if (!qty) return p;
           const newStock = Math.max(0, Math.round((p.stock - qty) * 1000) / 1000);
-          return { ...p, stock: newStock, status: updateProductStatus(newStock, p.min, p.type) };
+          return { ...p, stock: newStock, status: stockStatus(newStock, p.min, p.type) };
         })
       );
 
@@ -2242,9 +2345,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAccounts(prev =>
         prev.map(a => (a.id === (acc?.id || "cash") ? { ...a, balance: a.balance + saleData.paid, in: a.in + saleData.paid } : a))
       );
-
-      const newTx: CashTransaction = {
-        id: `TX-${Date.now()}`,
+      logMoney({
         type: "in",
         desc: `Sale ${invoiceNumber} — ${saleData.customer}`,
         descBn: `Tɔn Sika ${invoiceNumber}`,
@@ -2252,25 +2353,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         amount: saleData.paid,
         time: `${timeStr} Today`,
         date: dateStr,
-      };
-      setTransactions(prev => [newTx, ...prev]);
+      });
     }
 
     // 3. Update the customer's record. A sale on credit always needs someone who owes it,
     //    so an unknown name (a walk-in too) is added when there is a due.
-    const custName = (saleData.customer || "").trim();
-    const isWalkIn = !custName || custName === "Walk-in" || custName === "Walk-in Customer";
-    if (!isWalkIn || saleData.due > 0) {
-      const holder = custName || "Walk-in Customer";
+    if (isNamed(saleData)) {
+      const holder = saleData.customer?.trim() || "Walk-in Customer";
       setCustomers(prev => {
-        const idx = prev.findIndex(
-          c => c.name.toLowerCase() === holder.toLowerCase() || (!!saleData.customerPhone && c.phone === saleData.customerPhone)
-        );
+        const idx = customerAt(prev, saleData);
         if (idx === -1) {
           if (saleData.due <= 0) return prev;
           return [
             {
-              id: Date.now(),
+              id: newId(),
               name: holder,
               nameBn: holder,
               phone: saleData.customerPhone || "",
@@ -2346,6 +2442,76 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newSale;
   };
 
+  const returnSale: AppContextType["returnSale"] = (saleId, qty, { accountId, damaged = false }) => {
+    const sale = sales.find(s => s.id === saleId);
+    if (!sale || sale.returnOf) return null;
+    const holder = customerOf(customers, sale);
+    const plan = planReturn(sale, qty, { sales, products, customer: holder }, damaged);
+    if (!plan) return null;
+
+    const offDue = accountId === "due" ? Math.min(plan.total, Math.max(0, holder?.due || 0)) : plan.offDue;
+    const money = Math.round((plan.total - offDue) * 100) / 100;
+    const acc = accounts.find(a => a.id === accountId) || accounts.find(a => a.id === "cash");
+    const now = new Date();
+    const no = nextNumber("RET", sales.map(s => s.invoiceNo));
+    const back: Sale = {
+      ...returnRecord(plan, offDue),
+      ...by,
+      id: `sale-${newId()}`,
+      invoiceNo: no,
+      customer: sale.customer,
+      customerPhone: sale.customerPhone,
+      paymentMethod: money > 0 ? (acc?.id === "bank" ? "card" : ((acc?.id || "cash") as Sale["paymentMethod"])) : "due",
+      date: now.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+      time: now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }),
+      createdAt: now.toISOString(),
+      orderType: sale.orderType,
+      status: "completed",
+      returnOf: sale.id,
+      returnOfNo: sale.invoiceNo,
+      damaged: damaged || undefined,
+    };
+
+    // The goods go back on the shelf at today's buying price; what that differs from their cost is a stock adjustment
+    if (plan.shelf.size) {
+      setProducts(prev => prev.map(p => (plan.shelf.has(p.id) ? withChange(p, { stock: Math.round((p.stock + plan.shelf.get(p.id)!) * 1000) / 1000 }) : p)));
+      post({ kind: "stock_adjust", amount: plan.worth - plan.cost, ref: back.id, note: `Goods returned (${no})` });
+    }
+    if (plan.batches.length) setBatches(prev => moveBatches(prev, plan.batches));
+
+    if (money > 0) {
+      takeCash(acc?.id, money, `a return (${no})`);
+      logMoney({ type: "out", desc: `Return ${no} — ${sale.customer}`, descBn: `Wɔde asan aba ${no}`, account: acc?.name || "Cash Drawer", amount: money, date: back.date });
+    }
+    if (holder) {
+      setCustomers(prev =>
+        prev.map(c => {
+          if (c.id !== holder.id) return c;
+          const due = Math.round((c.due - offDue) * 100) / 100;
+          return { ...c, due, totalPurchases: Math.max(0, c.totalPurchases - plan.total), status: due > 0 ? "due" : c.status === "due" ? "regular" : c.status };
+        })
+      );
+    }
+    addNotification({
+      type: "sale",
+      title: plan.last ? "Sale cancelled" : "Goods returned",
+      titleBn: "Wɔde nneɛma asan aba",
+      body: `${sale.invoiceNo} for ${sale.customer} — ${formatCedi(plan.total)}${back.by ? ` · ${back.by}` : ""}`,
+      bodyBn: `${sale.customer} — ${sale.invoiceNo} — ${formatCedi(plan.total)}`,
+      color: "bg-em-50 text-ink",
+      badge: "bg-em-100 text-ink",
+    });
+    setSales(prev => [back, ...prev]);
+    toast({
+      type: "success",
+      lead: plan.last ? sale.invoiceNo : formatCedi(plan.total),
+      title: plan.last ? "cancelled" : money > 0 ? "given back" : "off their due",
+      undo: undoThis(),
+      undone: "Return undone",
+    });
+    return back;
+  };
+
   // Customers Actions
   const toastOwes = (name: string, amount: number, more = false) =>
     toast({
@@ -2357,7 +2523,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
   const addCustomer = (c: Omit<Customer, "id" | "totalPurchases" | "visits" | "lastVisit" | "rating" | "avatar"> & { totalPurchases?: number }) => {
-    const id = Date.now();
+    const id = newId();
     const avatar = c.nameBn ? c.nameBn.slice(0, 1) : c.name.slice(0, 1);
     const newCust: Customer = {
       ...c,
@@ -2441,18 +2607,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
 
     // Record cash transaction
-    setTransactions(prev => [
-      {
-        id: `TX-${Date.now()}`,
-        type: "in",
-        desc: `Due Collected — ${cust.name}`,
-        descBn: `Aka a Wɔagye — ${cust.nameBn || cust.name}`,
-        account: accountId.toUpperCase(),
-        amount: amount,
-        time: "Today",
-      },
-      ...prev,
-    ]);
+    logMoney({
+      type: "in",
+      desc: `Due Collected — ${cust.name}`,
+      descBn: `Aka a Wɔagye — ${cust.nameBn || cust.name}`,
+      account: accountId.toUpperCase(),
+      amount,
+    });
     post({ kind: "due_collected", amount, accountId, ref: String(customerId), party: cust.name, note });
 
     toast({
@@ -2484,7 +2645,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Suppliers Actions
   const addSupplier = (sup: Omit<Supplier, "id" | "totalPurchases" | "paid" | "avatar">) => {
-    const id = Date.now();
+    const id = newId();
     const avatar = sup.name.slice(0, 1).toUpperCase();
     const newSup: Supplier = {
       ...sup,
@@ -2549,18 +2710,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       { kind: "supplier_paid", amount, accountId, ref: String(supplierId), party: sup.name }
     );
 
-    setTransactions(prev => [
-      {
-        id: `TX-${Date.now()}`,
-        type: "out",
-        desc: `Supplier Payment — ${sup.name}`,
-        descBn: `Adwumawura Akatua — ${sup.nameBn || sup.name}`,
-        account: accountId.toUpperCase(),
-        amount: amount,
-        time: "Today",
-      },
-      ...prev,
-    ]);
+    logMoney({
+      type: "out",
+      desc: `Supplier Payment — ${sup.name}`,
+      descBn: `Adwumawura Akatua — ${sup.nameBn || sup.name}`,
+      account: accountId.toUpperCase(),
+      amount,
+    });
 
     toast({
       type: "success",
@@ -2575,11 +2731,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const bookPurchase = (purchase: NewPurchase, before: number, taken: number): { id: string; total: number; changes: PriceChange[] } => {
     const totalCost = purchase.items.reduce((sum, item) => sum + item.qty * item.cost, 0);
     const dueAmount = Math.max(0, totalCost - purchase.paid);
-    const nextId = purchases.reduce((m, x) => {
-      const n = parseInt(x.id.replace(/\D/g, ""), 10);
-      return isNaN(n) ? m : Math.max(m, n);
-    }, 1000) + 1 + before;
-    const purchaseId = `PUR-${nextId}`;
+    const purchaseId = nextNumber("PUR", purchases.map(x => x.id), before);
 
     const newPurchase: Purchase = {
       id: purchaseId,
@@ -2597,6 +2749,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const d = new Date(purchase.date);
         return (isNaN(d.getTime()) ? new Date() : d).toISOString();
       })(),
+      by: by.by,
     };
 
     // 1. Add stock and take the new cost as the product's buying price.
@@ -2604,11 +2757,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const changes: PriceChange[] = [];
     const byId = new Map<number, { qty: number; cost: number }>();
     let stockedCost = 0; // what was paid for the lines that go onto the stock list
+    const dated: Array<{ id: number; item: PurchaseItem }> = [];
     purchase.items.forEach(pItem => {
       const match = products.find(p => p.name.toLowerCase() === pItem.product.toLowerCase() && p.type !== "service");
       if (!match) return;
       const prev = byId.get(match.id);
       byId.set(match.id, { qty: (prev?.qty || 0) + pItem.qty, cost: pItem.cost });
+      if (pItem.batchNo || pItem.expiry) dated.push({ id: match.id, item: pItem });
       stockedCost += pItem.qty * pItem.cost;
     });
     // Books: stock value rises by what these goods cost. Anything else that moves it
@@ -2640,10 +2795,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...p,
           stock: newStock,
           buyPrice: got.cost > 0 ? got.cost : p.buyPrice,
-          status: updateProductStatus(newStock, p.min, p.type),
+          status: stockStatus(newStock, p.min, p.type),
         };
       })
     );
+    if (dated.length) setBatches(prev => dated.reduce((all, d) => intoBatch(all, d.id, d.item.qty, d.item.batchNo, d.item.expiry), prev));
     changes.forEach(c => {
       addNotification({
         type: "stock",
@@ -2661,18 +2817,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const acc = accounts.find(a => a.id === purchase.paymentMethod || a.name === purchase.paymentMethod);
       takeCash(acc?.id, purchase.paid, "a purchase", taken);
 
-      setTransactions(prev => [
-        {
-          id: `TX-${Date.now() + before}`,
-          type: "out",
-          desc: `Stock Purchase — ${purchase.supplier}`,
-          descBn: `Akorae Nnoɔma a Wɔatɔ — ${purchase.supplier}`,
-          account: acc?.name || purchase.paymentMethod,
-          amount: purchase.paid,
-          time: "Today",
-        },
-        ...prev,
-      ]);
+      logMoney({
+        type: "out",
+        desc: `Stock Purchase — ${purchase.supplier}`,
+        descBn: `Akorae Nnoɔma a Wɔatɔ — ${purchase.supplier}`,
+        account: acc?.name || purchase.paymentMethod,
+        amount: purchase.paid,
+      });
     }
 
     // 3. Update supplier totals (the full purchase, not only the unpaid part).
@@ -2682,7 +2833,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (idx === -1) {
         return [
           {
-            id: Date.now() + before,
+            id: newId(),
             name: purchase.supplier,
             nameBn: purchase.supplier,
             contact: "",
@@ -2760,29 +2911,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Expenses Actions
   const addExpense = (expense: Omit<Expense, "id">) => {
-    const id = `EXP-${Date.now()}`;
+    const id = `EXP-${newId()}`;
     const parsed = new Date(expense.date);
     const createdAt = expense.createdAt || (isNaN(parsed.getTime()) ? new Date() : parsed).toISOString();
     const unpaid = !!expense.unpaid;
     const acc = unpaid ? undefined : accountFor(expense.paidFrom);
-    const newExp: Expense = { ...expense, id, createdAt, unpaid: unpaid || undefined, paidFrom: unpaid ? "" : expense.paidFrom };
+    const newExp: Expense = { ...expense, id, createdAt, unpaid: unpaid || undefined, paidFrom: unpaid ? "" : expense.paidFrom, by: by.by };
 
     // A bill that is not paid yet is a cost now, but no money has left an account
     if (!unpaid) {
       takeCash(acc?.id, expense.amount, "an expense");
-      setTransactions(prev => [
-        {
-          id: `TX-${Date.now()}`,
-          type: "out",
-          desc: `Expense: ${expense.category} — ${expense.note || ""}`,
-          descBn: `Ka: ${expense.categoryBn || expense.category}`,
-          account: acc?.name || expense.paidFrom,
-          amount: expense.amount,
-          time: "Today",
-          date: expense.date,
-        },
-        ...prev,
-      ]);
+      logMoney({
+        type: "out",
+        desc: `Expense: ${expense.category} — ${expense.note || ""}`,
+        descBn: `Ka: ${expense.categoryBn || expense.category}`,
+        account: acc?.name || expense.paidFrom,
+        amount: expense.amount,
+        date: expense.date,
+      });
     }
 
     setExpenses(prev => [newExp, ...prev]);
@@ -2824,18 +2970,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!exp || !exp.unpaid || !acc) return;
     takeCash(acc.id, exp.amount, "a bill");
     setExpenses(prev => prev.map(e => (e.id === id ? { ...e, unpaid: undefined, paidAt: new Date().toISOString(), paidFrom: acc.name } : e)));
-    setTransactions(prev => [
-      {
-        id: `TX-${Date.now()}`,
-        type: "out",
-        desc: `Bill paid: ${exp.category}${exp.note ? ` — ${exp.note}` : ""}`,
-        descBn: `Ka a wɔatua: ${exp.categoryBn || exp.category}`,
-        account: acc.name,
-        amount: exp.amount,
-        time: "Today",
-      },
-      ...prev,
-    ]);
+    logMoney({
+      type: "out",
+      desc: `Bill paid: ${exp.category}${exp.note ? ` — ${exp.note}` : ""}`,
+      descBn: `Ka a wɔatua: ${exp.categoryBn || exp.category}`,
+      account: acc.name,
+      amount: exp.amount,
+    });
     toast({
       type: "success",
       lead: expenseName(exp),
@@ -2858,21 +2999,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Why the money came in decides where it shows in the statements:
     // income is profit, the owner's money is capital, a loan is a debt.
     if (source === "income") post({ kind: "other_income", amount, accountId, note });
-    else if (source === "loan") post({ kind: "loan_in", amount, accountId, ref: `LOAN-${Date.now()}`, party: note || "Loan", note });
+    else if (source === "loan") post({ kind: "loan_in", amount, accountId, ref: `LOAN-${newId()}`, party: note || "Loan", note });
     else post({ kind: "capital_in", amount, accountId, note: note || "Owner added money" });
 
-    setTransactions(prev => [
-      {
-        id: `TX-${Date.now()}`,
-        type: "in",
-        desc: source === "loan" ? `Loan received: ${note || "Loan"}` : `Deposit: ${note || "Cash Added"}`,
-        descBn: `Hyɛ Sika Mu: ${note || "Sika (Cash) Ka ho"}`,
-        account: accountId.toUpperCase(),
-        amount: amount,
-        time: "Today",
-      },
-      ...prev,
-    ]);
+    logMoney({
+      type: "in",
+      desc: source === "loan" ? `Loan received: ${note || "Loan"}` : `Deposit: ${note || "Cash Added"}`,
+      descBn: `Hyɛ Sika Mu: ${note || "Sika (Cash) Ka ho"}`,
+      account: accountId.toUpperCase(),
+      amount,
+    });
 
     toast({
       type: "success",
@@ -2904,18 +3040,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const toAcc = accounts.find(a => a.id === toId);
 
-    setTransactions(prev => [
-      {
-        id: `TX-${Date.now()}`,
-        type: "transfer",
-        desc: `${fromAcc.name} → ${toAcc?.name} Transfer`,
-        descBn: `${fromAcc.nameBn} kɔ ${toAcc?.nameBn}`,
-        account: `${fromId.toUpperCase()} → ${toId.toUpperCase()}`,
-        amount: amount,
-        time: "Today",
-      },
-      ...prev,
-    ]);
+    logMoney({
+      type: "transfer",
+      desc: `${fromAcc.name} → ${toAcc?.name} Transfer`,
+      descBn: `${fromAcc.nameBn} kɔ ${toAcc?.nameBn}`,
+      account: `${fromId.toUpperCase()} → ${toId.toUpperCase()}`,
+      amount,
+    });
 
     toast({
       type: "success",
@@ -2925,15 +3056,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const countDrawer: AppContextType["countDrawer"] = ({ counted, notes, note }) => {
+    const drawer = accounts.find(a => a.id === "cash");
+    if (!drawer || !(counted >= 0)) return;
+    const expected = Math.round(drawer.balance * 100) / 100;
+    const off = Math.round((counted - expected) * 100) / 100;
+    const id = `DC-${newId()}`;
+    const cents = (n: number) => Math.round(n * 100) / 100;
+    setDrawerCounts(prev => [
+      {
+        id,
+        at: new Date().toISOString(),
+        expected,
+        counted,
+        notes,
+        in: cents(drawer.in + Math.max(0, off)),
+        out: cents(drawer.out + Math.max(0, -off)),
+        note: note || undefined,
+        ...by,
+      },
+      ...prev,
+    ]);
+    if (off) {
+      setAccounts(prev =>
+        prev.map(a => (a.id === "cash" ? { ...a, balance: a.balance + off, in: a.in + Math.max(0, off), out: a.out + Math.max(0, -off) } : a))
+      );
+      const what = off > 0 ? "Drawer over" : "Drawer short";
+      post({ kind: "drawer_diff", amount: off, accountId: "cash", ref: id, note: note || what });
+      logCash(off > 0 ? "in" : "out", note ? `${what}: ${note}` : what, drawer.name, Math.abs(off));
+      if (by.by && by.byId !== "owner") {
+        addNotification({
+          type: "alert",
+          title: `${what} ${formatCedi(Math.abs(off))}`,
+          titleBn: `${off > 0 ? "Sika no boro so" : "Sika no asua"} ${formatCedi(Math.abs(off))}`,
+          body: `${by.by} counted ${formatCedi(counted)}. The records said ${formatCedi(expected)}.`,
+          bodyBn: `${by.by} kan ${formatCedi(counted)}. Nwoma no kyerɛ ${formatCedi(expected)}.`,
+          color: "bg-em-50 text-ink",
+          badge: "bg-em-100 text-ink",
+        });
+      }
+    }
+    // Someone who may not see the shop's money counts without being told what should be there
+    toast({
+      type: "success",
+      ...(can("money") && off
+        ? { lead: off > 0 ? "Drawer over" : "Drawer short", title: `· ${formatCedi(Math.abs(off))}` }
+        : { lead: "Drawer counted", title: `· ${formatCedi(counted)}` }),
+      undo: undoThis(),
+      undone: "Count undone",
+    });
+  };
+
   // ---------- Books: equipment, loans, VAT ----------
-  const logCash = (type: "in" | "out", desc: string, accountName: string, amount: number) =>
-    setTransactions(prev => [{ id: `TX-${Date.now()}`, type, desc, descBn: desc, account: accountName, amount, time: "Today" }, ...prev]);
+  const logCash = (type: "in" | "out", desc: string, account: string, amount: number) => logMoney({ type, desc, descBn: desc, account, amount });
 
   /** Equipment the shop uses for years (fridge, shelves, machine). It loses value evenly over its life. */
   const addFixedAsset: AppContextType["addFixedAsset"] = asset => {
     const cost = Math.max(0, asset.cost);
     if (!asset.name.trim() || !(cost > 0)) return;
-    const id = `FA-${Date.now()}`;
+    const id = `FA-${newId()}`;
     const acc = accounts.find(a => a.id === asset.paidFrom);
     setFixedAssets(prev => [
       { id, name: asset.name.trim(), cost, startAt: new Date().toISOString(), lifeYears: Math.max(1, Math.round(asset.lifeYears) || 5) },
@@ -3021,7 +3202,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Employees Actions
   const addEmployee = (emp: Omit<Employee, "id" | "salesThisMonth" | "avatar" | "status">) => {
-    const id = Date.now();
+    const id = newId();
     const avatar = emp.nameBn ? emp.nameBn.slice(0, 1) : emp.name.slice(0, 1);
     const newEmp: Employee = {
       ...emp,
@@ -3092,7 +3273,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addNotification = (item: Omit<NotificationItem, "id" | "time" | "read">) => {
-    const id = Date.now();
+    const id = newId();
     const newN: NotificationItem = {
       ...item,
       id,
@@ -3122,7 +3303,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setMenuItems(prev => prev.map(m => (m.id === item.id ? { ...m, ...item, id: m.id } : m)));
       toast({ type: "success", lead: item.name, title: lang === "bn" ? "ayɛ foforɔ" : "updated" });
     } else {
-      setMenuItems(prev => [...prev, { ...item, id: Date.now() }]);
+      setMenuItems(prev => [...prev, { ...item, id: newId() }]);
       toast({ type: "success", lead: item.name, title: lang === "bn" ? "aka ho" : "added" });
     }
   };
@@ -3153,7 +3334,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const table = restaurantTables.find(t => t.id === o.tableId);
     const ticketNo = nextTicketNo();
     const order: RestaurantOrder = {
-      id: `ORD-${Date.now()}`,
+      id: `ORD-${newId()}`,
       ticketNo,
       orderType: o.orderType,
       tableId: o.orderType === "dine-in" ? o.tableId : undefined,
@@ -3181,7 +3362,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
     const ticket: KitchenTicket = {
-      id: `KOT-${Date.now()}`,
+      id: `KOT-${newId()}`,
       orderId,
       ticketNo: order.ticketNo,
       label: orderLabel(order),
@@ -3272,7 +3453,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const known = customers.some(c => c.name.toLowerCase() === n.toLowerCase() || (phone && c.phone === phone));
     if (known) return;
     setCustomers(prev => [
-      { id: Date.now(), name: n, nameBn: n, phone: phone || "", totalPurchases: 0, due: 0, visits: 0, lastVisit: "Today", rating: 5, avatar: n.slice(0, 1).toUpperCase(), status: "new" },
+      { id: newId(), name: n, nameBn: n, phone: phone || "", totalPurchases: 0, due: 0, visits: 0, lastVisit: "Today", rating: 5, avatar: n.slice(0, 1).toUpperCase(), status: "new" },
       ...prev,
     ]);
   };
@@ -3284,7 +3465,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       paid: r2m(Math.min(Math.max(0, job.paid), Math.max(0, job.price))),
       materialCost: r2m(Math.max(0, job.materialCost)),
       status: job.status || "waiting",
-      id: `JOB-${Date.now()}`,
+      id: `JOB-${newId()}`,
       createdAt: new Date().toISOString(),
     };
     setJobs(prev => [newJob, ...prev]);
@@ -3341,7 +3522,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // ---------- Farm ----------
   const addFarmCrop: AppContextType["addFarmCrop"] = c => {
-    const crop: FarmCrop = { ...c, id: `CROP-${Date.now()}`, costs: [], harvests: [], sold: [], createdAt: new Date().toISOString() };
+    const crop: FarmCrop = { ...c, id: `CROP-${newId()}`, costs: [], harvests: [], sold: [], createdAt: new Date().toISOString() };
     setFarmCrops(prev => [crop, ...prev]);
     return crop;
   };
@@ -3353,7 +3534,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addFarmCost: AppContextType["addFarmCost"] = (cropId, cost) => {
     const crop = farmCrops.find(c => c.id === cropId);
     if (!crop || cost.amount <= 0) return;
-    const entry: FarmCost = { id: `FC-${Date.now()}`, label: cost.label, amount: r2m(cost.amount), date: todayLabel() };
+    const entry: FarmCost = { id: `FC-${newId()}`, label: cost.label, amount: r2m(cost.amount), date: todayLabel() };
     setFarmCrops(prev => prev.map(c => (c.id === cropId ? { ...c, costs: [entry, ...c.costs] } : c)));
     addExpense({
       category: "Farm inputs",
@@ -3368,7 +3549,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addFarmHarvest = (cropId: string, qty: number) => {
     if (qty <= 0) return;
-    const entry: FarmHarvest = { id: `FH-${Date.now()}`, qty: r2m(qty), date: todayLabel() };
+    const entry: FarmHarvest = { id: `FH-${newId()}`, qty: r2m(qty), date: todayLabel() };
     setFarmCrops(prev => prev.map(c => (c.id === cropId ? { ...c, harvests: [entry, ...c.harvests] } : c)));
   };
 
@@ -3403,7 +3584,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       due: isDue ? amount : 0,
       paymentMethod: s.paymentMethod,
     });
-    const entry: FarmSale = { id: `FS-${Date.now()}`, qty: r2m(s.qty), amount, date: todayLabel(), buyer: s.buyer };
+    const entry: FarmSale = { id: `FS-${newId()}`, qty: r2m(s.qty), amount, date: todayLabel(), buyer: s.buyer };
     setFarmCrops(prev => prev.map(c => (c.id === cropId ? { ...c, sold: [entry, ...c.sold] } : c)));
     return sale;
   };
@@ -3420,46 +3601,72 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toast({ type: "success", title: lang === "bn" ? "Nhyehyɛeɛ no akora so" : "Settings saved" });
   };
 
-  const resetToDefaultData = () => {
-    setProducts(initialProducts);
-    setSales(initialSales);
-    setCustomers(initialCustomers);
-    setSuppliers(initialSuppliers);
-    setPurchases(initialPurchases);
-    setExpenses(initialExpenses);
-    setAccounts(initialAccounts);
-    setTransactions(initialTransactions);
-    setEmployees(initialEmployees);
-    setNotifications(initialNotifications);
-    setSettings(initialSettings);
-    setCurrentInvoice(initialSales[0]);
-    setMenuItems(initialMenuItems);
-    setRestaurantTables(buildTables(8));
-    setRestaurantOrders([]);
-    setKitchenTickets([]);
-    setAlertLog({});
-    // The books start again from the demo figures
-    setSmeLoanOffers(initialLoanOffers);
-    setLedger(initialLedger);
-    setFixedAssets([]);
-    setVatPayments({});
-    setBooks(initialBooks());
-    // The demo's own trading starts again from the seed's last sale
-    demoUntil.current = null;
-    try {
-      localStorage.removeItem("dukan_demo_until");
-    } catch {}
+  /** From now on this shop is the owner's: the demo adds nothing to it any more. */
+  const makeOwn = () => {
+    setOwnShop(true);
+    store.setItem("dukan_own", "1");
+  };
+
+  /** Puts one set of records in place of another, and returns the way back. `own`: the owner's, not the demo's. */
+  const replaceAll = (next: Partial<Record<RecordName, unknown>>, own: boolean) => {
+    const back = undoThis();
+    const was = { own: ownShop, until: demoUntil.current };
+    if (own) makeOwn();
+    else {
+      setOwnShop(false);
+      store.removeItem("dukan_own");
+    }
+    store.removeItem("dukan_demo_until");
+    demoUntil.current = undefined;
+    for (const name of RECORD_NAMES) if (next[name] !== undefined) change[name](next[name]);
+    setCurrentInvoice((next.sales as Sale[] | undefined)?.[0] ?? null);
     setDemoEpoch(n => n + 1);
+    return () => {
+      back();
+      setOwnShop(was.own);
+      if (was.own) return;
+      store.removeItem("dukan_own");
+      if (was.until) store.setItem("dukan_demo_until", JSON.stringify(was.until));
+      demoUntil.current = was.until;
+    };
+  };
+
+  const resetToDefaultData = () => {
+    // The books start again from the demo figures, and its own trading from the seed's last sale
+    replaceAll(
+      {
+        ...emptyRecords({ shopName: "", ownerName: "", phone: "" }),
+        products: initialProducts, sales: initialSales, customers: initialCustomers, suppliers: initialSuppliers, purchases: initialPurchases,
+        expenses: initialExpenses, accounts: initialAccounts, transactions: initialTransactions, employees: initialEmployees,
+        notifications: initialNotifications, settings: initialSettings, menuItems: initialMenuItems, smeLoanOffers: initialLoanOffers,
+        ledger: initialLedger, books: initialBooks(), smsCampaigns: initialSmsCampaigns, smsBalance: 420, metaAdSync: initialMetaAdSync,
+        courierParcels: initialCourierParcels, bankApplications: initialBankApplications, digitalPayments: initialDigitalPayments,
+        paymentLinks: initialPaymentLinks, resellProducts: initialResellProducts, storefront: initialStorefrontConfig,
+        monitoringRules: initialMonitoringRules, businessAlerts: initialBusinessAlerts, vgoContributions: initialVgoContributions,
+        vgoWallets: initialVgoWallets, vgoPool: initialVgoPool,
+      },
+      false
+    );
     toast({ type: "success", title: "Demo data reset" });
   };
+
+  const startEmpty = (profile: ShopProfile) => replaceAll(emptyRecords(profile), true);
+  const loadRecords: AppContextType["loadRecords"] = next =>
+    replaceAll({ ...emptyRecords({ shopName: settings.shopName, ownerName: settings.ownerName, phone: settings.phone }), ...next }, true);
 
   return (
     <AppContext.Provider
       value={{
         lang,
         setLang,
+        user,
+        can,
+        setUser,
+        lock: () => setUser(null),
         products,
+        batches,
         addProduct,
+        addProducts,
         updateProduct,
         deleteProduct,
         adjustStock,
@@ -3467,6 +3674,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currentInvoice,
         setCurrentInvoice,
         completeSale,
+        returnSale,
         lastSaleIncome,
         setLastSaleIncome,
         customers,
@@ -3518,6 +3726,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         transactions,
         addCashDeposit,
         transferCash,
+        drawerCounts,
+        countDrawer,
         ledger,
         fixedAssets,
         books,
@@ -3784,6 +3994,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         tNum: (val: number | string | undefined | null) => formatNum(val, lang),
         formatTaka: (val: number | string | undefined | null) => formatTaka(val, lang),
         resetToDefaultData,
+        ownShop,
+        makeOwn,
+        startEmpty,
+        loadRecords,
+        allRecords: () => latest.current,
+        sendStock,
       }}
     >
       {children}

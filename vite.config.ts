@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import path from 'node:path'
 
 import siteConfiguration from './.figma/make/site.json'
+import { createApi } from './server/api.ts'
 
 // Vite config — https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
@@ -23,6 +24,7 @@ export default defineConfig(({ mode }) => {
       figmaErrorOverlayReplay(),
       figmaReactRefreshBoundaryFallback(),
       figmaMakeKitPlugin({ storiesGlob: '/src/**/*.stories.{ts,tsx,js,jsx}' }),
+      haidCloud(),
     ],
     resolve: {
       alias: {
@@ -33,7 +35,9 @@ export default defineConfig(({ mode }) => {
       host: '0.0.0.0',
       port: parseInt(process.env.PORT || '8444'),
       strictPort: true,
-      watch: { ignored: ['**/.figma/**'] },
+      watch: { ignored: ['**/.figma/**', `**/${CLOUD_FOLDER}/**`] },
+      // The shops' records are never a file of the site
+      fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', `**/${CLOUD_FOLDER}/**`] },
     },
     preview: {
       host: '0.0.0.0',
@@ -41,6 +45,32 @@ export default defineConfig(({ mode }) => {
     },
   }
 })
+
+/** Where the cloud keeps its records while developing. Not in git. */
+const CLOUD_FOLDER = '.haid-data'
+
+/** The cloud (server/api.ts) next to the app, so `npm run dev` and `npm run preview` have it too. */
+function haidCloud(): Plugin {
+  const api = createApi({ folder: path.resolve(__dirname, CLOUD_FOLDER) })
+  const add = (middlewares: { use(step: typeof api): unknown }) => {
+    middlewares.use((req, res, next) => {
+      let address = req.url || ''
+      try {
+        address = decodeURIComponent(address)
+      } catch {
+        /* as it came */
+      }
+      if (!address.toLowerCase().includes(CLOUD_FOLDER)) return api(req, res, next)
+      res.statusCode = 404
+      res.end()
+    })
+  }
+  return {
+    name: 'haid-cloud',
+    configureServer: server => add(server.middlewares),
+    configurePreviewServer: server => add(server.middlewares),
+  }
+}
 
 type FigmaSiteConfiguration = {
   title?: string

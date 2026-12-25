@@ -4,8 +4,10 @@ import { Plus, Search, ChevronRight, Check, X } from "lucide-react";
 import { useApp, PriceChange, Purchase, cleanProductName } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import { priceForMargin, productMarginHistory } from "../utils/erpCalculations";
+import BatchFields, { NO_BATCH, batchFits, batchOf, batchText, type BatchText } from "../components/BatchFields";
 import BottomSheet from "../components/BottomSheet";
 import { dayStart, shortDay } from "../components/DateRangeCalendar";
+import ItemSheet from "../components/ItemSheet";
 import PlainPage, { Seg, plain } from "../components/PlainPage";
 import PlainSheet, { AmountInput, Field, Pair, PairField, Row, Stepper, Tap, TitleChoice, Words, canType, mainButton, rawAmount } from "../components/SheetKit";
 import ProductThumb from "../components/ProductThumb";
@@ -35,6 +37,8 @@ interface TypedLine {
   product: string;
   qty: string;
   cost: string;
+  /** Goods with a date on them. */
+  batch?: BatchText;
 }
 
 /** Orders listed before the rest fold behind "See all". */
@@ -378,7 +382,7 @@ function NewPurchaseSheet({
   onClose: () => void;
   onSaved: (changes: PriceChange[]) => void;
 }) {
-  const { purchases, addPurchase, suppliers, products, accounts, formatTaka } = useApp();
+  const { purchases, addPurchase, suppliers, products, batches, accounts, formatTaka } = useApp();
   const goods = useMemo(() => products.filter(p => p.type !== "service"), [products]);
   const productByName = (name: string) => goods.find(p => p.name === name);
 
@@ -399,10 +403,14 @@ function NewPurchaseSheet({
   const [day, setDay] = useState(() => dayStart(Date.now()));
   const [invoiceNo, setInvoiceNo] = useState("");
   const [picking, setPicking] = useState<"supplier" | "item" | "account" | "day" | null>(null);
+  /** The line whose batch number and date are being typed. */
+  const [dating, setDating] = useState<number | null>(null);
+  /** The name of an item that is not on the list yet. */
+  const [adding, setAdding] = useState<string | null>(null);
 
   const total = lines.reduce((sum, l) => sum + (Number(l.qty) || 0) * (Number(l.cost) || 0), 0);
   const paidNow = payMode === "full" ? total : payMode === "credit" ? 0 : Math.min(total, Number(partAmount) || 0);
-  const canSave = total > 0 && !!supplier && (payMode !== "part" || paidNow > 0);
+  const canSave = total > 0 && !!supplier && (payMode !== "part" || paidNow > 0) && lines.every(l => batchFits(l.batch || NO_BATCH));
   const account = accounts.find(a => a.id === accountId);
 
   const updateLine = (idx: number, patch: Partial<TypedLine>) => setLines(prev => prev.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
@@ -423,12 +431,44 @@ function NewPurchaseSheet({
         supplier,
         invoiceNo: invoiceNo.trim() || `SUP-${Date.now().toString().slice(-4)}`,
         date: new Date(day).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-        items: lines.filter(l => Number(l.qty) > 0).map(l => ({ product: l.product, qty: Number(l.qty), cost: Number(l.cost) || 0 })),
+        items: lines.filter(l => Number(l.qty) > 0).map(l => ({ product: l.product, qty: Number(l.qty), cost: Number(l.cost) || 0, ...batchOf(l.batch || NO_BATCH) })),
         paid: paidNow,
         paymentMethod: accountId,
       })
     );
   };
+
+  if (adding !== null) {
+    return (
+      <ItemSheet
+        isBn={isBn}
+        bought
+        start={{ name: adding }}
+        onClose={() => setAdding(null)}
+        onAdded={(items, counts) => setLines(prev => [...prev, ...items.map((p, i) => ({ product: p.name, qty: String(counts[i] || 1), cost: rawAmount(p.buyPrice) }))])}
+      />
+    );
+  }
+
+  if (dating !== null && lines[dating]) {
+    const line = lines[dating];
+    const done = () => setDating(null);
+    return (
+      <PlainSheet
+        isBn={isBn}
+        onClose={onClose}
+        onBack={done}
+        title={line.product}
+        footer={
+          <button onClick={done} disabled={!batchFits(line.batch || NO_BATCH)} className={mainButton}>
+            {isBn ? "Ɛyɛ" : "Done"}
+          </button>
+        }
+      >
+        <BatchFields open value={line.batch || NO_BATCH} onChange={batch => updateLine(dating, { batch })} isBn={isBn} end />
+      </PlainSheet>
+    );
+  }
 
   return (
     <PlainSheet
@@ -456,6 +496,10 @@ function NewPurchaseSheet({
               items: goods.filter(g => !lines.some(l => l.product === g.name)).map(g => ({ id: g.name, label: g.name, value: formatTaka(g.buyPrice) })),
               onPick: name => {
                 setLines(prev => [...prev, { product: name, qty: "1", cost: rawAmount(productByName(name)?.buyPrice ?? 0) }]);
+                setPicking(null);
+              },
+              onNew: name => {
+                setAdding(name);
                 setPicking(null);
               },
             }
@@ -487,18 +531,24 @@ function NewPurchaseSheet({
       onPickClose={() => setPicking(null)}
     >
       {lines.map((l, idx) => {
-        const usualCost = productByName(l.product)?.buyPrice ?? 0;
+        const item = productByName(l.product);
+        const usualCost = item?.buyPrice ?? 0;
         const changed = Math.abs(Number(l.cost) - usualCost) >= 0.01;
+        const dated = batchText(batchOf(l.batch || NO_BATCH));
+        // Asked for only on goods that had a date before; on the others a tap on the name opens it
+        const asksDate = !dated && Number(l.qty) > 0 && batches.some(b => b.productId === item?.id);
         return (
           <div key={l.product} className="flex items-center gap-3 min-h-[52px] py-1.5 border-b border-nv-100 text-base sm:text-[15px] text-ink">
-            <span className="flex-1 min-w-0 leading-5">
+            <button type="button" onClick={() => setDating(idx)} className="flex-1 min-w-0 leading-5 text-left cursor-pointer">
               <span className="line-clamp-2">{l.product}</span>
               {changed ? (
                 <span className="num block text-[13px] text-ink/55">
                   {isBn ? "Kane" : "Was"} {formatTaka(usualCost)}
                 </span>
               ) : null}
-            </span>
+              {dated ? <span className="num block text-[13px] text-ink/55">{dated}</span> : null}
+              {asksDate ? <span className="block text-[13px] text-em-700">{isBn ? "Batch, da a ɛbɛsɛe" : "Batch, expiry"}</span> : null}
+            </button>
             <label className="border-b border-transparent focus-within:border-em-700 cursor-text">
               <AmountInput quiet={!changed} value={l.cost} onChange={cost => updateLine(idx, { cost })} name={`${l.product}: ${isBn ? "boɔ baako" : "cost each"}`} />
             </label>
@@ -631,6 +681,7 @@ function OrderSheet({
                   <div className="text-sm font-semibold text-ink truncate">{cleanProductName(it.product)}</div>
                   <div className="num text-xs text-ink/55">
                     {tNum(it.qty)} × {formatTaka(it.cost)}
+                    {it.batchNo || it.expiry ? ` · ${batchText(it)}` : ""}
                   </div>
                 </div>
                 <span className="num text-sm font-bold text-ink">{formatTaka(it.qty * it.cost)}</span>

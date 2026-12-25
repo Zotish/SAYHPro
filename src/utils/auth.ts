@@ -1,9 +1,14 @@
 /**
- * Phone-number sign-in (Ghana only for now).
- * There is no backend yet, so the session and the list of registered numbers
- * live in localStorage, and any 6-digit code is accepted. Swap verifyCode /
- * sendCode for an SMS provider when the API exists.
+ * Phone-number sign-in (Ghana only for now), as far as this phone goes: the
+ * session, the numbers used here, and the password for when there is no
+ * connection. An account in the cloud is checked by the server (sync/cloud.ts).
+ *
+ * No text message is sent yet, and any 6-digit code is accepted: put an SMS
+ * provider into sendCode and verifyCode. Until then a code proves nothing, so it
+ * never opens or resets an account in the cloud.
  */
+
+import { sha256Hex } from "./sha256";
 
 const SESSION_KEY = "haid-session";
 const ACCOUNTS_KEY = "haid-accounts";
@@ -72,6 +77,9 @@ function accounts(): string[] {
   }
 }
 
+/** Has any number signed up on this phone? */
+export const hasAccounts = () => accounts().length > 0;
+
 /** Known number = signed up before on this device, or the shop's own number. */
 export function isKnownAccount(phone: string, shopPhone?: string): boolean {
   const p = normalizeGhPhone(phone);
@@ -93,14 +101,15 @@ export async function verifyCode(_phone: string, code: string): Promise<boolean>
 }
 
 /* ---------------- Password ----------------
- * Stored as a salted SHA-256 hash on this device. A real backend must hash
- * and check passwords on the server instead. */
+ * Kept as a salted SHA-256 hash on this device, to sign in without a connection.
+ * The server has its own, slower hash (server/accounts.ts). */
 
 const toHex = (buf: ArrayBuffer) => Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, "0")).join("");
 
 async function hashPassword(password: string, salt: string): Promise<string> {
-  const data = new TextEncoder().encode(`${salt}:${password}`);
-  return toHex(await crypto.subtle.digest("SHA-256", data));
+  // Browsers leave crypto.subtle out on plain http, such as a phone that opens the app over the Wi-Fi
+  if (!crypto.subtle) return sha256Hex(`${salt}:${password}`);
+  return toHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt}:${password}`)));
 }
 
 export const MIN_PASSWORD = 6;

@@ -16,6 +16,8 @@ This guide covers the first day of use. Each section is short. Skip to what you 
 6. Enter your shop name and your name. The address is optional.
 7. Tap **Open my shop**.
 
+Your shop opens empty, ready for your own items. To look around first, tap **Try it with demo data** instead. You can empty it later.
+
 Your business type is set to *Provisions & Grocery*. You can change it later in **Settings**.
 
 ## 2. Log in
@@ -24,9 +26,10 @@ HAID remembers the last number used on your phone.
 
 - **Fingerprint:** if you turned it on, the fingerprint prompt appears by itself.
 - **Password:** if your fingerprint does not match, type your password and tap **Log in**. Tap the fingerprint circle if you want to try again.
-- **Forgot password?** Tap it, enter the SMS code, and set a new password.
+- **Forgot password?** Tap it, enter your recovery code and set a new password. You make that code in **Settings → Cloud**. If the Cloud is off, an SMS code is sent instead.
 - **Different number:** tap the back arrow at the top left.
 - **New user on this phone:** tap **Sign up** at the bottom.
+- **New phone:** tap **Login** and enter the same number and password. Your shop comes with you. See [Phones and shops](#11-phones-and-shops).
 
 To log out, go to **Settings → Sign out**.
 
@@ -59,15 +62,16 @@ The bottom bar has five tabs:
 - **Sales**, **Expense** and **Profit** are for that period. When the shop lost money the last one reads **Loss**. Tap a figure to open its page.
 - On **Today**, and on a custom period of one day, the bars show that day hour by hour, midnight to midnight. On the other periods a bar is a day, a week or a month. The bars add up to **Sales** — the word runs down the left of the chart, and **Time** sits under it. Tap a bar to see its amount.
 
-### Today
+### What to do today
 
+- Under the chart is how many sales you made and the time of the last one. Tap it for the list, and tap a sale for its receipt.
+- The three circles are your work for the day. The number in the middle is how many there are, and the amount is below. The dark part comes first.
+  - **Collect:** customers who owe you. `2 over 30d` means two of them have owed for more than 30 days. Tap it to remind a customer or record a payment.
+  - **Buy:** items running low, and what restocking them would cost. Tap it to open **Restock Advisory**.
+  - **Pay:** suppliers and bills that are waiting. Tap it to pay one.
 - **Cash drawer**, **MoMo** and **Bank** show the money you have now. Tap them to open **Money**.
-- **Collect** shows how many customers owe you and how much in all. `oldest 33d` means the one who has owed you longest has owed for 33 days; everyone else is newer than that. Tap it to open **Dues**, where you can remind a customer or record a payment.
-- **Buy** shows how many items are running low, marked `left`, and what restocking them all would cost. Tap it to open **Restock Advisory**.
-- **Pay** shows how many suppliers and bills are waiting and what they come to. The word beside it, such as `today`, is when the first one is due. Tap it to open **Suppliers**.
-- **Shop** shows how many sales you have made today and the time of the last one. Tap it to see the list.
 
-When one is done, Home shows the next. A row is hidden when there is nothing for it.
+If you have more than one shop, the name of the open one stands at the top. Tap it to see all of them.
 
 ## 5. Make a sale
 
@@ -81,16 +85,36 @@ When one is done, Home shows the next. A row is hidden when there is nothing for
 
 Stock goes down automatically after each sale. A sale on **Credit / Due** is added to that customer's dues.
 
+### Take goods back, or cancel a sale
+
+1. Open the receipt: tap the number of sales on Home and choose the sale.
+2. Tap **Return or cancel**.
+3. Enter how many came back, or tap **All**. Tick **Damaged** if you cannot sell them again. Then they do not go back into stock.
+4. Choose where the money comes from. For a sale on credit, choose **Off their due**.
+5. Tap **Return**. When everything comes back, the button reads **Cancel sale**.
+
+Stock, money, dues and profit are put right by themselves. The receipt shows what was returned.
+
 ## 6. Manage stock
 
 Open **Stock** to see every item, what it cost you, its selling price and how many are left. Items running low are marked. Tap **+** at the top and choose:
 
 - **Restock:** pick an item you already have and enter how many arrived. It is saved as a purchase.
-- **New product:** scan an item you already have, or search for it, then enter how many arrived.
+- **New product:** scan the item or type its name. If it is already on your list, enter how many arrived. If not, tap **Add as new product** and fill in its name, prices and how many came.
+- **Import:** bring in a whole list from an Excel or CSV file. Tap **Get an example file** to see how it should look. HAID shows what is new and what will change before anything is saved.
 
-The download icon beside **+** saves your stock list as a CSV file.
+Tap an item to change its name, prices, photo or barcode. The download icon beside **+** saves your stock list as a CSV file.
 
-> Note: **New product** does not add an item you have never stocked. The app has no way to do that at the moment.
+### Sizes and colours
+
+When you add a new product, tap **Sizes, colours** and choose the ones you have. Each one becomes an item with its own count and price, such as *Polo Shirt · M · Blue*.
+
+### Batches and expiry dates
+
+For medicine, food and other goods with a date, tap **Batch, expiry** when they arrive and type the batch number and the month they expire, such as `06/27`.
+
+- Each sale is taken from the batch that expires first.
+- **Stock** lists what is **Expiring soon**. Take goods off there once their date has passed.
 
 ## 7. Customers and dues
 
@@ -103,7 +127,7 @@ The download icon beside **+** saves your stock list as a CSV file.
 ## 8. Buying stock from suppliers
 
 - **Suppliers:** tap **+** at the top to save who you buy from. The bars under **To pay** show what you owe each supplier.
-- **Purchases:** tap **+** at the top. Tap the name at the top to change the supplier. Under it are the items you usually buy from them: tap **+** beside each one that came, or tap its number to type it. Tap **Other item** for anything else. Then choose **Paid**, **Part paid** or **On credit**, and **Save**. The date and invoice number are on the last line. The items are added to your stock.
+- **Purchases:** tap **+** at the top. Tap the name at the top to change the supplier. Under it are the items you usually buy from them: tap **+** beside each one that came, or tap its number to type it. Tap **Other item** for anything else. If it is new, type its name and add it there. Tap the name of an item to give it a batch number and expiry date. Then choose **Paid**, **Part paid** or **On credit**, and **Save**. The date and invoice number are on the last line. The items are added to your stock.
 - If you did not pay the full amount, the balance shows on the **Suppliers** page under **Payables**. Open the supplier and tap **Make a payment** when you pay it.
 
 ## 9. Money
@@ -112,17 +136,70 @@ The download icon beside **+** saves your stock list as a CSV file.
   - **Income:** money that came in outside a sale, such as rent from a tenant.
   - **Transfer:** move money between your own accounts.
   - **Deposit:** money you put into an account. Choose **My own money** or **Loan**, so it is not counted as income.
+  - **Count drawer:** see below.
 - **Expenses:** tap **+** at the top for anything you spend. Tap `30 days` beside it to choose which days the page shows.
   - Mark spending as **Shop** or **Family & personal**, so your profit stays accurate.
   - For a bill you have not paid yet, tap the account (such as **Cash Drawer**) and choose **Not paid yet**. It counts as a cost now. When you pay it, open the expense and tap **Pay**.
   - Set a monthly **Limit** for family and personal spending. HAID warns you at 80% and again when you reach it.
 
-## 10. Reports and tax
+### Count the drawer
+
+Do this at the end of the day, or when someone else takes over.
+
+1. Open **Money**, tap **Drawer**, then **Count drawer**.
+2. Count the cash and type the total. Or tap **Notes and coins** and enter how many of each you have.
+3. HAID shows what **should be** there, and if you are **Short** or **Over**.
+4. Tap **Save count**.
+
+The drawer then stands at what you counted, and the difference goes into your books. Every count is kept with its date and who counted.
+
+## 10. Staff
+
+Give each person a PIN, so you know who did what and each one opens only what they need.
+
+1. Add your staff in **More → Employees**.
+2. Go to **Settings → Staff login** and turn on **Ask for a PIN**. Choose a PIN for yourself.
+3. Tap **Staff**, choose a person, set their **PIN** and tick what they **Can open**: Sell, Take returns, Count the drawer, Customers & dues, Stock, Purchases & suppliers, Money & expenses, Reports & profit, Settings & staff.
+
+From then on HAID asks who is using it, each time it is opened and after ten minutes away. **More → Switch user** hands the phone to someone else.
+
+- Staff see their own sales, and only the pages you ticked. Your profit and money stay with you.
+- Each sale, return, expense and count carries the name of who did it. **Reports → ⋮ → Staff** shows what each person sold.
+- After five wrong PINs the phone waits before the next try. If you forget your own PIN, tap **Use password** or **Forgot PIN?**.
+
+## 11. Phones and shops
+
+### Cloud
+
+**Settings → Cloud** keeps a copy of your records on the server. If your phone is lost, nothing is gone. All your phones show the same shop, and each change reaches the others within seconds.
+
+- It is on from the day you sign up. For a shop that was started before, open **Settings → Cloud** and tap **Turn on**.
+- Without a network you can go on selling. HAID sends everything when the network is back.
+- **Recovery code:** make one and write it down on paper. It opens your account if you forget your password.
+- If it says **Not set up at this address yet**, the link you opened HAID from has no cloud. Your records are on this phone only.
+
+### A second phone
+
+- **Your own:** open HAID on it, tap **Login** and enter your number and password. All your shops open there.
+- **For staff:** on your phone go to **Settings → Cloud → Phones → Add a phone**. Scan the picture with the new phone's camera. Or tap **Login → I have a code** there and type the code. That phone opens this one shop only. Turn on **Staff login** as well, so that it asks for a PIN.
+- **Lost or sold:** open **Phones**, tap the phone and **Remove this phone**. The shop goes off it.
+
+Receipt numbers from a second phone end in a letter, such as `INV-1086-B`, so no two receipts have the same number.
+
+### More than one shop
+
+Open **Settings → Shops**. It shows the sales of all your shops together and of each one.
+
+- **Add a shop:** give it a name. Keep **With the same items** ticked to start with your item list, at zero stock.
+- **Open another shop:** tap its name. Each shop has its own stock, money, staff and customers.
+- **Send stock:** move goods from the open shop to another one. Both counts change at once, and **Undo** takes it back in both.
+
+## 12. Reports and tax
 
 - **Reports:** financial statements, comparisons, sales, expenses, dues and the cost of discounts. Tap **⋮** at the top right to choose a report. Print and download are next to it.
-- **Tax & VAT:** for VAT-registered businesses. Shows the VAT you owe, VAT already paid, and each monthly return as a bar. Tap a month for its details, or **Pay now** on the return that is due. Turn on **VAT registered** in Settings first.
+- **Tax & VAT:** for VAT-registered businesses. Shows the VAT in your sales month by month, the VAT you owe, VAT already paid, and each monthly return as a bar. Tap a month for its details, or **Pay now** on the return that is due. Turn on **VAT registered** in Settings first.
 
-## 11. Financial statements
+## 13. Financial statements
 
 Open **Reports**. It opens on **Statements** (or tap **⋮ → Statements**), which holds three statements. They are worked out from the same records, so they always agree with each other.
 
@@ -157,7 +234,7 @@ The last line of the balance sheet checks that **Assets = Liabilities + Capital*
 - Stock is valued at its latest buying price. The Stock page shows its selling value.
 - Equipment loses value evenly over the years you entered. This shows as **Wear on equipment**.
 
-## 12. Other tools
+## 14. Other tools
 
 You will find these under **More**.
 
@@ -177,14 +254,16 @@ You will find these under **More**.
 | Reselling | Sell supplier items without holding stock |
 | Restaurant / Job Orders / Farm | Shown based on your business type |
 
-## 13. Settings
+## 15. Settings
 
 Each line opens its own settings.
 
 - **Shop:** shop name, your name, business type, phone and address.
 - **App:** language (English or Twi), low-stock alerts and sale sound.
 - **Receipts & tax:** the message printed on receipts, VAT registration and TIN.
-- **Data:** download a backup of your records, or reset the demo data.
+- **Staff login:** PINs and what each person can open. See [Staff](#10-staff).
+- **Shops** and **Cloud:** see [Phones and shops](#11-phones-and-shops).
+- **Data:** download a backup of your records or load one back. In a demo shop you can also reset the demo data, or **Start with an empty shop**.
 - **Install app** and **Sign out.**
 
 ---
@@ -197,8 +276,17 @@ Wait for the timer, then tap **Resend code**. Check that the number is correct b
 **The fingerprint option does not work.**
 Your phone needs a fingerprint, face unlock or screen lock set up. Open HAID from its secure `https://` link, not from an IP address. You can always log in with your password.
 
-**I logged in on a new phone and my password is not accepted.**
-Your login details are saved on the phone you signed up on. On a new phone, tap **Forgot password?** and set a new one.
+**I lost my phone.**
+Open HAID on another phone, tap **Login** and enter your number and password. Your shop is there. Then go to **Settings → Cloud → Phones** and remove the lost phone.
+
+**My number is not known on a new phone.**
+The Cloud was not on for your shop, so its records are only on the old phone. Turn it on there in **Settings → Cloud**. Then log in on the new phone.
+
+**I forgot my password.**
+Tap **Forgot password?** and enter your recovery code. Without one, use a phone where your fingerprint still opens HAID: **Settings → Cloud → Password → I forgot the old one**.
+
+**Two phones sold the last one at the same time.**
+Both sales are kept and the stock shows 0. HAID notes the difference in your books, so they still balance.
 
 **Cash flow says "Counted from" a date. Why?**
 Cash is followed from the day the statements were turned on for your shop. Profit & loss and the balance sheet cover all your records.
@@ -207,7 +295,7 @@ Cash is followed from the day the statements were turned on for your shop. Profi
 Add an expense under **Salary**, tap the account and choose **Not paid yet**. Pay it later from the expense, or from **Bills to pay** on the balance sheet.
 
 **There are sales, expenses and purchases I did not enter.**
-HAID opens on a demo shop so that every screen has figures to show. The demo shop keeps trading: each day it adds sample sales, a few small expenses, the monthly bills and a purchase from "Makola Market Wholesale" for the goods it sold. Your own entries are added alongside them. **Settings → Data → Reset demo data** starts the demo again.
+You are in the demo shop. It keeps trading so that every screen has figures to show: each day it adds sample sales, a few small expenses, the monthly bills and a purchase from "Makola Market Wholesale" for the goods it sold. To start with your own records, go to **Settings → Data → Start with an empty shop**.
 
 **How do I keep my records safe?**
-Go to **Settings → Data → Download backup** regularly and keep the file somewhere safe.
+Turn on **Settings → Cloud** and write down the recovery code. You can also go to **Settings → Data → Download backup** and keep the file somewhere safe. **Load backup** brings it back, on this phone or a new one. It takes the place of everything in the open shop.

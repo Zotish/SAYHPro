@@ -1,5 +1,6 @@
 import { Sale, ShopSettings, formatCedi, paymentLabel, GHANA_TAX_RATES } from "../context/AppContext";
 import { canvasPagesToPdf, mmToPt } from "./pdf";
+import { returnState, returnsOf } from "./returns";
 
 export type ReceiptFormat = "thermal" | "a4";
 
@@ -9,47 +10,73 @@ const INK = "#000000";
 const MUTED = "#475569";
 const LINE = "#cbd5e1";
 
-/** Everything a receipt shows, derived once so the screen and the PDF agree. */
-export function receiptLines(sale: Sale) {
+/**
+ * Everything a receipt shows, derived once so the screen and the PDF agree.
+ * `sales` tells which goods came back later. A return itself is printed with
+ * plain amounts under its own heading.
+ */
+export function receiptLines(sale: Sale, sales: Sale[] = []) {
+  const back = !!sale.returnOf;
+  const plain = (n: number | undefined) => (back ? Math.abs(n || 0) : n || 0);
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const returns = back ? [] : returnsOf(sale, sales);
+  const sum = (pick: (s: Sale) => number) => r2(returns.reduce((n, s) => n + pick(s), 0));
   const haggle = sale.priceReduction ?? sale.items.reduce((s, i) => s + Math.max(0, ((i.originalPrice ?? i.price) - i.price) * i.qty), 0);
   const freeValue = sale.items.reduce((s, i) => s + (i.freeQty || 0) * (i.freeItemValue || i.price), 0);
   return {
+    /** This is a return, not a sale. */
+    back,
+    forNo: sale.returnOfNo,
+    by: sale.by,
+    /** Every line of this sale came back. */
+    cancelled: returns.length > 0 && returnState(sale, sales) === "all",
+    returned: -sum(s => s.grandTotal) || 0,
+    moneyBack: -sum(s => s.paid) || 0,
     items: sale.items.map(i => ({
       name: i.name,
       note: i.note,
-      qty: i.qty,
+      qty: plain(i.qty),
       price: i.price,
       listPrice: i.originalPrice && i.originalPrice > i.price ? i.originalPrice : undefined,
-      total: i.price * i.qty,
-      freeQty: i.freeQty || 0,
+      total: r2(i.price * plain(i.qty)),
+      freeQty: plain(i.freeQty),
     })),
-    subtotal: sale.subtotal,
-    serviceCharge: sale.serviceCharge || 0,
-    discount: sale.cashDiscount ?? sale.discount ?? 0,
-    haggle,
-    freeValue,
-    grandTotal: sale.grandTotal,
-    paid: sale.paid,
-    due: sale.due,
+    subtotal: plain(sale.subtotal),
+    serviceCharge: plain(sale.serviceCharge),
+    discount: plain(sale.cashDiscount ?? sale.discount),
+    haggle: back ? 0 : haggle,
+    freeValue: back ? 0 : freeValue,
+    grandTotal: plain(sale.grandTotal),
+    /** On a return: the money given back. */
+    paid: plain(sale.paid),
+    /** Still owed for this sale. On a return: what came off the customer's due. */
+    due: back ? plain(sale.due) : Math.max(0, r2(sale.due + sum(s => s.due))),
     change: sale.change || 0,
-    payment: paymentLabel(sale.paymentMethod),
-    tax: sale.tax,
+    payment: back && !sale.paid ? "Off their due" : paymentLabel(sale.paymentMethod),
+    tax: sale.tax && { vat: plain(sale.tax.vat), nhil: plain(sale.tax.nhil), getfund: plain(sale.tax.getfund) },
   };
 }
 
 export function receiptFileName(sale: Sale, format: ReceiptFormat) {
-  return `${sale.invoiceNo}-${format === "a4" ? "invoice" : "receipt"}.pdf`;
+  return `${sale.invoiceNo}-${sale.returnOf ? "return" : format === "a4" ? "invoice" : "receipt"}.pdf`;
 }
 
 /** Short message to go with a shared receipt (WhatsApp / SMS). */
-export function receiptShareText(sale: Sale, settings: ShopSettings) {
+export function receiptShareText(sale: Sale, settings: ShopSettings, sales: Sale[] = []) {
+  const d = receiptLines(sale, sales);
   const lines = [
     `${settings.shopName}`,
-    `Receipt ${sale.invoiceNo} · ${sale.date} ${sale.time}`,
-    ...sale.items.map(i => `• ${i.name} × ${i.qty}${i.freeQty ? ` (+${i.freeQty} free)` : ""} — ${formatCedi(i.price * i.qty)}`),
-    `Total: ${formatCedi(sale.grandTotal)} (${paymentLabel(sale.paymentMethod)})`,
+    d.back ? `Return ${sale.invoiceNo} for ${d.forNo} · ${sale.date} ${sale.time}` : `Receipt ${sale.invoiceNo} · ${sale.date} ${sale.time}`,
+    ...d.items.map(i => `• ${i.name} × ${i.qty}${i.freeQty ? ` (+${i.freeQty} free)` : ""} — ${formatCedi(i.total)}`),
   ];
-  if (sale.due > 0) lines.push(`Balance due: ${formatCedi(sale.due)}`);
+  if (d.back) {
+    if (d.paid > 0) lines.push(`Given back: ${formatCedi(d.paid)} (${d.payment})`);
+    if (d.due > 0) lines.push(`Off your due: ${formatCedi(d.due)}`);
+  } else {
+    lines.push(`Total: ${formatCedi(d.grandTotal)} (${d.payment})`);
+    if (d.returned > 0) lines.push(d.cancelled ? "This sale was cancelled" : `Returned: -${formatCedi(d.returned)}`);
+    if (d.due > 0) lines.push(`Balance due: ${formatCedi(d.due)}`);
+  }
   lines.push("Medaase! Thank you.");
   return lines.join("\n");
 }
@@ -100,21 +127,24 @@ type Row =
   | { kind: "rule" }
   | { kind: "gap"; h: number };
 
-function thermalRows(sale: Sale, settings: ShopSettings): Row[] {
-  const d = receiptLines(sale);
+function thermalRows(sale: Sale, settings: ShopSettings, sales: Sale[]): Row[] {
+  const d = receiptLines(sale, sales);
   const rows: Row[] = [];
   rows.push({ kind: "center", text: settings.shopName, size: 30, bold: true });
   if (settings.address) rows.push({ kind: "center", text: settings.address, size: 20, color: MUTED });
   if (settings.phone) rows.push({ kind: "center", text: `Tel: ${settings.phone}`, size: 20, color: MUTED });
   if (settings.vatRegistered && settings.tin) rows.push({ kind: "center", text: `TIN: ${settings.tin}`, size: 20, color: MUTED });
   rows.push({ kind: "rule" });
-  rows.push({ kind: "pair", left: "Receipt", right: sale.invoiceNo, size: 22, bold: true });
+  if (d.cancelled) rows.push({ kind: "center", text: "CANCELLED", size: 26, bold: true });
+  rows.push({ kind: "pair", left: d.back ? "Return" : "Receipt", right: sale.invoiceNo, size: 22, bold: true });
+  if (d.forNo) rows.push({ kind: "pair", left: "For", right: d.forNo, size: 22 });
   rows.push({ kind: "pair", left: "Date", right: `${sale.date} ${sale.time}`, size: 22 });
   rows.push({ kind: "pair", left: "Customer", right: sale.customer, size: 22 });
   if (sale.tableName || (sale.orderType && sale.orderType !== "retail")) {
     rows.push({ kind: "pair", left: "Order", right: sale.tableName || sale.orderType!.replace("-", " "), size: 22 });
   }
-  rows.push({ kind: "pair", left: "Payment", right: d.payment, size: 22 });
+  if (d.by) rows.push({ kind: "pair", left: "Served by", right: d.by, size: 22 });
+  rows.push({ kind: "pair", left: d.back ? "Given back" : "Payment", right: d.payment, size: 22 });
   rows.push({ kind: "rule" });
   d.items.forEach(i => {
     rows.push({ kind: "text", text: i.name, size: 23 });
@@ -134,8 +164,10 @@ function thermalRows(sale: Sale, settings: ShopSettings): Row[] {
     rows.push({ kind: "pair", left: `  incl. NHIL ${GHANA_TAX_RATES.nhil}%`, right: formatCedi(d.tax.nhil), size: 19, color: MUTED });
     rows.push({ kind: "pair", left: `  incl. GETFund ${GHANA_TAX_RATES.getfund}%`, right: formatCedi(d.tax.getfund), size: 19, color: MUTED });
   }
-  rows.push({ kind: "pair", left: "Paid", right: formatCedi(d.paid), size: 22 });
-  if (d.due > 0) rows.push({ kind: "pair", left: "Balance due", right: formatCedi(d.due), size: 22, bold: true });
+  if (d.returned > 0) rows.push({ kind: "pair", left: "Returned", right: `-${formatCedi(d.returned)}`, size: 22 });
+  if (!d.back || d.paid > 0) rows.push({ kind: "pair", left: d.back ? "Given back" : "Paid", right: formatCedi(d.paid), size: 22 });
+  if (d.moneyBack > 0) rows.push({ kind: "pair", left: "Given back", right: `-${formatCedi(d.moneyBack)}`, size: 22 });
+  if (d.due > 0) rows.push({ kind: "pair", left: d.back ? "Off your due" : "Balance due", right: formatCedi(d.due), size: 22, bold: true });
   if (d.change > 0) rows.push({ kind: "pair", left: "Change", right: formatCedi(d.change), size: 22 });
   if (d.haggle > 0 || d.freeValue > 0) {
     rows.push({ kind: "gap", h: 4 });
@@ -147,10 +179,10 @@ function thermalRows(sale: Sale, settings: ShopSettings): Row[] {
   return rows;
 }
 
-function renderThermalCanvas(sale: Sale, settings: ShopSettings): HTMLCanvasElement {
+function renderThermalCanvas(sale: Sale, settings: ShopSettings, sales: Sale[]): HTMLCanvasElement {
   const WIDTH = 640; // 80mm at 8 px/mm (~203 dpi)
   const PAD = 34;
-  const rows = thermalRows(sale, settings);
+  const rows = thermalRows(sale, settings, sales);
   const rowHeight = (r: Row) =>
     r.kind === "rule" ? 26 : r.kind === "gap" ? r.h : Math.round(("size" in r ? r.size : 20) * 1.45);
 
@@ -225,11 +257,11 @@ function renderThermalCanvas(sale: Sale, settings: ShopSettings): HTMLCanvasElem
 // A4 invoice — paginated
 // ---------------------------------------------------------------------------
 
-function renderA4Canvases(sale: Sale, settings: ShopSettings): HTMLCanvasElement[] {
+function renderA4Canvases(sale: Sale, settings: ShopSettings, sales: Sale[]): HTMLCanvasElement[] {
   const W = 1240; // 210mm at ~150 dpi
   const H = 1754; // 297mm
   const M = 90;
-  const d = receiptLines(sale);
+  const d = receiptLines(sale, sales);
   const pages: HTMLCanvasElement[] = [];
 
   const newPage = () => {
@@ -275,12 +307,17 @@ function renderA4Canvases(sale: Sale, settings: ShopSettings): HTMLCanvasElement
   ctx.textAlign = "right";
   ctx.fillStyle = INK;
   ctx.font = `700 52px ${SANS}`;
-  ctx.fillText(settings.vatRegistered ? "TAX INVOICE" : "INVOICE", W - M, y + 30);
+  ctx.fillText(d.back ? "CREDIT NOTE" : settings.vatRegistered ? "TAX INVOICE" : "INVOICE", W - M, y + 30);
   ctx.font = `600 24px ${MONO}`;
   ctx.fillText(sale.invoiceNo, W - M, y + 74);
   ctx.font = `400 22px ${SANS}`;
   ctx.fillStyle = MUTED;
   ctx.fillText(`${sale.date} · ${sale.time}`, W - M, y + 108);
+  if (d.forNo || d.cancelled) {
+    ctx.fillStyle = INK;
+    ctx.font = `700 22px ${SANS}`;
+    ctx.fillText(d.cancelled ? "CANCELLED" : `For ${d.forNo}`, W - M, y + 142);
+  }
 
   y += 70 + shopLines.length * 32 + 40;
   ctx.strokeStyle = LINE;
@@ -295,7 +332,7 @@ function renderA4Canvases(sale: Sale, settings: ShopSettings): HTMLCanvasElement
   ctx.textAlign = "left";
   ctx.fillStyle = MUTED;
   ctx.font = `700 18px ${SANS}`;
-  ctx.fillText("BILL TO", M, y);
+  ctx.fillText(d.back ? "CUSTOMER" : "BILL TO", M, y);
   ctx.fillStyle = INK;
   ctx.font = `700 26px ${SANS}`;
   ctx.fillText(fitText(ctx, sale.customer, 600), M, y + 36);
@@ -307,13 +344,19 @@ function renderA4Canvases(sale: Sale, settings: ShopSettings): HTMLCanvasElement
   ctx.textAlign = "right";
   ctx.fillStyle = MUTED;
   ctx.font = `700 18px ${SANS}`;
-  ctx.fillText("PAYMENT", W - M, y);
+  ctx.fillText(d.back ? "GIVEN BACK" : "PAYMENT", W - M, y);
   ctx.fillStyle = INK;
   ctx.font = `700 26px ${SANS}`;
   ctx.fillText(d.payment, W - M, y + 36);
   ctx.font = `400 22px ${SANS}`;
-  ctx.fillStyle = sale.due > 0 ? "#000000" : "#15803d";
-  ctx.fillText(sale.due > 0 ? `Balance due ${formatCedi(sale.due)}` : "Paid in full", W - M, y + 68);
+  if (!d.back && !d.cancelled) {
+    ctx.fillStyle = d.due > 0 ? "#000000" : "#15803d";
+    ctx.fillText(d.due > 0 ? `Balance due ${formatCedi(d.due)}` : "Paid in full", W - M, y + 68);
+  }
+  if (d.by) {
+    ctx.fillStyle = MUTED;
+    ctx.fillText(`Served by ${d.by}`, W - M, y + (d.back || d.cancelled ? 68 : 100));
+  }
 
   y += 140;
   y = tableHeader(ctx, y);
@@ -373,8 +416,10 @@ function renderA4Canvases(sale: Sale, settings: ShopSettings): HTMLCanvasElement
     totals.push([`incl. NHIL ${GHANA_TAX_RATES.nhil}%`, formatCedi(d.tax.nhil)]);
     totals.push([`incl. GETFund ${GHANA_TAX_RATES.getfund}%`, formatCedi(d.tax.getfund)]);
   }
-  totals.push(["Paid", formatCedi(d.paid)]);
-  if (d.due > 0) totals.push(["Balance due", formatCedi(d.due), true]);
+  if (d.returned > 0) totals.push(["Returned", `-${formatCedi(d.returned)}`]);
+  if (!d.back || d.paid > 0) totals.push([d.back ? "Given back" : "Paid", formatCedi(d.paid)]);
+  if (d.moneyBack > 0) totals.push(["Given back", `-${formatCedi(d.moneyBack)}`]);
+  if (d.due > 0) totals.push([d.back ? "Off your due" : "Balance due", formatCedi(d.due), true]);
   if (d.change > 0) totals.push(["Change", formatCedi(d.change)]);
 
   const needed = 40 + totals.length * 42 + 120;
@@ -414,7 +459,7 @@ function renderA4Canvases(sale: Sale, settings: ShopSettings): HTMLCanvasElement
 }
 
 /** Builds the receipt / invoice as a real PDF file. */
-export async function buildReceiptPdf(sale: Sale, settings: ShopSettings, format: ReceiptFormat): Promise<Blob> {
+export async function buildReceiptPdf(sale: Sale, settings: ShopSettings, format: ReceiptFormat, sales: Sale[] = []): Promise<Blob> {
   // Make sure web fonts are ready so the canvas uses them
   try {
     await (document as Document & { fonts?: FontFaceSet }).fonts?.ready;
@@ -422,10 +467,10 @@ export async function buildReceiptPdf(sale: Sale, settings: ShopSettings, format
     /* fonts API not available — system fonts are fine */
   }
   if (format === "thermal") {
-    const canvas = renderThermalCanvas(sale, settings);
+    const canvas = renderThermalCanvas(sale, settings, sales);
     const widthPt = mmToPt(80);
     return canvasPagesToPdf([{ canvas, widthPt, heightPt: widthPt * (canvas.height / canvas.width) }]);
   }
-  const canvases = renderA4Canvases(sale, settings);
+  const canvases = renderA4Canvases(sale, settings, sales);
   return canvasPagesToPdf(canvases.map(canvas => ({ canvas, widthPt: mmToPt(210), heightPt: mmToPt(297) })));
 }

@@ -6,6 +6,7 @@ import BottomSheet from "../components/BottomSheet";
 import PlainPage, { BarRow, Seg, plain } from "../components/PlainPage";
 import PlainSheet, { AmountInput, Ends, Field, HeroField, Icons, PersonLine, Row, Stack, Words, canType, mainButton } from "../components/SheetKit";
 import CROPS from "../components/cropIcons";
+import { idTime } from "../utils/ids";
 
 interface FarmProps {
   lang: "en" | "bn";
@@ -100,11 +101,11 @@ export default function Farm({ lang }: FarmProps) {
   // Recent activity on one crop, newest first (ids carry the time)
   const activity = crop
     ? [
-        ...crop.costs.map(x => ({ id: x.id, t: Number(x.id.split("-")[1]), text: x.label, value: `−${formatTaka(x.amount)}`, green: false })),
-        ...crop.harvests.map(x => ({ id: x.id, t: Number(x.id.split("-")[1]), text: isBn ? "Twaeɛ" : "Harvest", value: `+${tNum(x.qty)} ${crop.unit}`, green: false })),
+        ...crop.costs.map(x => ({ id: x.id, t: idTime(x.id), text: x.label, value: `−${formatTaka(x.amount)}`, green: false })),
+        ...crop.harvests.map(x => ({ id: x.id, t: idTime(x.id), text: isBn ? "Twaeɛ" : "Harvest", value: `+${tNum(x.qty)} ${crop.unit}`, green: false })),
         ...crop.sold.map(x => ({
           id: x.id,
-          t: Number(x.id.split("-")[1]),
+          t: idTime(x.id),
           text: `${isBn ? "Tɔn" : "Sold"} ${tNum(x.qty)} ${crop.unit}${x.buyer ? ` · ${x.buyer}` : ""}`,
           value: `+${formatTaka(x.amount)}`,
           green: true,

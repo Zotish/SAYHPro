@@ -3,12 +3,15 @@ import { X, Search, ChevronRight, ArrowLeft, Minus, Plus } from "lucide-react";
 import { useApp, Product } from "../context/AppContext";
 import { useBack } from "../context/Trail";
 import { calculateRestockAdvisory } from "../utils/erpCalculations";
+import BatchFields, { NO_BATCH, batchFits, batchOf } from "./BatchFields";
 import ProductThumb from "./ProductThumb";
 
 interface RestockSheetProps {
   isOpen: boolean;
   onClose: () => void;
   lang: "en" | "bn";
+  /** What was searched for is not on the list: opens the sheet for a new item. */
+  onNewItem?: (name: string) => void;
 }
 
 type Reason = "purchase" | "return" | "correction";
@@ -55,7 +58,7 @@ const normalize = (v?: string) => (v || "").toLowerCase().replace(/[^a-z0-9]/g, 
  * a count fix only moves the stock. No camera here: scanning stays on the
  * Stock page's other sheet.
  */
-export default function RestockSheet({ isOpen, onClose, lang }: RestockSheetProps) {
+export default function RestockSheet({ isOpen, onClose, lang, onNewItem }: RestockSheetProps) {
   const { products, sales, purchases, suppliers, accounts, adjustStock, addPurchase, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
@@ -72,6 +75,7 @@ export default function RestockSheet({ isOpen, onClose, lang }: RestockSheetProp
   const [editingMoney, setEditingMoney] = useState(false);
   // What Add was missing when it opened the money details
   const [moneyNeed, setMoneyNeed] = useState<"cost" | "supplier" | null>(null);
+  const [batch, setBatch] = useState(NO_BATCH);
   // The stock bar is dragged to set how many came; while a drag lasts its scale stays put
   const barRef = useRef<HTMLDivElement>(null);
   const [dragScale, setDragScale] = useState<number | null>(null);
@@ -106,6 +110,7 @@ export default function RestockSheet({ isOpen, onClose, lang }: RestockSheetProp
     setProductId(p.id);
     setQty(String(suggestion > 0 ? suggestion : defaultQty(p)));
     setCustomQty(false);
+    setBatch(NO_BATCH);
     setCost(p.buyPrice > 0 ? String(p.buyPrice) : "");
     setSupplier(lastSupplierFor(p));
     setPayFrom(accounts.find(a => a.id === "cash")?.id || accounts[0]?.id || CREDIT);
@@ -264,9 +269,10 @@ export default function RestockSheet({ isOpen, onClose, lang }: RestockSheetProp
 
   const confirm = () => {
     if (!product || amount <= 0) return;
+    const dated = batchOf(batch);
     if (!isDelivery) {
       // A return or a count fix only moves the stock
-      adjustStock(product.id, amount, why.note);
+      adjustStock(product.id, amount, why.note, { no: dated.batchNo, expiry: dated.expiry });
       onClose();
       return;
     }
@@ -280,7 +286,7 @@ export default function RestockSheet({ isOpen, onClose, lang }: RestockSheetProp
       supplier: supplier.trim(),
       invoiceNo: `SUP-${Date.now().toString().slice(-4)}`,
       date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-      items: [{ product: product.name, qty: amount, cost: costEach }],
+      items: [{ product: product.name, qty: amount, cost: costEach, ...dated }],
       paid: payFrom === CREDIT ? 0 : total,
       paymentMethod: payFrom === CREDIT ? "" : payFrom,
     });
@@ -343,7 +349,14 @@ export default function RestockSheet({ isOpen, onClose, lang }: RestockSheetProp
             </div>
             <div className="flex-1 overflow-y-auto px-5 pb-4">
               {matching.length === 0 ? (
-                <div className="py-12 text-center text-sm text-ink/55">{isBn ? "Biribiara nni hɔ." : "No items match your search."}</div>
+                <div className="py-12 text-center text-sm text-ink/55">
+                  {isBn ? "Biribiara nni hɔ." : "No items match your search."}
+                  {onNewItem && query.trim() ? (
+                    <button type="button" onClick={() => onNewItem(query.trim())} className="block mx-auto mt-3 max-w-full truncate text-[15px] font-medium text-em-700 hover:text-em-800 cursor-pointer">
+                      + {query.trim()}
+                    </button>
+                  ) : null}
+                </div>
               ) : (
                 <>
                   {low.length > 0 && (
@@ -638,6 +651,8 @@ export default function RestockSheet({ isOpen, onClose, lang }: RestockSheetProp
                 </button>
               )}
 
+              <BatchFields key={product.id} value={batch} onChange={setBatch} isBn={isBn} />
+
               {/* Why the stock goes up */}
               <div className="flex gap-0.5 p-[3px] bg-nv-100 rounded-[10px]" role="radiogroup" aria-label={isBn ? "Adeɛ a enti" : "Reason"}>
                 {REASONS.map(r => (
@@ -661,7 +676,7 @@ export default function RestockSheet({ isOpen, onClose, lang }: RestockSheetProp
               <button
                 type="button"
                 onClick={confirm}
-                disabled={amount <= 0}
+                disabled={amount <= 0 || !batchFits(batch)}
                 className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-[15px] font-medium cursor-pointer disabled:cursor-not-allowed"
               >
                 {amount > 0 ? (isBn ? `Fa ${countText(amount)} ka ho` : `Add ${countText(amount)}`) : isBn ? "Ka dodoɔ" : "Enter a quantity"}
