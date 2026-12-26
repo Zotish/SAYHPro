@@ -7,10 +7,10 @@
 
 import type { BooksData } from "../src/utils/financialStatements.ts";
 import { buildBalanceSheet, buildCashFlow, buildProfitAndLoss, computeOpeningCapital, stockAtCost } from "../src/utils/financialStatements.ts";
-import { continueDemo, applyDemoRun, removeDemoTail, runningCosts, demoCostId, isDemoShop, DEMO_SUPPLIER } from "../src/utils/demoTrading.ts";
+import { continueDemo, applyDemoRun, removeDemoTail, runningCosts, demoCostId, isDemoShop, withBought, DEMO_SUPPLIER } from "../src/utils/demoTrading.ts";
 import type { DemoRecords } from "../src/utils/demoTrading.ts";
 import { fixPurchase } from "../src/utils/purchaseFix.ts";
-import type { NewPurchase } from "../src/context/AppContext.tsx";
+import type { Customer, NewPurchase, Sale } from "../src/context/AppContext.tsx";
 
 let passed = 0;
 let failed = 0;
@@ -387,6 +387,18 @@ console.log("\n8. A restock somebody has put right, or deleted, is left alone");
   assert(inOrder(deleted, deleted.shop) && inOrder(deleted, after), "The books balance, then and in the evening");
   const cut = removeDemoTail(after);
   assert(!cut || inOrder(deleted, { ...after, ...cut }), "…and when the demo's rules change");
+}
+
+console.log("\n9. What a customer bought");
+{
+  const yaw = { id: 5, name: "Yaw Addo", phone: "054 662 3120", totalPurchases: 100, visits: 1, due: 0 } as Customer;
+  const esi = { ...yaw, id: 6, name: "Esi", phone: "020 000 0000", totalPurchases: 900, visits: 9 };
+  const sale = (customer: string, grandTotal: number, more = {}) => ({ id: `s${grandTotal}`, customer, grandTotal, due: 0, paid: grandTotal, items: [], ...more }) as unknown as Sale;
+  const sales = [sale("Yaw Addo", 60), sale("Yaw Addo", 90), sale("Yaw A.", 25, { customerPhone: "054 662 3120" }), sale("Yaw Addo", -15, { returnOf: "s60" }), sale("Walk-in Customer", 500), sale("Esi", 40)];
+  const [y, e] = withBought([yaw, esi], sales);
+  assert(near(y.totalPurchases, 160) && y.visits === 3, "Raised to the sales on record, less what came back", y);
+  assert(e === esi, "More than the record tells, from before it: left as it is");
+  assert(withBought([y, e], sales)[0] === y, "Working it out again changes nothing");
 }
 
 console.log(`\nResults: ${passed} passed, ${failed} failed.\n`);

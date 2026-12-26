@@ -1,9 +1,11 @@
 import { ShoppingCart, Plus, Receipt, CreditCard, ChevronRight } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
-import { calculateRestockAdvisory, isNonOperationalExpense, inRange, recordTime, startOfDay, monthRange, lastDaysRange, DateRange, saleCost as bookedCost, saleVat } from "../utils/erpCalculations";
+import { useBuyAdvice } from "../context/useBuyAdvice";
+import { isNonOperationalExpense, inRange, recordTime, startOfDay, monthRange, lastDaysRange, DateRange, saleCost as bookedCost, saleVat } from "../utils/erpCalculations";
 import { otherProfitItems } from "../utils/financialStatements";
 import { useBooks } from "../context/useBooks";
 import { useApp, isReturn } from "../context/AppContext";
+import { usePaidNow } from "../context/usePaidNow";
 import { returnMarks, returnWord } from "../utils/returns";
 import { useKept } from "../context/Trail";
 import { UTabs } from "../components/PlainPage";
@@ -18,6 +20,7 @@ interface DashboardProps {
 
 export default function Dashboard({ lang, setScreen }: DashboardProps) {
   const { sales, products, customers, expenses, accounts, settings, setCurrentInvoice, tNum, formatTaka } = useApp();
+  const paidNow = usePaidNow();
   const marks = returnMarks(sales);
   const books = useBooks();
   const isBn = lang === "bn";
@@ -62,9 +65,7 @@ export default function Dashboard({ lang, setScreen }: DashboardProps) {
 
 
   // Restock list from real selling rates (same as the Restock Advisory screen)
-  const restock = calculateRestockAdvisory({ products, sales })
-    .filter(a => a.tier === "urgent" || a.tier === "soon")
-    .sort((a, b) => (a.tier === b.tier ? (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999) : a.tier === "urgent" ? -1 : 1));
+  const { toBuy: restock } = useBuyAdvice();
 
   // Real last-7-days trend (sales and gross profit per day)
   const salesTrendData = Array.from({ length: 7 }, (_, idx) => {
@@ -242,7 +243,7 @@ export default function Dashboard({ lang, setScreen }: DashboardProps) {
                     <div className="text-sm font-semibold text-ink truncate">{s.customer}</div>
                     <div className="text-xs text-ink/50 truncate mt-0.5">
                       {s.invoiceNo} · {isBn ? "Nneɛma" : "Items"} {tNum(s.items.length)} ·{" "}
-                      {isReturn(s) || marks.has(s.id) ? returnWord(marks.get(s.id), isBn) : s.due > 0 ? (isBn ? "Aka" : "Owes") : paymentLabel(s.paymentMethod)}
+                      {isReturn(s) || marks.has(s.id) ? returnWord(marks.get(s.id), isBn) : paidNow(s).due > 0 ? (isBn ? "Aka" : "Owes") : paymentLabel(s.paymentMethod)}
                     </div>
                   </div>
                   <span className="num text-sm font-bold text-ink whitespace-nowrap">{formatTaka(s.grandTotal)}</span>

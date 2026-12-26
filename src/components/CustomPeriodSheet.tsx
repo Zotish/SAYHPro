@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { Check } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import BottomSheet from "./BottomSheet";
 import DateRangeCalendar, { dayText, daysInRange } from "./DateRangeCalendar";
 import type { Period } from "./PeriodSheet";
+import { mainButton } from "./SheetKit";
 
 /** "15 days": how a picked period reads on the Custom tab. */
 export const daysText = (p: Period, isBn: boolean) => {
@@ -45,22 +45,22 @@ export default function CustomPeriodSheet({ isBn, value, onShow, onClose, onBack
       footer={
         <button
           onClick={() => onShow({ from: draft.from, to })}
-          className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-[15px] font-medium flex items-center justify-center gap-2 cursor-pointer"
+          className={mainButton}
         >
-          <Check size={18} />
           {isBn ? `Kyerɛ nna ${tNum(days)}` : `Show ${tNum(days)} ${days === 1 ? "day" : "days"}`}
         </button>
       }
     >
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-3">
-          <div className="rounded-xl border border-nv-200 px-3 py-2">
-            <div className="text-xs text-ink/55 mb-0.5">{isBn ? "Firi" : "From"}</div>
-            <div className="text-sm text-ink num">{dayText(draft.from)}</div>
+        {/* The line under the day that comes next is green */}
+        <div className="grid grid-cols-2 gap-5">
+          <div className="border-b border-nv-200 pb-2">
+            <div className="text-[13px] text-ink/55">{isBn ? "Firi" : "From"}</div>
+            <div className="num mt-0.5 text-[15px] text-ink">{dayText(draft.from)}</div>
           </div>
-          <div className={`rounded-xl border px-3 py-2 ${draft.to === null ? "border-em-600 bg-em-50" : "border-nv-200"}`}>
-            <div className="text-xs text-ink/55 mb-0.5">{isBn ? "Kɔsi" : "To"}</div>
-            <div className={`text-sm ${draft.to === null ? "text-ink/45" : "text-ink num"}`}>
+          <div className={`border-b pb-2 ${draft.to === null ? "border-em-700 shadow-[0_1px_0_0_var(--color-em-700)]" : "border-nv-200"}`}>
+            <div className="text-[13px] text-ink/55">{isBn ? "Kɔsi" : "To"}</div>
+            <div className={`mt-0.5 text-[15px] ${draft.to === null ? "text-ink/35" : "text-ink num"}`}>
               {draft.to === null ? (isBn ? "Paw da" : "Pick a day") : dayText(draft.to)}
             </div>
           </div>

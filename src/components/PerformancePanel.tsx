@@ -1,16 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Calendar, Check, ChevronDown, ChevronRight } from "lucide-react";
+import { Calendar, ChevronDown } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { useKept } from "../context/Trail";
-import BottomSheet from "./BottomSheet";
 import CustomPeriodSheet, { daysText } from "./CustomPeriodSheet";
 import { daysInRange, rangeText } from "./DateRangeCalendar";
 import { lastDays, periodRange, type Period } from "./PeriodSheet";
 import PeriodWords from "./PeriodWords";
 import { HBar, Seg, UTabs, plain } from "./PlainPage";
+import PlainSheet, { NumberLine, Tap, Words } from "./SheetKit";
 import {
   ComparisonPreset,
+  DateRange,
   ImprovementMetric,
   buildImprovementPlan,
   comparisonRanges,
@@ -23,6 +24,8 @@ interface PerformancePanelProps {
   lang: "en" | "bn";
   /** On its own screen the period chooser is an icon in the phone app bar; inside Reports it is a row of words, as on the statements. */
   periodInBar?: boolean;
+  /** Told which days are compared, for the figures above it. */
+  onSpan?: (span: { range: DateRange | null; name: string }) => void;
 }
 
 type PresetId = ComparisonPreset | "custom";
@@ -45,7 +48,7 @@ const METRICS: Array<{ id: ImprovementMetric; label: string; labelBn: string }> 
  * Feature 7 — compares two equal periods with the shop's real numbers and turns
  * "improve by N%" into costed actions. Used by the Target screen and Reports.
  */
-export default function PerformancePanel({ lang, periodInBar = false }: PerformancePanelProps) {
+export default function PerformancePanel({ lang, periodInBar = false, onSpan }: PerformancePanelProps) {
   const { sales, expenses, products, formatTaka, tNum } = useApp();
   const books = useBooks();
   const isBn = lang === "bn";
@@ -68,6 +71,13 @@ export default function PerformancePanel({ lang, periodInBar = false }: Performa
     const span = current.end - current.start;
     return { current, previous: { start: current.start - span, end: current.start } };
   }, [preset, custom]);
+  const spanWord =
+    preset === "month"
+      ? new Date().toLocaleDateString("en-US", { month: "short" })
+      : preset === "year"
+        ? String(new Date().getFullYear())
+        : daysText(preset === "custom" ? custom : lastDays(preset === "quarter" ? 90 : 30), isBn);
+  useLayoutEffect(() => onSpan?.({ range: ranges.current, name: spanWord }), [ranges, spanWord]);
   // Net profit is the Profit & Loss statement's figure for the same days
   const current = useMemo(() => {
     const m = computePeriodMetrics({ sales, expenses, range: ranges.current });
@@ -246,28 +256,24 @@ export default function PerformancePanel({ lang, periodInBar = false }: Performa
       </div>
 
       {/* ---------------- Period ---------------- */}
-      <BottomSheet open={choosing === "period"} onClose={() => setChoosing(null)} title={isBn ? "Bere" : "Period"}>
-        <div className="-my-1">
-          {PRESETS.map(x => (
-            <button
+      {choosing === "period" ? (
+        <PlainSheet isBn={isBn} onClose={() => setChoosing(null)} title={isBn ? "Bere" : "Period"}>
+          {PRESETS.map((x, i) => (
+            <Tap
               key={x.id}
+              label={x.id === "custom" && preset === "custom" ? daysText(custom, isBn) : isBn ? x.labelBn : x.label}
+              on={preset === x.id}
+              go={x.id === "custom" && preset !== "custom"}
+              end={i === PRESETS.length - 1}
               onClick={() => {
                 if (x.id === "custom") return setChoosing("custom");
                 setPreset(x.id);
                 setChoosing(null);
               }}
-              className="w-full flex items-center justify-between gap-3 py-3 border-b border-nv-100 text-[15px] text-ink text-left cursor-pointer"
-            >
-              <span>{x.id === "custom" && preset === "custom" ? daysText(custom, isBn) : isBn ? x.labelBn : x.label}</span>
-              {preset === x.id ? (
-                <Check size={17} className="text-em-700 flex-shrink-0" />
-              ) : x.id === "custom" ? (
-                <ChevronRight size={17} className="text-ink/30 flex-shrink-0" />
-              ) : null}
-            </button>
+            />
           ))}
-        </div>
-      </BottomSheet>
+        </PlainSheet>
+      ) : null}
       {choosing === "custom" && (
         <CustomPeriodSheet
           isBn={isBn}
@@ -283,40 +289,20 @@ export default function PerformancePanel({ lang, periodInBar = false }: Performa
       )}
 
       {/* ---------------- Grow by ---------------- */}
-      <BottomSheet open={growOpen} onClose={() => setGrowOpen(false)} title={isBn ? "Botae" : "Grow by"}>
-        <div className="space-y-4">
-          <div className="grid grid-cols-4 gap-2">
-            {[5, 10, 15, 20].map(v => (
-              <button
-                key={v}
-                onClick={() => {
-                  setTargetPct(v);
-                  setGrowOpen(false);
-                }}
-                className={`num h-11 rounded-xl border text-sm cursor-pointer ${
-                  targetPct === v ? "border-em-600 bg-em-50 text-ink font-semibold" : "border-nv-200 text-ink font-medium hover:bg-nv-50"
-                }`}
-              >
-                {v}%
-              </button>
-            ))}
-          </div>
-          <div>
-            <label htmlFor="pp-grow" className="block text-xs font-semibold text-ink/70 mb-1.5">
-              {isBn ? "Wo ankasa (%)" : "Your own (%)"}
-            </label>
-            <input
-              id="pp-grow"
-              type="number"
-              min="1"
-              max="200"
-              value={targetPct}
-              onChange={e => setTargetPct(Math.max(1, Math.min(200, Number(e.target.value) || 1)))}
-              className="num w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
-            />
-          </div>
-        </div>
-      </BottomSheet>
+      {growOpen ? (
+        <PlainSheet isBn={isBn} onClose={() => setGrowOpen(false)} title={isBn ? "Botae" : "Grow by"}>
+          <Words
+            fit
+            items={[5, 10, 15, 20].map(v => ({ id: String(v), label: `${v}%` }))}
+            value={String(targetPct)}
+            onChange={v => {
+              setTargetPct(Number(v));
+              setGrowOpen(false);
+            }}
+          />
+          <NumberLine label={isBn ? "Wo ankasa (%)" : "Your own (%)"} count min={1} value={targetPct} onChange={n => setTargetPct(Math.min(200, n))} end />
+        </PlainSheet>
+      ) : null}
     </>
   );
 }

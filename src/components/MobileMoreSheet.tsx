@@ -1,13 +1,13 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import {
   BarChart2, Landmark, Truck, MessageSquare,
   Store, ShieldAlert, UserCheck, Settings, X, LucideIcon,
   Sliders, Target, UtensilsCrossed, Scissors, Sprout,
-  Box, Calculator, Clock, LockKeyhole, MapPin
+  Box, Calculator, Clock, LockKeyhole, MapPin, Percent
 } from "lucide-react";
 import { useApp, businessKindOf } from "../context/AppContext";
 import { useBack, useStop } from "../context/Trail";
-import { calculateRestockAdvisory } from "../utils/erpCalculations";
+import { useBuyAdvice } from "../context/useBuyAdvice";
 import { getSession } from "../utils/auth";
 import { mayOpen } from "../utils/rights";
 import { shopsFor } from "../utils/shops";
@@ -34,12 +34,9 @@ export default function MobileMoreSheet({
   setScreen,
   lang,
 }: MobileMoreSheetProps) {
-  const { tNum, settings, products, sales, user, lock } = useApp();
+  const { tNum, settings, user, lock } = useApp();
   // Restock Advisory keeps its badge now that it has left the home screen
-  const urgentCount = useMemo(
-    () => calculateRestockAdvisory({ products, sales }).filter(a => a.tier === "urgent").length,
-    [products, sales]
-  );
+  const urgentCount = useBuyAdvice().urgent.length;
   // One slot follows the business type: artisans get Jobs, farmers get Farm
   const kind = businessKindOf(settings.businessType);
   const isBn = lang === "bn";
@@ -85,7 +82,7 @@ export default function MobileMoreSheet({
     },
     {
       id: "tax",
-      icon: Landmark,
+      icon: Percent,
       label: "Tax & VAT",
       labelBn: isBn ? "GRA Tax & VAT" : "Tax & VAT",
     },
@@ -170,10 +167,10 @@ export default function MobileMoreSheet({
           <button
             type="button"
             onClick={onClose}
-            className="absolute right-0 top-0 w-8 h-8 rounded-full bg-nv-100 flex items-center justify-center text-ink active:bg-nv-200 hover:bg-nv-150 transition-colors cursor-pointer"
+            className="absolute -right-1.5 -top-0.5 w-9 h-9 rounded-full flex items-center justify-center text-ink active:bg-nv-100 hover:bg-nv-100 transition-colors cursor-pointer"
             aria-label="Close"
           >
-            <X size={17} />
+            <X size={22} strokeWidth={1.6} />
           </button>
         </div>
 
@@ -190,7 +187,7 @@ export default function MobileMoreSheet({
                 // Closes it over the page now showing; the page left keeps it open for "back"
                 onClose();
               }}
-              className="relative flex flex-col items-center justify-center gap-2 py-2 px-1 rounded-2xl active:bg-nv-100/60 active:scale-95 transition-all group cursor-pointer"
+              className="relative flex flex-col items-center gap-2 py-2 px-1 rounded-2xl active:bg-nv-100/60 active:scale-95 transition-all group cursor-pointer"
             >
               <div className="relative w-10 h-10 flex items-center justify-center text-ink group-hover:text-em-700 transition-colors">
                 <item.icon size={26} strokeWidth={1.6} />

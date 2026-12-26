@@ -3,6 +3,7 @@
 import type { LedgerEntry, NotificationItem, Product } from "../context/AppContext";
 import type { Records } from "../sync/ops.ts";
 import type { RecordName } from "../sync/records.ts";
+import { mixIn } from "./averageCost.ts";
 import { newId } from "./ids.ts";
 import { intoBatch, moveBatches, r3, stockStatus, takeFromBatches, type Batch } from "./stock.ts";
 
@@ -50,7 +51,9 @@ export function takeIn(records: Records, sent: Sent[], from: string, now = new D
   for (const { item, qty, batches: parts } of sent) {
     const known = sameItem(item, products);
     const id = known?.id ?? newId();
-    const after = known ? withStock({ ...known, buyPrice: known.buyPrice || item.buyPrice }, r3(known.stock + qty)) : withStock({ ...item, id }, qty);
+    // They cost here what they cost there, mixed with the ones on the shelf
+    const mixed = known && mixIn(known, qty, item.buyPrice);
+    const after = known && mixed ? withStock({ ...known, buyPrice: mixed.buyPrice }, mixed.stock) : withStock({ ...item, id }, qty);
     value += after.stock * (after.buyPrice || 0) - (known ? known.stock * (known.buyPrice || 0) : 0);
     products = known ? products.map(p => (p.id === id ? after : p)) : [after, ...products];
     for (const b of parts) batches = intoBatch(batches, id, b.qty, b.no, b.expiry);
@@ -58,7 +61,7 @@ export function takeIn(records: Records, sent: Sent[], from: string, now = new D
   const what = sent.length === 1 ? `${sent[0].qty} × ${sent[0].item.name}` : `${sent.length} items`;
   const entry: LedgerEntry = { id: `LG-${newId()}`, at: now.toISOString(), kind: "capital_kind", amount: value, note: `Stock from ${from}: ${what}` };
   const news: NotificationItem = {
-    id: newId(), type: "stock", title: `Stock from ${from}`, titleBn: `Akorae firi ${from}`, body: what, bodyBn: what, time: "Just now", read: false,
+    id: newId(), type: "stock", title: `Stock from ${from}`, titleBn: `Akorae firi ${from}`, body: what, bodyBn: what, at: now.toISOString(), read: false,
     color: "bg-em-50 text-ink", badge: "bg-em-100 text-ink",
   };
   return {

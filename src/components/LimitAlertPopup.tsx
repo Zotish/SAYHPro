@@ -1,7 +1,6 @@
-import { useEffect } from "react";
-import { AlertTriangle } from "lucide-react";
 import { LimitAlert, useApp } from "../context/AppContext";
-import { useBack } from "../context/Trail";
+import { plain } from "./PlainPage";
+import PlainSheet, { Ends, Hero, Stack, mainButton } from "./SheetKit";
 
 /** Picked up by Reports to open on the Discounts tab. */
 export const REPORTS_TAB_KEY = "haid-reports-tab";
@@ -19,15 +18,6 @@ const COPY: Record<LimitAlert["key"], { en: string; bn: string; screen: string; 
 export default function LimitAlertPopup({ setScreen }: { setScreen: (s: string) => void }) {
   const { limitAlert, dismissLimitAlert, formatTaka, tNum, lang } = useApp();
   const isBn = lang === "bn";
-
-  useEffect(() => {
-    if (!limitAlert) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && dismissLimitAlert();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [limitAlert, dismissLimitAlert]);
-
-  useBack(limitAlert ? 1 : 0, dismissLimitAlert);
 
   if (!limitAlert) return null;
   const c = COPY[limitAlert.key];
@@ -50,62 +40,29 @@ export default function LimitAlertPopup({ setScreen }: { setScreen: (s: string) 
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-5 bg-black/50 backdrop-blur-xs" onClick={dismissLimitAlert}>
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="limit-alert-title"
-        onClick={e => e.stopPropagation()}
-        className="bg-white w-full max-w-sm rounded-2xl shadow-2xl p-5 space-y-4"
-      >
-        <div className="flex items-center gap-3">
-          <span className="w-11 h-11 rounded-full bg-white border border-nv-200 text-ink flex items-center justify-center flex-shrink-0">
-            <AlertTriangle size={20} />
-          </span>
-          <div className="min-w-0">
-            <h2 id="limit-alert-title" className="font-display font-bold text-base text-ink leading-tight">
-              {title}
-            </h2>
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <div className="w-full h-2 bg-nv-100 rounded-full overflow-hidden">
-            <div
-              className={`h-full rounded-full ${limitAlert.reached ? "bg-ink" : "bg-em-600"}`}
-              style={{ width: `${Math.min(100, limitAlert.pct)}%` }}
-            />
-          </div>
-          <div className="flex items-center justify-between gap-4 text-xs text-ink/55">
-            <span>
-              {isBn ? "Wɔde adi dwuma" : "Used"} <span className="num font-bold text-ink">{formatTaka(Math.round(limitAlert.total))}</span>
-            </span>
-            <span>
-              {isBn ? "Botae" : "Limit"} <span className="num font-bold text-ink">{formatTaka(Math.round(limitAlert.limit))}</span>
-            </span>
-          </div>
-          <div className="text-sm text-ink">
-            {limitAlert.reached
-              ? isBn ? `Woatra so ${tNum(Math.round(limitAlert.pct))}%.` : `You are at ${tNum(Math.round(limitAlert.pct))}%.`
-              : isBn ? `Aka ${formatTaka(Math.round(left))} nko ara.` : `Only ${formatTaka(Math.round(left))} left.`}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            onClick={dismissLimitAlert}
-            className="h-11 rounded-xl border border-nv-200 bg-white hover:bg-nv-50 text-sm font-bold text-ink cursor-pointer"
-          >
+    <PlainSheet
+      isBn={isBn}
+      onClose={dismissLimitAlert}
+      title={title}
+      footer={
+        <div className="flex gap-2.5">
+          <button onClick={dismissLimitAlert} className={`${plain.side} flex-1`}>
             {isBn ? "Mate" : "OK"}
           </button>
-          <button
-            onClick={openDetails}
-            className="h-11 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer"
-          >
+          <button onClick={openDetails} className={`${mainButton} flex-1`}>
             {isBn ? "Hwɛ mu" : "See details"}
           </button>
         </div>
-      </div>
-    </div>
+      }
+    >
+      <Hero label={limitAlert.reached ? (isBn ? "Wɔde adi dwuma" : "Used") : isBn ? "Aka" : "Left"}>
+        {limitAlert.reached ? `${tNum(Math.round(limitAlert.pct))}%` : formatTaka(Math.round(left))}
+      </Hero>
+      <Stack height={8} parts={[{ value: Math.min(limitAlert.total, limitAlert.limit) }, { value: left, tone: "grey" }]} />
+      <Ends
+        left={`${isBn ? "Wɔde adi dwuma" : "Used"} ${formatTaka(Math.round(limitAlert.total))}`}
+        right={`${isBn ? "Botae" : "Limit"} ${formatTaka(Math.round(limitAlert.limit))}`}
+      />
+    </PlainSheet>
   );
 }

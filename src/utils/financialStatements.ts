@@ -66,6 +66,14 @@ export type LedgerKind =
   | "asset_sold"
   /** VAT paid to GRA. */
   | "vat_paid"
+  /** VAT owed for sales that are not on record. */
+  | "vat_due"
+  /** A customer paid ahead for a job. Below zero: it became part of the sale at the handover, or was given back. */
+  | "job_deposit"
+  /** Material bought for a job. Below zero: that money came back. */
+  | "job_material"
+  /** Material that left with a job when it was handed over. */
+  | "job_used"
   /** The cash counted in the drawer against the records. Signed (+ is more than expected). */
   | "drawer_diff";
 
@@ -373,12 +381,16 @@ export interface BalanceSheet {
   equipment: number;
   /** VAT paid to GRA beyond what has been collected so far. */
   vatAhead: number;
+  /** Material bought for jobs that are not handed over yet. */
+  jobMaterial: number;
   totalAssets: number;
   // Liabilities
   payables: number;
   billsToPay: number;
   vatToPay: number;
   loans: number;
+  /** What customers paid ahead for jobs that are not handed over yet. */
+  deposits: number;
   totalLiabilities: number;
   // Capital
   openingCapital: number;
@@ -397,7 +409,8 @@ export interface BalanceSheet {
 /** Everything the owner's capital is made of, apart from the opening figure. Used by the balance sheet and to open the books. */
 function capitalMovements(data: BooksData, now: number) {
   return {
-    capitalIn: ledgerSum(data, "capital_in", null) + ledgerSum(data, "capital_kind", null) + ledgerSum(data, "opening_adjust", null),
+    capitalIn:
+      ledgerSum(data, "capital_in", null) + ledgerSum(data, "capital_kind", null) + ledgerSum(data, "opening_adjust", null) - ledgerSum(data, "vat_due", null),
     profitRaw: rawNetProfit(data, now),
     drawingsRaw: sum(data.expenses.filter(isNonOperationalExpense), e => e.amount),
   };
@@ -432,9 +445,14 @@ function netAssetsRaw(data: BooksData, now: number) {
   const equipment = sum(data.fixedAssets, a => assetValue(a, now));
   const payables = sum(data.suppliers, s => s.due);
   const billsToPay = sum(data.expenses.filter(e => e.unpaid), e => e.amount);
-  const vatNet = sum(data.sales, saleVat) - ledgerSum(data, "vat_paid", null);
+  const vatNet = sum(data.sales, saleVat) + ledgerSum(data, "vat_due", null) - ledgerSum(data, "vat_paid", null);
   const loans = ledgerSum(data, "loan_in", null) - ledgerSum(data, "loan_repaid", null);
-  return { cash, receivables, stock, equipment, payables, billsToPay, vatNet, loans, net: cash + receivables + stock + equipment - payables - billsToPay - vatNet - loans };
+  const jobMaterial = ledgerSum(data, "job_material", null) - ledgerSum(data, "job_used", null);
+  const deposits = ledgerSum(data, "job_deposit", null);
+  return {
+    cash, receivables, stock, equipment, jobMaterial, payables, billsToPay, vatNet, loans, deposits,
+    net: cash + receivables + stock + equipment + jobMaterial - payables - billsToPay - vatNet - loans - deposits,
+  };
 }
 
 /**
@@ -460,13 +478,15 @@ export function buildBalanceSheet(data: BooksData, now: number = Date.now()): Ba
   const stock = r2(raw.stock);
   const equipment = r2(raw.equipment);
   const vatAhead = r2(Math.max(0, -raw.vatNet));
-  const totalAssets = r2(cash + receivables + stock + equipment + vatAhead);
+  const jobMaterial = r2(raw.jobMaterial);
+  const totalAssets = r2(cash + receivables + stock + equipment + vatAhead + jobMaterial);
 
   const payables = r2(raw.payables);
   const billsToPay = r2(raw.billsToPay);
   const vatToPay = r2(Math.max(0, raw.vatNet));
   const loans = r2(Math.max(0, raw.loans));
-  const totalLiabilities = r2(payables + billsToPay + vatToPay + loans);
+  const deposits = r2(raw.deposits);
+  const totalLiabilities = r2(payables + billsToPay + vatToPay + loans + deposits);
 
   const capital = r2(totalAssets - totalLiabilities);
   const openingCapital = r2(data.openingCapital);
@@ -484,11 +504,13 @@ export function buildBalanceSheet(data: BooksData, now: number = Date.now()): Ba
     stock,
     equipment,
     vatAhead,
+    jobMaterial,
     totalAssets,
     payables,
     billsToPay,
     vatToPay,
     loans,
+    deposits,
     totalLiabilities,
     openingCapital,
     capitalIn,
@@ -537,10 +559,15 @@ function cashMovements(data: BooksData, range: DateRange | null) {
   const paidExpenses = data.expenses.filter(e => !e.unpaid && inRange(expensePaidTime(e), range));
   return {
     fromCustomers:
-      sum(data.sales.filter(s => inRange(recordTime(s), range)), s => s.paid ?? s.grandTotal) + ledgerSum(data, "due_collected", range),
+      sum(data.sales.filter(s => inRange(recordTime(s), range)), s => s.paid ?? s.grandTotal) +
+      ledgerSum(data, "due_collected", range) +
+      // A deposit counts on the day it came, so it is taken off again when the job becomes a sale
+      ledgerSum(data, "job_deposit", range),
     otherIncome: ledgerSum(data, "other_income", range),
     toSuppliers:
-      sum(data.purchases.filter(p => inRange(recordTime(p), range)), p => p.paidUpfront ?? p.paid) + ledgerSum(data, "supplier_paid", range),
+      sum(data.purchases.filter(p => inRange(recordTime(p), range)), p => p.paidUpfront ?? p.paid) +
+      ledgerSum(data, "supplier_paid", range) +
+      ledgerSum(data, "job_material", range),
     expensesPaid: sum(paidExpenses.filter(e => !isNonOperationalExpense(e)), e => e.amount),
     vatPaid: ledgerSum(data, "vat_paid", range),
     interestPaid: ledgerSum(data, "loan_interest", range),
@@ -599,6 +626,14 @@ export function buildCashFlow(data: BooksData, asked: DateRange | null = null, n
     openingCash: r2(closingCash - netChange),
     closingCash: r2(closingCash),
     startsAtOpening: cut ? opened : null,
+  };
+}
+
+/** All the money that came in and went out in a period, for the Money page and under the statement alike. */
+export function moneyInAndOut(cf: CashFlow): { in: number; out: number } {
+  return {
+    in: r2(cf.fromCustomers + cf.otherIncome + cf.equipmentSold + cf.ownerIn + cf.loansIn + Math.max(0, cf.drawerDiff)),
+    out: r2(cf.toSuppliers + cf.expensesPaid + cf.vatPaid + cf.interestPaid + cf.equipmentBought + cf.ownerOut + cf.loansRepaid + Math.max(0, -cf.drawerDiff)),
   };
 }
 

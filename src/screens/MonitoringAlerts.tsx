@@ -1,9 +1,10 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Check, Wallet } from "lucide-react";
+import { Wallet } from "lucide-react";
 import { useApp, cleanProductName, MonitoringRule } from "../context/AppContext";
 import { useKept } from "../context/Trail";
-import BottomSheet from "../components/BottomSheet";
+import { useBuyAdvice } from "../context/useBuyAdvice";
 import PlainPage, { Figure, ListRow, Thumb, UTabs, counted, plain } from "../components/PlainPage";
+import PlainSheet, { Ends, HeroField, Words, canType, mainButton } from "../components/SheetKit";
 import { initialsOf } from "../utils/avatar";
 import { inRange, recordTime, startOfDay, monthRange, summarizeNonOperationalExpenses } from "../utils/erpCalculations";
 
@@ -54,11 +55,9 @@ export default function MonitoringAlerts({ lang, setScreen }: MonitoringAlertsPr
   const dueLimit = storedLimit || rules.find(r => r.type === "high_due")?.thresholdValue || 500;
 
   // ---- Low stock ----
-  const lowStock = ruleOn("low_stock")
-    ? products
-        .filter(p => p.type !== "service" && p.stock <= p.min)
-        .sort((a, b) => a.stock / Math.max(1, a.min) - b.stock / Math.max(1, b.min))
-    : [];
+  // The same list as Home and Restock Advisory
+  const { toBuy } = useBuyAdvice();
+  const lowStock = ruleOn("low_stock") ? toBuy : [];
 
   // ---- Big debts ----
   const bigDebts = ruleOn("high_due") ? customers.filter(c => c.due >= dueLimit).sort((a, b) => b.due - a.due) : [];
@@ -109,7 +108,7 @@ export default function MonitoringAlerts({ lang, setScreen }: MonitoringAlertsPr
   const onCount = rules.filter(r => r.enabled).length;
 
   const openLimit = () => {
-    setTempLimit(String(dueLimit));
+    setTempLimit(String(Math.round(dueLimit)));
     setShowLimit(true);
   };
   const saveLimit = () => {
@@ -173,16 +172,20 @@ export default function MonitoringAlerts({ lang, setScreen }: MonitoringAlertsPr
               section(
                 isBn ? CHECKS.low_stock.bn : CHECKS.low_stock.en,
                 lowStock.length,
-                lowStock.slice(0, SHOW_MAX).map(p => (
-                  <ListRow
-                    key={p.id}
-                    pic={<Thumb src={p.image} />}
-                    name={cleanProductName(p.name)}
-                    sub={`${p.stock <= 0 ? (isBn ? "Asa koraa" : "Out of stock") : isBn ? `Aka ${tNum(Math.round(p.stock * 10) / 10)}` : `${tNum(Math.round(p.stock * 10) / 10)} left`} · ${isBn ? "Kakra koraa" : "Min"} ${tNum(p.min)}`}
-                    value={<span className="text-sm text-em-700">{isBn ? "Tɔ bi" : "Restock"}</span>}
-                    onClick={() => setScreen("advisory")}
-                  />
-                )),
+                lowStock.slice(0, SHOW_MAX).map(a => {
+                  const count = tNum(Math.round(a.stock * 10) / 10);
+                  const lasts = a.daysLeft === null ? "" : isBn ? ` · nna ${tNum(a.daysLeft)}` : ` · ${tNum(a.daysLeft)} ${a.daysLeft === 1 ? "day" : "days"}`;
+                  return (
+                    <ListRow
+                      key={a.productId}
+                      pic={<Thumb src={products.find(p => p.id === a.productId)?.image} />}
+                      name={cleanProductName(a.productName)}
+                      sub={a.stock <= 0 ? (isBn ? "Asa koraa" : "Out of stock") : `${isBn ? `Aka ${count}` : `${count} left`}${lasts}`}
+                      value={<span className="text-sm text-em-700">{isBn ? "Tɔ bi" : "Restock"}</span>}
+                      onClick={() => setScreen("advisory")}
+                    />
+                  );
+                }),
                 "advisory"
               )}
 
@@ -266,57 +269,30 @@ export default function MonitoringAlerts({ lang, setScreen }: MonitoringAlertsPr
       )}
 
       {/* ---------------- Debt limit ---------------- */}
-      <BottomSheet
-        open={showLimit}
-        onClose={() => setShowLimit(false)}
-        title={isBn ? "Aka botae" : "Debt limit"}
-        footer={
-          <button
-            onClick={saveLimit}
-            disabled={!(tempNum > 0)}
-            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-          >
-            <Check size={18} /> {isBn ? "Kora" : "Save limit"}
-          </button>
-        }
-      >
-        <label className="block text-xs font-semibold text-ink/70 mb-1.5">{isBn ? "Sika dodoɔ" : "Amount"}</label>
-        <div className="relative">
-          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink/45 font-semibold">₵</span>
-          <input
-            type="number"
-            inputMode="numeric"
-            min={1}
-            value={tempLimit}
-            onChange={e => setTempLimit(e.target.value)}
-            className="w-full h-14 pl-8 pr-3 bg-nv-50 border border-nv-200 rounded-xl text-ink font-bold num focus:bg-white focus:border-em-600 focus:outline-hidden"
-            style={{ fontSize: 24 }}
-          />
-        </div>
-        <div className="flex gap-2 mt-3">
-          {[200, 500, 1000, 2000].map(v => (
-            <button
-              key={v}
-              onClick={() => setTempLimit(String(v))}
-              className={`flex-1 h-9 rounded-lg border text-xs font-semibold num cursor-pointer ${
-                tempNum === v ? "border-em-600 bg-em-50 text-em-800" : "border-nv-200 bg-white text-ink/70 hover:bg-nv-50"
-              }`}
-            >
-              {formatTaka(v)}
+      {showLimit ? (
+        <PlainSheet
+          isBn={isBn}
+          onClose={() => setShowLimit(false)}
+          title={isBn ? "Aka botae" : "Debt limit"}
+          footer={
+            <button onClick={saveLimit} disabled={!(tempNum > 0)} className={mainButton}>
+              {isBn ? "Kora" : "Save limit"}
             </button>
-          ))}
-        </div>
-        <div className="mt-4 text-xs text-ink/55">
-          {tempNum > 0 ? (
-            <>
-              <span className="num font-semibold text-ink">{tNum(previewCount)}</span>{" "}
-              {isBn ? "adetɔfoɔ ka saa dodoɔ yi anaa boro" : previewCount === 1 ? "customer owes this much or more" : "customers owe this much or more"}
-            </>
-          ) : (
-            isBn ? "Hyɛ sika dodoɔ" : "Enter an amount"
-          )}
-        </div>
-      </BottomSheet>
+          }
+        >
+          <HeroField label={isBn ? "Sika dodoɔ" : "Amount"} value={tempLimit} onChange={setTempLimit} decimals={0} autoFocus={canType()} />
+          <Words fit value={tempLimit} onChange={setTempLimit} items={["200", "500", "1000", "2000"].map(v => ({ id: v, label: formatTaka(Number(v)) }))} />
+          <Ends
+            left={
+              tempNum > 0
+                ? `${tNum(previewCount)} ${isBn ? "adetɔfoɔ ka saa dodoɔ yi anaa boro" : previewCount === 1 ? "customer owes this much or more" : "customers owe this much or more"}`
+                : isBn
+                ? "Hyɛ sika dodoɔ"
+                : "Enter an amount"
+            }
+          />
+        </PlainSheet>
+      ) : null}
     </PlainPage>
   );
 }

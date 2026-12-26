@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Printer, Download, Check, ChevronRight, MoreVertical, Landmark, Smartphone } from "lucide-react";
+import { Printer, Download, Check, MoreVertical, Landmark, Smartphone } from "lucide-react";
 import { useApp, isReturn, paymentLabel } from "../context/AppContext";
 import { useKept, useStop } from "../context/Trail";
 import { toast } from "../components/Toast";
@@ -8,25 +8,30 @@ import PerformancePanel from "../components/PerformancePanel";
 import StaffSales from "../components/StaffSales";
 import FinancialStatements, { type StatementExport } from "../components/FinancialStatements";
 import { useBooks } from "../context/useBooks";
+import { usePaidNow } from "../context/usePaidNow";
 import { buildProfitAndLoss } from "../utils/financialStatements";
 import { REPORTS_TAB_KEY } from "../components/LimitAlertPopup";
-import BottomSheet from "../components/BottomSheet";
+import DayRows from "../components/DayRows";
 import DropMenu, { menuLine } from "../components/DropMenu";
-import PlainPage, { BarRow, UTabs, plain } from "../components/PlainPage";
+import usePageSearch from "../components/PageSearch";
+import PlainPage, { BarRow, HBar, Legend, ListRow, plain } from "../components/PlainPage";
 import PlainSheet, { Field, Hero, Part, Row, Tap, greenLink, mainButton } from "../components/SheetKit";
+import SpanTabs, { spanName, spanRange, startWith, type SpanChoice } from "../components/SpanTabs";
 import { shortName } from "../utils/avatar";
+import { expenseName } from "../utils/expenseNames";
 import { returnMarks, returnWord } from "../utils/returns";
-import { vatMonths, type TaxMonthRecord } from "../utils/vatMonths";
+import { demoVatMonths, vatMonths, type TaxMonthRecord } from "../utils/vatMonths";
 import {
   summarizeCashDiscounts,
   summarizeNonCashDiscounts,
   collectCashDiscounts,
   collectNonCashDiscounts,
   dailyDiscountSeries,
+  inRange,
   isNonOperationalExpense,
-  lastDaysRange,
   monthRange,
-  saleCost,
+  recordTime,
+  saleVat,
   DateRange,
 } from "../utils/erpCalculations";
 
@@ -38,62 +43,11 @@ interface ReportsProps {
   onBack?: () => void;
 }
 
-/** The VAT returns of the demo shop. */
-const initialTaxRecords: TaxMonthRecord[] = [
-  {
-    id: "TAX-2026-09",
-    month: "September",
-    monthBn: "Ɛbɔ (September)",
-    year: 2026,
-    turnover: 320000,
-    outputVat: 16000,
-    inputRebate: 6800,
-    netPayable: 9200,
-    status: "due",
-  },
-  {
-    id: "TAX-2026-08",
-    month: "August",
-    monthBn: "Ɔsannaa (August)",
-    year: 2026,
-    turnover: 410000,
-    outputVat: 20500,
-    inputRebate: 8200,
-    netPayable: 12300,
-    status: "paid",
-    challanNo: "GRA-CHL-8829104",
-    paidDate: "Aug 14, 2026",
-    paymentMethod: "GRA Taxpayers Portal (GCB Bank)",
-  },
-  {
-    id: "TAX-2026-07",
-    month: "July",
-    monthBn: "Kitawonsa (July)",
-    year: 2026,
-    turnover: 385000,
-    outputVat: 19250,
-    inputRebate: 7700,
-    netPayable: 11550,
-    status: "paid",
-    challanNo: "GRA-CHL-7719201",
-    paidDate: "Jul 12, 2026",
-    paymentMethod: "MTN MoMo GRA e-Payment",
-  },
-  {
-    id: "TAX-2026-06",
-    month: "June",
-    monthBn: "June",
-    year: 2026,
-    turnover: 350000,
-    outputVat: 17500,
-    inputRebate: 7000,
-    netPayable: 10500,
-    status: "paid",
-    challanNo: "GRA-CHL-6610382",
-    paidDate: "Jun 11, 2026",
-    paymentMethod: "Bank of Ghana / Ecobank GRA Gateway",
-  },
-];
+/** The days an open report shows, and how they read behind a figure. */
+export interface ReportSpan {
+  range: DateRange | null;
+  name: string;
+}
 
 /** Three-dot button in the bar: a short menu that picks which report the page shows. */
 function ReportMenu<T extends string>({
@@ -138,7 +92,8 @@ function ReportMenu<T extends string>({
 }
 
 export default function Reports({ lang, showPL, showTax, setScreen }: ReportsProps) {
-  const { sales, expenses, customers, suppliers, settings, ownShop, updateSettings, vatPayments, markVatPaid, undoThis, setCurrentInvoice, tNum, formatTaka } = useApp();
+  const { sales, expenses, customers, suppliers, settings, ownShop, updateSettings, ledger, vatPayments, payVatReturn, askIfShort, setCurrentInvoice, tNum, formatTaka } = useApp();
+  const paidNow = usePaidNow();
   const isBn = lang === "bn";
   // Phone app bar slot (rendered by Layout) for the print / download buttons
   const [barEl, setBarEl] = useState<HTMLElement | null>(null);
@@ -159,50 +114,64 @@ export default function Reports({ lang, showPL, showTax, setScreen }: ReportsPro
   }
   );
 
+  // The days each list shows, by its tab
+  const [spans, setSpans] = useKept<Record<string, SpanChoice>>("reports.spans", {});
+  const choice = spans[activeTab] ?? startWith(activeTab === "staff" ? "week" : "month");
+  const setChoice = (to: SpanChoice) => setSpans(all => ({ ...all, [activeTab]: to }));
+  const listRange = useMemo(() => spanRange(choice), [choice.span, choice.days.from, choice.days.to]);
+  const [query, setQuery] = useKept("reports.search", "");
+  const { searchIcon, searchBelow, searchField } = usePageSearch({
+    isBn,
+    value: query,
+    onChange: text => {
+      // What is looked for may be from any day
+      if (text && !query) setChoice({ ...choice, span: "all" });
+      setQuery(text);
+    },
+    placeholder: isBn ? "Hwehwɛ" : "Search",
+  });
+  const q = query.trim().toLowerCase();
+  const found = (...words: Array<string | undefined>) => !q || words.some(w => w?.toLowerCase().includes(q));
+
   // Feature 3 & 4: Discounts Tracking State
-  const [discountPeriod, setDiscountPeriod] = useKept<"today" | "week" | "month" | "all">("reports.discounts", "month");
   const [showDiscountThresholdModal, setShowDiscountThresholdModal] = useState(false);
   const [cashThresholdInput, setCashThresholdInput] = useState((settings.cashDiscountMonthlyThreshold || 1000).toString());
   const [nonCashThresholdInput, setNonCashThresholdInput] = useState((settings.nonCashDiscountMonthlyThreshold || 500).toString());
 
-  // VAT returns, with the ones marked as paid on this phone
+  // VAT returns, with how and when the paid ones were paid
+  const vatOn = !!settings.vatRegistered;
   const taxRecords = useMemo<TaxMonthRecord[]>(
-    () => (ownShop ? vatMonths(sales) : initialTaxRecords).map(t => (vatPayments[t.id] ? { ...t, ...vatPayments[t.id], status: "paid" } : t)),
-    [ownShop, sales, vatPayments]
+    () => (ownShop ? vatMonths(sales, ledger) : demoVatMonths(sales, ledger, vatOn)).map(t => (t.status === "paid" ? { ...t, ...vatPayments[t.id] } : t)),
+    [ownShop, sales, ledger, vatOn, vatPayments]
   );
   const [selectedTaxMonth, setSelectedTaxMonth] = useState<TaxMonthRecord | null>(null);
 
   const marks = useMemo(() => returnMarks(sales), [sales]);
 
-  // Headline figures (all time). Profit comes from the same books as the statements below.
   const books = useBooks();
-  const allTime = useMemo(() => buildProfitAndLoss(books), [books]);
   // The statements tab hands over its CSV builder for the Download button
   const statementExport = useRef<StatementExport | null>(null);
-  const totalRevenue = sales.reduce((sum, s) => sum + s.grandTotal, 0);
-  // Cost of goods includes free extras — they left the shelf too
-  const totalCOGS = sales.reduce((sum, s) => sum + saleCost(s), 0);
-  const netProfit = allTime.netProfit;
-  const netMargin = totalRevenue > 0 ? ((netProfit / totalRevenue) * 100).toFixed(1) : "0.0";
 
-  // Tax calculations
-  const defaultTaxRate = settings.vatRegistered ? 20 : settings.taxRate || 5;
-  // The owner's own shop: the VAT inside its sales, of the months not paid yet
-  const totalSalesVatCollected = ownShop ? taxRecords.reduce((sum, t) => sum + (t.status === "due" ? t.outputVat : 0), 0) : Math.round(totalRevenue * (defaultTaxRate / 100));
-  const totalInputVatRebate = ownShop ? 0 : Math.round(totalCOGS * 0.03); // 3% input credit
-  const currentNetVatPayable = Math.max(0, totalSalesVatCollected - totalInputVatRebate);
-  const totalTaxPaidThisYear = taxRecords.filter(t => t.status === "paid" && (!ownShop || t.year === new Date().getFullYear())).reduce((sum, t) => sum + t.netPayable, 0);
+  // The two figures on top cover the same days as the report under them, and say which
+  const [statementSpan, setStatementSpan] = useState<ReportSpan>({ range: null, name: spanName(startWith("all"), isBn) });
+  const span: ReportSpan = activeTab === "pl" || activeTab === "comparison" ? statementSpan : { range: listRange, name: spanName(choice, isBn) };
+  const top = useMemo(() => {
+    const its = sales.filter(s => inRange(recordTime(s), span.range));
+    const revenue = its.reduce((sum, s) => sum + s.grandTotal, 0);
+    const profit = buildProfitAndLoss(books, span.range).netProfit;
+    return { revenue, vat: its.reduce((sum, s) => sum + saleVat(s), 0), profit, margin: revenue > 0 ? ((profit / revenue) * 100).toFixed(1) : "0.0" };
+  }, [sales, books, span.range?.start, span.range?.end]);
+
+  // VAT: what the months that are not paid yet add up to
+  const openMonths = taxRecords.filter(t => t.status === "due");
+  const vatInSales = openMonths.reduce((sum, t) => sum + Math.max(0, t.outputVat), 0);
+  const vatCredit = openMonths.reduce((sum, t) => sum + t.inputRebate, 0);
+  const vatLeft = Math.round(openMonths.reduce((sum, t) => sum + t.left, 0) * 100) / 100;
+  const vatPaidThisYear = taxRecords.filter(t => t.status === "paid" && t.year === new Date().getFullYear()).reduce((sum, t) => sum + t.netPayable, 0);
 
   // Features 3 & 4: discount ledgers for the selected view
-  const discountRange: DateRange | null = useMemo(() => {
-    if (discountPeriod === "today") return lastDaysRange(1);
-    if (discountPeriod === "week") return lastDaysRange(7);
-    if (discountPeriod === "month") return monthRange();
-    return null;
-  }, [discountPeriod]);
-
-  const cashDiscountsList = useMemo(() => collectCashDiscounts(sales, discountRange), [sales, discountRange]);
-  const nonCashDiscountsList = useMemo(() => collectNonCashDiscounts(sales, discountRange), [sales, discountRange]);
+  const cashDiscountsList = useMemo(() => collectCashDiscounts(sales, listRange), [sales, listRange]);
+  const nonCashDiscountsList = useMemo(() => collectNonCashDiscounts(sales, listRange), [sales, listRange]);
 
   const cashDiscountSummary = useMemo(
     () => summarizeCashDiscounts(cashDiscountsList, settings.cashDiscountMonthlyThreshold || 1000),
@@ -250,12 +219,12 @@ export default function Reports({ lang, showPL, showTax, setScreen }: ReportsPro
     if (activeTab === "sales" || activeTab === "staff") {
       downloadCsv("sales", [
         ["Invoice", "Date", "Time", "Customer", "Payment", "Subtotal", "Discount", "Total", "Paid", "Due", "Return of", "Sold by"],
-        ...sales.map(x => [x.invoiceNo, x.date, x.time, x.customer, paymentLabel(x.paymentMethod), x.subtotal, x.discount, x.grandTotal, x.paid, x.due, x.returnOfNo || "", x.by || ""]),
+        ...(activeTab === "staff" ? sales : listedSales).map(paidNow).map(x => [x.invoiceNo, x.date, x.time, x.customer, paymentLabel(x.paymentMethod), x.subtotal, x.discount, x.grandTotal, x.paid, x.due, x.returnOfNo || "", x.by || ""]),
       ]);
     } else if (activeTab === "expenses") {
       downloadCsv("expenses", [
         ["Date", "Category", "Type", "Amount", "Paid from", "Note"],
-        ...expenses.map(x => [x.date, x.category, isNonOperationalExpense(x) ? "Personal" : "Shop", x.amount, x.paidFrom, x.note]),
+        ...listedExpenses.map(x => [x.date, x.category, isNonOperationalExpense(x) ? "Personal" : "Shop", x.amount, x.paidFrom, x.note]),
       ]);
     } else if (activeTab === "dues") {
       downloadCsv("dues", [
@@ -286,28 +255,27 @@ export default function Reports({ lang, showPL, showTax, setScreen }: ReportsPro
     window.print();
   };
 
-  const markTaxPaid = (rec: TaxMonthRecord, paymentMethod?: string, reference?: string) => {
-    markVatPaid(rec.id, {
-      paidDate: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-      paymentMethod,
-      challanNo: reference,
+  /** The money leaves the account it was paid from. */
+  const markTaxPaid = (rec: TaxMonthRecord, accountId: string, paymentMethod?: string, reference?: string) =>
+    askIfShort(accountId, rec.left, () => {
+      payVatReturn({ id: rec.id, name: rec.month, amount: rec.left }, accountId, {
+        paidDate: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+        paymentMethod,
+        challanNo: reference,
+      });
+      setSelectedTaxMonth(null);
     });
-    setSelectedTaxMonth(null);
-    toast({
-      type: "success",
-      title: isBn ? `Wɔatua VAT · ${rec.monthBn.replace(/ \(.*/, "")}` : `${rec.month} VAT paid`,
-      undo: undoThis(),
-      undone: "Payment undone",
-    });
-  };
 
-  const [showAllSales, setShowAllSales] = useKept("reports.allSales", false);
-  const owedToYou = customers.filter(c => c.due > 0).sort((a, b) => b.due - a.due);
-  const youOwe = suppliers.filter(x => x.due > 0).sort((a, b) => b.due - a.due);
-  const sortedExpenses = [...expenses].sort((a, b) => (new Date(b.date).getTime() || 0) - (new Date(a.date).getTime() || 0));
-  const ledger = [
+  const owedToYou = customers.filter(c => c.due > 0 && found(c.name, c.phone)).sort((a, b) => b.due - a.due);
+  const youOwe = suppliers.filter(x => x.due > 0 && found(x.name, x.contact)).sort((a, b) => b.due - a.due);
+  const byTime = (a: Parameters<typeof recordTime>[0], b: Parameters<typeof recordTime>[0]) => (recordTime(b) || 0) - (recordTime(a) || 0);
+  const listedSales = sales.filter(s => inRange(recordTime(s), listRange) && found(s.customer, s.customerPhone, s.invoiceNo, s.by, ...s.items.map(i => i.name))).sort(byTime);
+  const listedExpenses = expenses
+    .filter(e => inRange(recordTime(e), listRange) && found(expenseName(e.category), expenseName(e.category, true), e.paidFrom, e.note))
+    .sort(byTime);
+  const discountLines = [
     ...nonCashDiscountsList.map((nc, idx) => ({
-      key: `nc-${idx}`,
+      id: `nc-${idx}`,
       time: nc.time,
       invoiceNo: nc.invoiceNo,
       date: nc.date,
@@ -317,7 +285,7 @@ export default function Reports({ lang, showPL, showTax, setScreen }: ReportsPro
       value: nc.totalDiscountValue,
     })),
     ...cashDiscountsList.map((cd, idx) => ({
-      key: `cd-${idx}`,
+      id: `cd-${idx}`,
       time: cd.time,
       invoiceNo: cd.invoiceNo,
       date: cd.date,
@@ -328,7 +296,9 @@ export default function Reports({ lang, showPL, showTax, setScreen }: ReportsPro
         .join(" + "),
       value: cd.discountValue,
     })),
-  ].sort((a, b) => b.time - a.time);
+  ]
+    .filter(r => found(r.customer, r.invoiceNo, r.detail))
+    .sort((a, b) => b.time - a.time);
 
   const TABS = [
     { id: "pl" as const, label: "Statements", labelBn: "Nkontaa" },
@@ -343,20 +313,6 @@ export default function Reports({ lang, showPL, showTax, setScreen }: ReportsPro
   // Tax & VAT is its own screen (More / sidebar), opened with showTax
   const taxOnly = !!showTax;
 
-  const card = "bg-white rounded-2xl border border-nv-200";
-  const line = (labelText: string, value: string, opts?: { strong?: boolean; muted?: boolean; tone?: string; indent?: boolean }) => (
-    <div className={`flex items-baseline justify-between gap-3 py-2 ${opts?.indent ? "pl-3" : ""}`}>
-      <span className={`text-sm ${opts?.strong ? "font-semibold text-ink" : opts?.muted ? "text-ink/55" : "text-ink/75"}`}>{labelText}</span>
-      <span className={`num text-sm flex-shrink-0 ${opts?.strong ? "font-bold" : "font-medium"} ${opts?.tone || "text-ink"}`}>{value}</span>
-    </div>
-  );
-  const listHeader = (title: string, right?: string) => (
-    <div className="flex items-baseline justify-between px-4 sm:px-5 pt-4 pb-2">
-      <h3 className="font-display font-bold text-sm text-ink">{title}</h3>
-      {right ? <span className="text-xs text-ink/50">{right}</span> : null}
-    </div>
-  );
-
   // A report picked from the menu is a view of its own, at the top of the page: "back" returns to the one before it
   const { openView } = useStop();
   const openReport = (id: (typeof TABS)[number]["id"]) => {
@@ -366,6 +322,7 @@ export default function Reports({ lang, showPL, showTax, setScreen }: ReportsPro
 
   const actions = (shape: string, size: number, withMenu = false) => (
     <div className="flex items-center gap-1">
+      {withMenu && shape.includes("full") && ["sales", "expenses", "dues", "discounts"].includes(activeTab) ? searchIcon : null}
       <button
         onClick={handlePrint}
         aria-label={isBn ? "Tintim" : "Print"}
@@ -402,61 +359,39 @@ export default function Reports({ lang, showPL, showTax, setScreen }: ReportsPro
         isBn={isBn}
         month={selectedTaxMonth}
         onClose={() => setSelectedTaxMonth(null)}
-        onPaid={(way, reference) => markTaxPaid(selectedTaxMonth, way, reference)}
+        onPaid={(accountId, way, reference) => markTaxPaid(selectedTaxMonth, accountId, way, reference)}
       />
   ) : (
-      <BottomSheet
+      <PlainSheet
+        isBn={isBn}
         open={!!selectedTaxMonth}
         onClose={() => setSelectedTaxMonth(null)}
-        title={selectedTaxMonth ? (isBn ? `${selectedTaxMonth.monthBn} ${selectedTaxMonth.year}` : `${selectedTaxMonth.month} ${selectedTaxMonth.year}`) : ""}
-        footer={
-          <button onClick={() => setSelectedTaxMonth(null)} className="w-full h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
-            {isBn ? "To mu" : "Close"}
-          </button>
-        }
+        title={selectedTaxMonth ? `${isBn ? selectedTaxMonth.monthBn : selectedTaxMonth.month} ${selectedTaxMonth.year}` : ""}
       >
         {selectedTaxMonth && (
-          <div className="space-y-4">
-            <div>
-              <div className="text-xs text-ink/55">{isBn ? "VAT a wobɛtua" : "VAT to pay"}</div>
-              <div className="num text-2xl font-bold text-ink mt-0.5">{formatTaka(selectedTaxMonth.netPayable)}</div>
-            </div>
-            <div className="divide-y divide-nv-100 border-y border-nv-100">
-              {line(isBn ? "Tɔn" : "Sales", formatTaka(selectedTaxMonth.turnover), { muted: true })}
-              {line(isBn ? "Output VAT" : "Output VAT", formatTaka(selectedTaxMonth.outputVat), { muted: true })}
-              {selectedTaxMonth.inputRebate > 0 && line(isBn ? "Input VAT a ɛsan ba" : "Input VAT credit", `−${formatTaka(selectedTaxMonth.inputRebate)}`, { muted: true })}
-            </div>
-
+          <>
+            <Hero label={isBn ? "VAT a wobɛtua" : "VAT to pay"}>{formatTaka(selectedTaxMonth.status === "paid" ? 0 : selectedTaxMonth.left)}</Hero>
+            <Row label={isBn ? "Tɔn" : "Sales"}>{formatTaka(selectedTaxMonth.turnover)}</Row>
+            <Row label="Output VAT">{formatTaka(selectedTaxMonth.outputVat)}</Row>
+            {selectedTaxMonth.inputRebate > 0 && <Row label={isBn ? "Input VAT a ɛsan ba" : "Input VAT credit"}>−{formatTaka(selectedTaxMonth.inputRebate)}</Row>}
             {selectedTaxMonth.status === "paid" && (
-              <div className="rounded-xl bg-nv-50 border border-nv-200 px-3.5 py-3 space-y-1 text-sm">
-                <div className="flex justify-between gap-3">
-                  <span className="text-ink/55">{isBn ? "Wɔatua" : "Paid on"}</span>
-                  <span className="text-ink font-medium">{selectedTaxMonth.paidDate}</span>
-                </div>
-                {selectedTaxMonth.paymentMethod ? (
-                  <div className="flex justify-between gap-3">
-                    <span className="text-ink/55">{isBn ? "Kwan" : "Via"}</span>
-                    <span className="text-ink font-medium text-right">{selectedTaxMonth.paymentMethod}</span>
-                  </div>
-                ) : null}
-                {selectedTaxMonth.challanNo ? (
-                  <div className="flex justify-between gap-3">
-                    <span className="text-ink/55">{isBn ? "Nɔma" : "Reference"}</span>
-                    <span className="num text-ink font-medium">{selectedTaxMonth.challanNo}</span>
-                  </div>
-                ) : null}
-              </div>
+              <>
+                <Row label={isBn ? "Wɔatua" : "Paid"}>{formatTaka(selectedTaxMonth.netPayable)}</Row>
+                {selectedTaxMonth.paidDate ? <Row label={isBn ? "Da" : "Paid on"}>{selectedTaxMonth.paidDate}</Row> : null}
+                {selectedTaxMonth.paymentMethod ? <Row label={isBn ? "Kwan" : "Via"}>{selectedTaxMonth.paymentMethod}</Row> : null}
+                {selectedTaxMonth.challanNo ? <Row label={isBn ? "Nɔma" : "Reference"}>{selectedTaxMonth.challanNo}</Row> : null}
+              </>
             )}
-          </div>
+          </>
         )}
-      </BottomSheet>
+      </PlainSheet>
   );
 
   // Tax & VAT: the returns as a chart, what is owed, and the return that is due
   if (taxOnly) {
     const months = taxRecords.slice(0, 6).reverse(); // oldest on the left
     const tallest = Math.max(1, ...months.map(m => m.netPayable));
-    const dueReturns = taxRecords.filter(r => r.status === "due" && !r.running && r.netPayable > 0);
+    const dueReturns = openMonths.filter(r => !r.running && r.left > 0.004);
     const monthName = (rec: TaxMonthRecord) => (isBn ? `${rec.monthBn} ${rec.year}` : `${rec.month} ${rec.year}`);
     return (
       <PlainPage>
@@ -470,12 +405,12 @@ export default function Reports({ lang, showPL, showTax, setScreen }: ReportsPro
         <div className="flex flex-col gap-2">
           <div className="flex items-baseline justify-between gap-3">
             <span className={plain.label}>{isBn ? "Woatua afe yi" : "Paid this year"}</span>
-            <span className={plain.mid}>{formatTaka(totalTaxPaidThisYear)}</span>
+            <span className={plain.mid}>{formatTaka(vatPaidThisYear)}</span>
           </div>
           <div className="flex gap-4 text-[11px] text-ink/55">
             {months.map(m => (
               <span key={m.id} className="num flex-1 text-center truncate">
-                {formatTaka(m.netPayable)}
+                {formatTaka(Math.round(m.netPayable))}
               </span>
             ))}
           </div>
@@ -513,19 +448,30 @@ export default function Reports({ lang, showPL, showTax, setScreen }: ReportsPro
         {/* What is owed now, and what it is made of */}
         <div className={plain.section}>
           <span>{isBn ? "VAT a wobɛtua" : "VAT to pay"}</span>
-          <span className="num text-ink">{formatTaka(currentNetVatPayable)}</span>
+          <span className="num text-ink">{formatTaka(vatLeft)}</span>
         </div>
-        <div className="flex flex-col gap-3 -mt-2">
-          <BarRow label={<span className="text-ink/55">{isBn ? "VAT a wɔagye" : "Output VAT"}</span>} value={formatTaka(totalSalesVatCollected)} share={totalSalesVatCollected > 0 ? 100 : 0} />
-          {totalInputVatRebate > 0 && (
-            <BarRow
-              label={<span className="text-ink/55">{isBn ? "Input VAT a ɛsan ba" : "Input VAT credit"}</span>}
-              value={`−${formatTaka(totalInputVatRebate)}`}
-              share={totalSalesVatCollected > 0 ? (totalInputVatRebate / totalSalesVatCollected) * 100 : 0}
-              light
-            />
-          )}
-        </div>
+        {vatOn || vatLeft > 0 ? (
+          <div className="flex flex-col gap-3 -mt-2">
+            <BarRow label={<span className="text-ink/55">{isBn ? "VAT a wɔagye" : "Output VAT"}</span>} value={formatTaka(vatInSales)} share={vatInSales > 0 ? 100 : 0} />
+            {vatCredit > 0 && (
+              <BarRow
+                label={<span className="text-ink/55">{isBn ? "Input VAT a ɛsan ba" : "Input VAT credit"}</span>}
+                value={`−${formatTaka(vatCredit)}`}
+                share={vatInSales > 0 ? (vatCredit / vatInSales) * 100 : 0}
+                light
+              />
+            )}
+          </div>
+        ) : (
+          <div className={plain.list}>
+            <div className={plain.row}>
+              <span className="text-ink/55">{isBn ? "VAT nni so" : "VAT is off"}</span>
+              <button onClick={() => updateSettings({ vatRegistered: true })} className={plain.link}>
+                {isBn ? "Sɔ" : "Turn on"}
+              </button>
+            </div>
+          </div>
+        )}
 
         {dueReturns.length > 0 && (
           <div className={plain.list}>
@@ -534,7 +480,7 @@ export default function Reports({ lang, showPL, showTax, setScreen }: ReportsPro
                 <span className="min-w-0">
                   <span className="block truncate">{monthName(rec)}</span>
                   <span className={`block ${plain.sub}`}>
-                    {isBn ? "Ɛsɛ sɛ wotua" : "Due"} <span className="num">{formatTaka(rec.netPayable)}</span>
+                    {isBn ? "Ɛsɛ sɛ wotua" : "Due"} <span className="num">{formatTaka(rec.left)}</span>
                   </span>
                 </span>
                 <button
@@ -562,134 +508,126 @@ export default function Reports({ lang, showPL, showTax, setScreen }: ReportsPro
         {actions("w-9 h-9 rounded-lg border border-nv-200 bg-white", 17, true)}
       </div>
 
+      {activeTab !== "pl" && activeTab !== "comparison" && activeTab !== "staff" && (
+        <>
+          {searchBelow}
+          <div className="hidden lg:block">{searchField}</div>
+        </>
+      )}
+
       {/* Summary */}
-      <div className={card}>
-        <div className="grid grid-cols-2 divide-x divide-nv-100">
-          <div className="p-4 sm:p-5 min-w-0">
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Tɔn nyinaa" : "Total sales"}</div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(totalRevenue)}</div>
-            <div className="text-xs text-ink/55 mt-1.5 truncate">
-              VAT <span className="num">{formatTaka(currentNetVatPayable)}</span>
+      <div className="grid grid-cols-2 gap-4">
+        {[
+          { label: isBn ? "Tɔn" : "Sales", value: top.revenue, sub: "VAT", small: formatTaka(Math.round(top.vat * 100) / 100) },
+          { label: isBn ? "Mfasoɔ" : "Net profit", value: Math.round(top.profit), sub: isBn ? "Mfasoɔ" : "Margin", small: `${tNum(top.margin)}%` },
+        ].map(f => (
+          <div key={f.label} className="min-w-0">
+            <div className={`num ${plain.label} truncate`}>
+              {f.label} · {span.name}
+            </div>
+            <div className="num text-lg font-medium tracking-tight text-ink mt-0.5 truncate">{formatTaka(f.value)}</div>
+            <div className="num text-[13px] text-ink/55 mt-0.5 truncate">
+              {f.sub} {f.small}
             </div>
           </div>
-          <div className="p-4 sm:p-5 min-w-0">
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Mfasoɔ nyinaa" : "Total net profit"}</div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(Math.round(netProfit))}</div>
-            <div className="text-xs text-ink/55 mt-1.5 truncate">
-              {isBn ? "Mfasoɔ" : "Margin"} <span className="num">{tNum(netMargin)}%</span>
-            </div>
-          </div>
-        </div>
+        ))}
       </div>
 
       {/* ---------------- Financial statements: Profit & loss, balance sheet, cash flow ---------------- */}
-      {activeTab === "pl" && <FinancialStatements lang={lang} exportRef={statementExport} />}
+      {activeTab === "pl" && <FinancialStatements lang={lang} exportRef={statementExport} onSpan={setStatementSpan} />}
 
       {/* ---------------- Compare (Feature 7) ---------------- */}
       {activeTab === "comparison" && (
         <div className="flex flex-col gap-5">
-          <PerformancePanel lang={lang} />
+          <PerformancePanel lang={lang} onSpan={setStatementSpan} />
         </div>
       )}
 
       {/* ---------------- Sales ---------------- */}
       {activeTab === "sales" && (
-        <div className={`${card} overflow-hidden`}>
-          {listHeader(isBn ? "Tɔn" : "Sales", `${isBn ? "Tɔn" : "Sales"} ${tNum(sales.filter(s => !isReturn(s)).length)}`)}
-          <div className="divide-y divide-nv-100">
-            {(showAllSales ? sales : sales.slice(0, 40)).map(s => (
-              <button
-                key={s.id}
+        <>
+          <SpanTabs isBn={isBn} value={choice} onChange={setChoice} all />
+          <DayRows
+            isBn={isBn}
+            name="reports.sales"
+            rows={listedSales}
+            timeOf={recordTime}
+            amountOf={s => s.grandTotal}
+            empty={isBn ? "Biribiara nni hɔ" : "No sales here"}
+            line={s => (
+              <ListRow
+                name={s.customer}
+                sub={[s.invoiceNo, s.time, s.by || paymentLabel(s.paymentMethod)].filter(Boolean).join(" · ")}
+                value={<span className={marks.get(s.id) === "all" ? "text-ink/45" : ""}>{formatTaka(s.grandTotal)}</span>}
+                valueSub={isReturn(s) || marks.has(s.id) ? returnWord(marks.get(s.id), isBn) : s.discount > 0 ? `−${formatTaka(s.discount)}` : undefined}
                 onClick={() => {
                   setCurrentInvoice(s);
                   setScreen("invoice");
                 }}
-                className="w-full px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-left hover:bg-nv-50 cursor-pointer"
-              >
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-ink truncate">{s.customer}</div>
-                  <div className="text-xs text-ink/50 truncate mt-0.5">
-                    {s.invoiceNo} · {s.date} {s.time} · {s.by || paymentLabel(s.paymentMethod)}
-                  </div>
-                </div>
-                <div className="text-right flex-shrink-0">
-                  <div className={`num text-sm font-bold ${marks.get(s.id) === "all" ? "text-ink/45" : "text-ink"}`}>{formatTaka(s.grandTotal)}</div>
-                  {isReturn(s) || marks.has(s.id) ? (
-                    <div className="text-xs text-ink/50">{returnWord(marks.get(s.id), isBn)}</div>
-                  ) : (
-                    s.discount > 0 && <div className="num text-xs text-ink/45">−{formatTaka(s.discount)}</div>
-                  )}
-                </div>
-              </button>
-            ))}
-          </div>
-          {!showAllSales && sales.length > 40 && (
-            <button onClick={() => setShowAllSales(true)} className="w-full py-3 border-t border-nv-100 text-sm font-semibold text-em-700 hover:bg-nv-50 cursor-pointer">
-              {isBn ? "Hwɛ nyinaa" : `Show all ${sales.length}`}
-            </button>
-          )}
-        </div>
+              />
+            )}
+          />
+        </>
       )}
 
       {/* ---------------- Who sold it ---------------- */}
-      {activeTab === "staff" && <StaffSales isBn={isBn} setScreen={setScreen} />}
+      {activeTab === "staff" && <StaffSales isBn={isBn} setScreen={setScreen} choice={choice} onChoice={setChoice} />}
 
       {/* ---------------- Expenses ---------------- */}
       {activeTab === "expenses" && (
-        <div className={`${card} overflow-hidden`}>
-          {listHeader(isBn ? "Ka" : "Expenses", formatTaka(expenses.reduce((s, e) => s + e.amount, 0)))}
-          <div className="divide-y divide-nv-100">
-            {sortedExpenses.map(e => (
-              <div key={e.id} className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-ink truncate">
-                    {e.category}
-                    {isNonOperationalExpense(e) && <span className="ml-1.5 text-[11px] font-medium text-ink/45">· {isBn ? "wo ho" : "personal"}</span>}
-                  </div>
-                  <div className="text-xs text-ink/50 truncate mt-0.5">{[e.date, e.paidFrom, e.note].filter(Boolean).join(" · ")}</div>
-                </div>
-                <div className="num text-sm font-bold text-ink flex-shrink-0">{formatTaka(e.amount)}</div>
-              </div>
-            ))}
-            {expenses.length === 0 && <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Ka biara nni hɔ" : "No expenses yet"}</div>}
+        <>
+          <SpanTabs isBn={isBn} value={choice} onChange={setChoice} all />
+          <div className="flex items-baseline justify-between gap-3">
+            <span className={plain.label}>{isBn ? "Ka" : "Expenses"}</span>
+            <span className={plain.mid}>{formatTaka(listedExpenses.reduce((sum, e) => sum + e.amount, 0))}</span>
           </div>
-        </div>
+          <DayRows
+            isBn={isBn}
+            name="reports.expenses"
+            rows={listedExpenses}
+            timeOf={recordTime}
+            amountOf={e => e.amount}
+            empty={isBn ? "Ka biara nni hɔ" : "No expenses here"}
+            line={e => (
+              <ListRow
+                name={
+                  <>
+                    {expenseName(e.category, isBn)}
+                    {isNonOperationalExpense(e) && <span className="text-[13px] text-ink/55"> · {isBn ? "wo ho" : "personal"}</span>}
+                  </>
+                }
+                sub={[e.unpaid ? (isBn ? "Wontua ɛ" : "Not paid") : e.paidFrom, e.note].filter(Boolean).join(" · ")}
+                value={formatTaka(e.amount)}
+              />
+            )}
+          />
+        </>
       )}
 
       {/* ---------------- Dues ---------------- */}
       {activeTab === "dues" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-10 items-start">
           {[
             {
               title: isBn ? "Atɔfoɔ de wo ka" : "Customers owe you",
               total: owedToYou.reduce((s, c) => s + c.due, 0),
               rows: owedToYou.map(c => ({ id: `c-${c.id}`, name: c.name, sub: c.phone, amount: c.due })),
-              tone: "text-ink",
             },
             {
               title: isBn ? "Wode agorɔfoɔ ka" : "You owe suppliers",
               total: youOwe.reduce((s, x) => s + x.due, 0),
               rows: youOwe.map(x => ({ id: `s-${x.id}`, name: shortName(x.name), sub: x.contact, amount: x.due })),
-              tone: "text-ink",
             },
           ].map(group => (
-            <div key={group.title} className={`${card} overflow-hidden`}>
-              <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-nv-100">
-                <div className="text-xs text-ink/55">{group.title}</div>
-                <div className={`num text-xl font-bold mt-0.5 ${group.tone}`}>{formatTaka(group.total)}</div>
+            <div key={group.title} className="min-w-0">
+              <div className="flex items-baseline justify-between gap-3 pb-2 border-b border-nv-200">
+                <span className={plain.label}>{group.title}</span>
+                <span className={plain.mid}>{formatTaka(group.total)}</span>
               </div>
-              <div className="divide-y divide-nv-100">
-                {group.rows.map(r => (
-                  <div key={r.id} className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-ink truncate">{r.name}</div>
-                      <div className="text-xs text-ink/50 truncate mt-0.5">{r.sub}</div>
-                    </div>
-                    <div className="num text-sm font-bold text-ink flex-shrink-0">{formatTaka(r.amount)}</div>
-                  </div>
-                ))}
-                {group.rows.length === 0 && <div className="p-8 text-center text-sm text-ink/50">{isBn ? "Biribiara nni hɔ" : "Nothing owed"}</div>}
-              </div>
+              {group.rows.map(r => (
+                <ListRow key={r.id} name={r.name} sub={r.sub} value={formatTaka(r.amount)} />
+              ))}
+              {group.rows.length === 0 && <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Biribiara nni hɔ" : q ? "Nothing found" : "Nothing owed"}</p>}
             </div>
           ))}
         </div>
@@ -697,125 +635,103 @@ export default function Reports({ lang, showPL, showTax, setScreen }: ReportsPro
 
       {/* ---------------- Discounts (Features 3 & 4) ---------------- */}
       {activeTab === "discounts" && (
-        <div className="space-y-4">
-          <UTabs
-            fit
-            className={plain.edge}
-            items={[
-              { id: "today", label: isBn ? "Ɛnnɛ" : "Today" },
-              { id: "week", label: isBn ? "Nna 7" : "7 days" },
-              { id: "month", label: isBn ? "Bosome" : "Month" },
-              { id: "all", label: isBn ? "Nyinaa" : "All" },
-            ]}
-            value={discountPeriod}
-            onChange={setDiscountPeriod}
-          />
+        <>
+          <SpanTabs isBn={isBn} value={choice} onChange={setChoice} all />
 
-          {/* Totals + monthly limits in one card */}
-          <div className={`${card} overflow-hidden`}>
-            <div className="grid grid-cols-2 divide-x divide-nv-100">
-              {[
-                {
-                  label: isBn ? "Sika teɛ" : "Cash discounts",
-                  value: cashDiscountSummary.totalDiscountValue,
-                  sub: `${formatTaka(checkoutTotal)} ${isBn ? "bill so" : "off bills"} · ${formatTaka(haggleTotal)} ${isBn ? "boɔ so" : "haggled"}`,
-                  month: monthCash.totalDiscountValue,
-                  limit: monthCash.threshold,
-                  pct: monthCash.thresholdProgressPct,
-                  reached: monthCash.isThresholdReached,
-                },
-                {
-                  label: isBn ? "Nneɛma kwa" : "Free extras",
-                  value: nonCashDiscountSummary.totalValue,
-                  sub: `${isBn ? "Nneɛma" : "Units"} ${tNum(nonCashDiscountSummary.totalFreeUnits)} · ${isBn ? "Ka" : "Cost"} ${formatTaka(Math.round(freeCostValue))}`,
-                  month: monthFree.totalValue,
-                  limit: monthFree.threshold,
-                  pct: monthFree.thresholdProgressPct,
-                  reached: monthFree.isThresholdReached,
-                },
-              ].map(c => (
-                <div key={c.label} className="p-4 sm:p-5 min-w-0">
-                  <div className="text-xs text-ink/55">{c.label}</div>
-                  <div className="num text-xl font-bold text-ink mt-0.5 truncate">{formatTaka(Math.round(c.value))}</div>
-                  <div className="text-[11px] text-ink/45 mt-0.5 truncate">{c.sub}</div>
-                  <div className="h-1 rounded-full bg-nv-100 overflow-hidden mt-3">
-                    <div
-                      className={`h-full rounded-full ${c.reached ? "bg-ink" : c.pct >= 80 ? "bg-em-300" : "bg-em-700"}`}
-                      style={{ width: `${Math.min(100, c.pct)}%` }}
-                    />
-                  </div>
-                  <div className={`num text-[11px] mt-1 ${c.reached ? "text-ink font-semibold" : c.pct >= 80 ? "text-ink font-semibold" : "text-ink/45"}`}>
-                    {formatTaka(Math.round(c.month))} / {formatTaka(c.limit)} {isBn ? "bosome yi" : "this month"}
-                  </div>
+          {/* Totals and the limits of this month */}
+          <div className="grid grid-cols-2 gap-5">
+            {[
+              {
+                label: isBn ? "Sika teɛ" : "Cash discounts",
+                value: cashDiscountSummary.totalDiscountValue,
+                sub: `${formatTaka(checkoutTotal)} ${isBn ? "bill so" : "off bills"} · ${formatTaka(haggleTotal)} ${isBn ? "boɔ so" : "haggled"}`,
+                month: monthCash.totalDiscountValue,
+                limit: monthCash.threshold,
+                pct: monthCash.thresholdProgressPct,
+                reached: monthCash.isThresholdReached,
+              },
+              {
+                label: isBn ? "Nneɛma kwa" : "Free extras",
+                value: nonCashDiscountSummary.totalValue,
+                sub: `${isBn ? "Nneɛma" : "Units"} ${tNum(nonCashDiscountSummary.totalFreeUnits)} · ${isBn ? "Ka" : "Cost"} ${formatTaka(Math.round(freeCostValue))}`,
+                month: monthFree.totalValue,
+                limit: monthFree.threshold,
+                pct: monthFree.thresholdProgressPct,
+                reached: monthFree.isThresholdReached,
+              },
+            ].map(c => (
+              <div key={c.label} className="min-w-0">
+                <div className={plain.label}>{c.label}</div>
+                <div className={`${plain.mid} mt-0.5 truncate`}>{formatTaka(Math.round(c.value))}</div>
+                <div className="num text-xs text-ink/55 mt-0.5 mb-2.5">{c.sub}</div>
+                <HBar share={c.pct} tone={c.reached ? "bg-ink" : undefined} />
+                <div className={`num text-xs mt-1 ${c.pct >= 80 ? "text-ink" : "text-ink/55"}`}>
+                  {formatTaka(Math.round(c.month))} / {formatTaka(c.limit)} {isBn ? "bosome yi" : "this month"}
                 </div>
-              ))}
-            </div>
-            <button
-              onClick={() => {
-                setCashThresholdInput(String(settings.cashDiscountMonthlyThreshold || 1000));
-                setNonCashThresholdInput(String(settings.nonCashDiscountMonthlyThreshold || 500));
-                setShowDiscountThresholdModal(true);
-              }}
-              className="w-full py-3 border-t border-nv-100 text-sm font-semibold text-em-700 hover:bg-nv-50 cursor-pointer"
-            >
-              {isBn ? "Sesa botae" : "Edit limits"}
-            </button>
+              </div>
+            ))}
           </div>
+          <button
+            onClick={() => {
+              setCashThresholdInput(String(settings.cashDiscountMonthlyThreshold || 1000));
+              setNonCashThresholdInput(String(settings.nonCashDiscountMonthlyThreshold || 500));
+              setShowDiscountThresholdModal(true);
+            }}
+            className={`${plain.link} self-start -my-1.5 py-1.5`}
+          >
+            {isBn ? "Sesa botae" : "Edit limits"}
+          </button>
 
           {/* Last 7 days */}
-          <div className={`${card} p-4 sm:p-5`}>
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="font-display font-bold text-ink text-sm">{isBn ? "Nna 7 a atwam" : "Last 7 days"}</h3>
-              <div className="flex items-center gap-3 text-[11px] text-ink/50">
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-em-700" /> {isBn ? "Sika" : "Cash"}
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-em-300" /> {isBn ? "Kwa" : "Free"}
-                </span>
-              </div>
+          <div className="flex flex-col gap-2.5">
+            <div className={plain.section}>
+              <span>{isBn ? "Nna 7 a atwam" : "Last 7 days"}</span>
+              <Legend
+                items={[
+                  { label: isBn ? "Sika" : "Cash", tone: "bg-em-700" },
+                  { label: isBn ? "Kwa" : "Free", tone: "bg-em-300" },
+                ]}
+              />
             </div>
-            <div className="space-y-2.5">
-              {discountDays.map(d => (
-                <div key={d.dayStart} className="grid grid-cols-[3rem_1fr_4.5rem] items-center gap-3">
-                  <span className="text-xs text-ink/55 truncate">{d.label}</span>
-                  <div className="h-2 rounded-full bg-nv-100 overflow-hidden flex">
-                    <div className="h-full bg-em-700" style={{ width: `${(d.cash / maxDay) * 100}%` }} />
-                    <div className="h-full bg-em-300" style={{ width: `${(d.nonCash / maxDay) * 100}%` }} />
-                  </div>
-                  <span className="num text-xs font-semibold text-ink text-right">{formatTaka(Math.round(d.cash + d.nonCash))}</span>
+            {discountDays.map(d => (
+              <div key={d.dayStart} className="grid grid-cols-[3rem_1fr_4.5rem] items-center gap-3 text-[13px]">
+                <span className="text-ink/55 truncate">{d.label}</span>
+                <div className="h-1.5 rounded-full bg-nv-100 overflow-hidden flex">
+                  <div className="h-full bg-em-700" style={{ width: `${(d.cash / maxDay) * 100}%` }} />
+                  <div className="h-full bg-em-300" style={{ width: `${(d.nonCash / maxDay) * 100}%` }} />
                 </div>
-              ))}
-            </div>
+                <span className="num font-medium text-ink text-right">{formatTaka(Math.round(d.cash + d.nonCash))}</span>
+              </div>
+            ))}
           </div>
 
           {/* Ledger */}
-          <div className={`${card} overflow-hidden`}>
-            {listHeader(isBn ? "Teɛ nhoma" : "Discount ledger", `${tNum(ledger.length)}`)}
-            <div className="divide-y divide-nv-100 max-h-[28rem] overflow-y-auto">
-              {ledger.map(r => (
-                <div key={r.key} className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-ink truncate">
-                      {r.customer}
-                      <span className="ml-1.5 text-[11px] font-medium text-ink/45">· {r.free ? (isBn ? "kwa" : "free extra") : isBn ? "sika teɛ" : "cash"}</span>
-                    </div>
-                    <div className="text-xs text-ink/50 truncate mt-0.5">
-                      {r.invoiceNo} · {r.date} · {r.detail}
-                    </div>
-                  </div>
-                  <div className="num text-sm font-bold text-ink flex-shrink-0">{formatTaka(r.value)}</div>
-                </div>
-              ))}
-              {ledger.length === 0 && <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Teɛ biara nni bere yi mu" : "No discounts in this period."}</div>}
-            </div>
-          </div>
-        </div>
+          <DayRows
+            isBn={isBn}
+            name="reports.discounts"
+            rows={discountLines}
+            timeOf={r => r.time}
+            amountOf={r => r.value}
+            empty={isBn ? "Teɛ biara nni bere yi mu" : "No discounts here"}
+            line={r => (
+              <ListRow
+                name={
+                  <>
+                    {r.customer}
+                    <span className="text-[13px] text-ink/55"> · {r.free ? (isBn ? "kwa" : "free extra") : isBn ? "sika teɛ" : "cash"}</span>
+                  </>
+                }
+                sub={`${r.invoiceNo} · ${r.detail}`}
+                value={formatTaka(r.value)}
+              />
+            )}
+          />
+        </>
       )}
 
-      {/* ---------------- Tax ---------------- */}
       {/* ---------------- Discount limits ---------------- */}
-      <BottomSheet
+      <PlainSheet
+        isBn={isBn}
         open={showDiscountThresholdModal}
         onClose={() => setShowDiscountThresholdModal(false)}
         title={isBn ? "Teɛ bosome botae" : "Monthly discount limits"}
@@ -829,49 +745,35 @@ export default function Reports({ lang, showPL, showTax, setScreen }: ReportsPro
                 nonCashDiscountMonthlyThreshold: nonCashVal > 0 ? nonCashVal : 500,
               });
               setShowDiscountThresholdModal(false);
-              toast({ type: "success", title: isBn ? "Wɔakora botae no" : "Limits saved" });
             }}
-            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+            className={mainButton}
           >
-            <Check size={18} /> {isBn ? "Kora" : "Save limits"}
+            {isBn ? "Kora" : "Save limits"}
           </button>
         }
       >
-        <div className="space-y-4">
-          {[
-            { label: isBn ? "Sika teɛ (bosome biara)" : "Cash discounts per month", value: cashThresholdInput, set: setCashThresholdInput },
-            { label: isBn ? "Nneɛma kwa (bosome biara)" : "Free extras per month", value: nonCashThresholdInput, set: setNonCashThresholdInput },
-          ].map(f => (
-            <div key={f.label}>
-              <label className="block text-xs font-semibold text-ink/70 mb-1.5">{f.label}</label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
-                <input
-                  type="number"
-                  min="0"
-                  value={f.value}
-                  onChange={e => f.set(e.target.value)}
-                  className="num w-full h-11 pl-7 pr-3 bg-nv-50 border border-nv-200 rounded-xl text-sm font-bold text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
-                />
-              </div>
-            </div>
-          ))}
-        </div>
-      </BottomSheet>
+        <Field money label={isBn ? "Sika teɛ" : "Cash discounts"} value={cashThresholdInput} onChange={setCashThresholdInput} />
+        <Field money label={isBn ? "Nneɛma kwa" : "Free extras"} value={nonCashThresholdInput} onChange={setNonCashThresholdInput} end />
+      </PlainSheet>
     </PlainPage>
   );
 }
 
 /** Where GRA takes VAT payments: its online portal, and its own code for mobile money. */
 const GRA_WAYS = [
-  { id: "portal", label: "GRA portal", icon: Landmark, saved: "GRA Ghana.gov Portal", open: () => window.open("https://etax.gra.gov.gh", "_blank", "noopener") },
-  { id: "momo", label: "MTN MoMo", code: "*222#", icon: Smartphone, saved: "MTN MoMo GRA e-Payment", open: () => window.location.assign("tel:*222%23") },
+  { id: "portal", label: "GRA portal", icon: Landmark, saved: "GRA Ghana.gov Portal", from: "bank", open: () => window.open("https://etax.gra.gov.gh", "_blank", "noopener") },
+  { id: "momo", label: "MTN MoMo", code: "*222#", icon: Smartphone, saved: "MTN MoMo GRA e-Payment", from: "bkash", open: () => window.location.assign("tel:*222%23") },
 ];
 
 /** One month's VAT: pay it outside the app first, then note it down here. */
-function PayVatSheet({ month, isBn, onClose, onPaid }: { month: TaxMonthRecord; isBn: boolean; onClose: () => void; onPaid: (way?: string, reference?: string) => void }) {
-  const { formatTaka } = useApp();
+function PayVatSheet({ month, isBn, onClose, onPaid }: { month: TaxMonthRecord; isBn: boolean; onClose: () => void; onPaid: (accountId: string, way?: string, reference?: string) => void }) {
+  const { accounts, formatTaka } = useApp();
   const [way, setWay] = useState<string | null>(null);
+  // The account that goes with the way it was paid, until another is chosen
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const wayUsed = GRA_WAYS.find(w => w.id === way);
+  const from = accounts.find(a => a.id === (chosen ?? wayUsed?.from ?? "bkash")) ?? accounts[0];
   const [reference, setReference] = useState("");
   const [details, setDetails] = useState(false);
 
@@ -883,19 +785,34 @@ function PayVatSheet({ month, isBn, onClose, onPaid }: { month: TaxMonthRecord; 
       title={`${isBn ? month.monthBn : month.month} VAT`}
       footer={
         details ? undefined : (
-          <button onClick={() => onPaid(GRA_WAYS.find(w => w.id === way)?.saved, reference.trim() || undefined)} className={mainButton}>
+          <button onClick={() => onPaid(from.id, wayUsed?.saved, reference.trim() || undefined)} className={mainButton}>
             {isBn ? "Kyerɛw sɛ woatua" : "Mark as paid"}
           </button>
         )
       }
+      list={
+        picking
+          ? {
+              title: isBn ? "Firi" : "From",
+              value: from.id,
+              items: accounts.map(a => ({ id: a.id, label: isBn ? shortName(a.nameBn) : a.name, note: formatTaka(a.balance) })),
+              onPick: id => {
+                setChosen(id);
+                setPicking(false);
+              },
+            }
+          : null
+      }
+      onPickClose={() => setPicking(false)}
     >
       {details ? (
         <>
           <Row label={isBn ? "Tɔn" : "Sales"}>{formatTaka(month.turnover)}</Row>
           <Row label="Output VAT">{formatTaka(month.outputVat)}</Row>
           {month.inputRebate > 0 && <Row label={isBn ? "Input VAT a ɛsan ba" : "Input VAT credit"}>−{formatTaka(month.inputRebate)}</Row>}
+          {month.left < month.netPayable && <Row label={isBn ? "Wɔatua" : "Paid"}>−{formatTaka(Math.round((month.netPayable - month.left) * 100) / 100)}</Row>}
           <Row label={isBn ? "Ɛsɛ sɛ wotua" : "To pay"} sum end>
-            {formatTaka(month.netPayable)}
+            {formatTaka(month.left)}
           </Row>
         </>
       ) : (
@@ -909,7 +826,7 @@ function PayVatSheet({ month, isBn, onClose, onPaid }: { month: TaxMonthRecord; 
               </button>
             }
           >
-            {formatTaka(month.netPayable)}
+            {formatTaka(month.left)}
           </Hero>
           <Part>1 · {isBn ? "Tua" : "Pay"}</Part>
           {GRA_WAYS.map(w => (
@@ -927,6 +844,9 @@ function PayVatSheet({ month, isBn, onClose, onPaid }: { month: TaxMonthRecord; 
             />
           ))}
           <Part>2 · {isBn ? "Kora" : "Save"}</Part>
+          <Row label={isBn ? "Firi" : "From"} onClick={() => setPicking(true)}>
+            {isBn ? shortName(from.nameBn) : from.name}
+          </Row>
           <Field label={isBn ? "Akatua nɔma" : "Reference"} value={reference} onChange={setReference} placeholder={isBn ? "Fa ka ho" : "Add"} end />
         </>
       )}

@@ -166,6 +166,11 @@ async function takeShops(w: Welcome, free: boolean): Promise<void> {
   }
 }
 
+/** Is this phone one of the owner's already? Then a forgotten password can be set anew from here. */
+export const isOwnersPhone = (phone: string) => !!accountToken(phone);
+/** A new password for the account, from a phone of the owner, without the old one. */
+export const resetPassword = (phone: string, password: string) => ask("POST", "password", { password }, accountToken(phone));
+
 /** Is there an account for this number? */
 export const hasAccount = async (phone: string) => (await ask<{ known: boolean }>("POST", "known", { phone }, "", { wait: 12_000 })).known;
 /** An account for this number. The shop goes up once there is one (putInCloud). */

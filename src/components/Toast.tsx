@@ -20,11 +20,16 @@ export interface Toast {
   again?: () => void;
 }
 
-let show: ((t: Toast) => void) | null = null;
+let show: ((t: Toast | null) => void) | null = null;
 
 /** Shows one short message. A new one takes the place of the last. */
 export function toast(t: Toast) {
   show?.(t);
+}
+
+/** Takes the message away: what it told is on the screen now. */
+export function clearToast() {
+  show?.(null);
 }
 
 /** Sell still sends a heading and a sentence. How many are left is the part worth showing. */
@@ -39,10 +44,10 @@ function inTheWay(pill: HTMLElement, floor: number, up: number) {
     for (let y = floor - up; y >= floor - up - pill.offsetHeight; y -= pill.offsetHeight / 4) {
       const under = document.elementsFromPoint(x, y).find(el => !pill.contains(el));
       const popup = under?.closest('[role="dialog"]');
-      // Over a short popup; on a tall one, over the buttons at its foot
-      if (popup && popup.getBoundingClientRect().top > 120) return popup;
-      const bar =
-        under?.closest('nav, button[class*="text-white"], a[class*="text-white"]') || under?.closest("[data-foot]")?.querySelector("button");
+      // Over a popup that leaves room for it; on a taller one, over the buttons at its foot
+      if (popup && popup.getBoundingClientRect().top > pill.offsetHeight + 24) return popup;
+      // A total above the buttons is part of the foot
+      const bar = under?.closest("[data-foot]")?.firstElementChild || under?.closest('nav, button[class*="text-white"], a[class*="text-white"]');
       // A side menu is a nav as well, but not a bar across the bottom
       if (bar && bar.getBoundingClientRect().height < 120) return bar;
     }
@@ -156,7 +161,7 @@ export function ToastProvider({ lang }: { lang: "en" | "bn" }) {
 
   useEffect(() => {
     let count = 0;
-    show = t => setItem({ ...t, id: ++count });
+    show = t => setItem(t && { ...t, id: ++count });
     return () => {
       show = null;
     };

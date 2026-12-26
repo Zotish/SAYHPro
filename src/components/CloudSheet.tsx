@@ -7,7 +7,7 @@ import {
   removePhone, renamePhone, shopOnServer, signIn, signUp, syncNow, takeOutOfCloud, watchCloud,
 } from "../sync/cloud";
 import { MIN_PASSWORD, checkPassword, getSession, hasPasskey, hasPassword, localGhPhone, loginWithPasskey, normalizeGhPhone, savePassword } from "../utils/auth";
-import { cloudWords } from "../utils/cloudWords";
+import { RECOVERY_NOTE, cloudWords } from "../utils/cloudWords";
 import { openShopId, phoneShops, savePhoneShop } from "../utils/shopStore";
 import { dayStart, shortDay } from "./DateRangeCalendar";
 import QrCode from "./QrCode";
@@ -64,14 +64,16 @@ interface CloudSheetProps {
   onClose: () => void;
   /** Opens the sheet where staff get their PINs. */
   onStaffLogin: () => void;
+  /** The page it opens on. */
+  first?: "main" | "recovery";
 }
 
 /** Settings > Cloud: the shop's records on the server too, and the phones that open them. */
-export default function CloudSheet({ isBn, onClose, onStaffLogin }: CloudSheetProps) {
-  const { settings, ownShop, makeOwn, startEmpty, tNum } = useApp();
+export default function CloudSheet({ isBn, onClose, onStaffLogin, first = "main" }: CloudSheetProps) {
+  const { settings, ownShop, makeOwn, startEmpty, addNotification, tNum } = useApp();
   const cloud = useCloud();
   const phone = cloud.phone || normalizeGhPhone(getSession() || "");
-  const [page, setPage] = useState<Page>("main");
+  const [page, setPage] = useState<Page>(cloudState().status === "off" ? "main" : first);
   const [there, setThere] = useState<"yes" | "none" | "offline" | "">("");
   const [empty, setEmpty] = useState(false);
   const [password, setPassword] = useState("");
@@ -152,9 +154,11 @@ export default function CloudSheet({ isBn, onClose, onStaffLogin }: CloudSheetPr
     attempt(async () => {
       const known = hasPassword(phone);
       const here = !known || (await checkPassword(phone, password));
+      let isNew = here;
       if (here) {
         await signUp(phone, password).catch(e => {
           if (problemOf(e) !== "taken") throw e;
+          isNew = false;
           return signIn(phone, password, false);
         });
       } else await signIn(phone, password, false);
@@ -162,6 +166,7 @@ export default function CloudSheet({ isBn, onClose, onStaffLogin }: CloudSheetPr
       // Drawn and saved first: what goes up is what is saved
       if (empty) flushSync(() => void startEmpty({ ...settings }));
       else if (!ownShop) flushSync(makeOwn);
+      if (isNew) flushSync(() => addNotification(RECOVERY_NOTE));
       savePhoneShop({ id: openShopId(), name: settings.shopName, owner: phone });
       putInCloud(openShopId(), phone);
       syncNow();

@@ -9,16 +9,12 @@
 
 import type { CashAccount, NewPurchase, PriceChange, Product, Purchase, PurchaseItem, Supplier } from "../context/AppContext";
 import type { LedgerEntry, LedgerKind } from "./financialStatements.ts";
+import { itemOf, lastCost, mixIn, PRICE_TYPED, priceAfter, sameName, samePrice, type Shelf } from "./averageCost.ts";
 import { isDemoRestock } from "./demoTrading.ts";
 import { newId } from "./ids.ts";
 import { intoBatch, moveBatches, r3, stockStatus, takeFromBatches, type Batch } from "./stock.ts";
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-
-/** The item on the stock list a line is about: by its number, or by name for a line that has none. */
-export const itemOf = (line: Pick<PurchaseItem, "product" | "productId">, products: Product[]): Product | undefined =>
-  products.find(p => p.type !== "service" && (line.productId === undefined ? sameName(p.name, line.product) : p.id === line.productId));
 
 /** A supplier who is met for the first time on a purchase. */
 export const supplierNamed = (name: string, totals: Pick<Supplier, "totalPurchases" | "paid" | "due">): Supplier => ({
@@ -75,6 +71,8 @@ interface FixData {
 export interface PurchaseFix extends Pick<FixData, "products" | "batches" | "suppliers" | "accounts"> {
   /** The purchase as it is kept from now on. Missing when it is taken out. */
   record?: Purchase;
+  /** Later purchases of the same items: they found another shelf than they thought. */
+  later: Purchase[];
   posts: Array<Omit<LedgerEntry, "id">>;
   money: PurchaseMoney;
   /** Items that no longer cost what they did before the purchase, for the price check. */
@@ -97,46 +95,85 @@ export function fixPurchase(order: Purchase, after: NewPurchase | null, data: Fi
   };
 
   // ---- Stock and buying prices ----
-  const moved = new Map<number, { qty: number; before?: PurchaseItem; after?: PurchaseItem }>();
+  const linesById = (items: PurchaseItem[]) => {
+    const by = new Map<number, PurchaseItem[]>();
+    for (const line of items) {
+      const item = itemOf(line, data.products);
+      if (item) by.set(item.id, [...(by.get(item.id) || []), line]);
+    }
+    return by;
+  };
+  const before = linesById(order.items);
+  const then = linesById(lines);
+  const units = (list: PurchaseItem[] = []) => list.reduce((sum, l) => sum + l.qty, 0);
+  const costs = (list: PurchaseItem[] = []) => list.reduce((sum, l) => sum + l.qty * l.cost, 0);
+  const place = data.purchases.findIndex(p => p.id === order.id);
+  // Bought later, the first one first. The demo's daily restock only repeats the price.
+  const since = data.purchases.slice(0, Math.max(0, place)).filter(p => !isDemoRestock(p)).reverse();
+  const older = data.purchases.slice(place + 1);
+  const later = new Map<string, Purchase>();
+
   /** What the lines on the stock list cost, now less before. */
   let stocked = 0;
-  const count = (line: PurchaseItem, sign: 1 | -1) => {
-    const item = itemOf(line, data.products);
-    if (!item) return;
-    const m = moved.get(item.id) || { qty: 0 };
-    m.qty = r3(m.qty + sign * line.qty);
-    // The last line of an item is the one that sets its buying price
-    m[sign > 0 ? "after" : "before"] = line;
-    moved.set(item.id, m);
-    stocked += sign * line.qty * line.cost;
-  };
-  order.items.forEach(l => count(l, -1));
-  lines.forEach(l => count(l, 1));
-
-  // A purchase entered later has its own say about the price. The demo's daily restock only repeats it.
-  const since = data.purchases.slice(0, Math.max(0, data.purchases.findIndex(p => p.id === order.id))).filter(p => !isDemoRestock(p));
-  const boughtSince = (id: number) => since.some(p => p.items.some(l => itemOf(l, data.products)?.id === id));
-
-  const changes: PriceChange[] = [];
+  /** Value that nobody paid for (utils/averageCost), now less before. */
+  let gift = 0;
   let value = 0;
+  const kept = new Map<number, PurchaseItem[]>();
+  const changes: PriceChange[] = [];
   const products = data.products.map(p => {
-    const m = moved.get(p.id);
-    if (!m) return p;
-    const stock = Math.max(0, r3(p.stock + m.qty));
-    const from = m.before?.cost || 0;
-    const to = m.after?.cost || 0;
-    const was = m.before ? m.before.was : p.buyPrice;
-    // The price follows only while it is still the one this purchase gave the item
-    const ours = !boughtSince(p.id) && (from <= 0 || Math.abs(p.buyPrice - from) < 0.005);
-    const buyPrice = !ours || Math.abs(to - from) < 0.005 ? p.buyPrice : to > 0 ? to : was ?? p.buyPrice;
-    if (buyPrice !== p.buyPrice && to > 0 && was !== undefined && Math.abs(buyPrice - was) >= 0.01) {
-      changes.push({ productId: p.id, name: p.name, oldCost: was, newCost: buyPrice, sellPrice: p.sellPrice });
+    const mine = before.get(p.id);
+    const right = then.get(p.id);
+    if (!mine && !right) return p;
+    const more = r3(units(right) - units(mine));
+    stocked += costs(right) - costs(mine);
+
+    // Every purchase of this item from here on, first as it was booked and then as it should have been
+    const next = since.flatMap(o => o.items.map((line, at) => ({ line, at, id: o.id })).filter(x => itemOf(x.line, data.products)?.id === p.id));
+    const found: Shelf = mine ? { stock: mine[0].had ?? 0, buyPrice: mine[0].was ?? p.buyPrice } : { stock: next[0]?.line.had ?? p.stock, buyPrice: next[0]?.line.was ?? p.buyPrice };
+    /** Older records took the new price for every unit, and do so again. */
+    const old = !!mine && mine[0].had === undefined;
+    const giftOf = (line: PurchaseItem) => (line.had === undefined ? 0 : mixIn({ stock: line.had, buyPrice: line.was || 0 }, line.qty, line.cost).gift);
+    let was = mine ? priceAfter(mine[mine.length - 1]) : found.buyPrice;
+    gift -= (mine || []).reduce((sum, l) => sum + giftOf(l), 0);
+    let shelf = found;
+    const lined = (right || []).map(l => {
+      const line: PurchaseItem = { ...l, productId: p.id, was: shelf.buyPrice, had: old ? undefined : Math.max(0, shelf.stock) };
+      shelf = { stock: r3(shelf.stock + l.qty), buyPrice: priceAfter(line) };
+      gift += giftOf(line);
+      return line;
+    });
+    kept.set(p.id, lined);
+    let is = shelf.buyPrice;
+    for (const { line, at, id } of next) {
+      // A price that was typed by hand in between stays what it is
+      const follows = line.was !== undefined && samePrice(line.was, was);
+      const moved: PurchaseItem = { ...line, was: follows ? is : line.was, had: line.had === undefined ? undefined : Math.max(0, r3(line.had + more)) };
+      gift += giftOf(moved) - giftOf(line);
+      was = priceAfter(line);
+      is = priceAfter(moved);
+      if (moved.was !== line.was || moved.had !== line.had) {
+        const o = later.get(id) ?? since.find(x => x.id === id)!;
+        later.set(id, { ...o, items: o.items.map((l, i) => (i === at ? moved : l)) });
+      }
+    }
+
+    const stock = Math.max(0, r3(p.stock + more));
+    // The price follows while it is still the one these purchases gave the item. Goods that came back since
+    // moved it a little: it follows in proportion. One that was typed by hand since stays what it is.
+    const near = Math.abs(p.buyPrice - was) < was * 0.05 && !data.ledger.some(e => e.at >= at && e.ref === String(p.id) && e.note?.startsWith(PRICE_TYPED));
+    const buyPrice = samePrice(p.buyPrice, was) ? is : near ? (p.buyPrice * is) / was : p.buyPrice;
+    const cost = right?.[right.length - 1].cost ?? 0;
+    // Nothing to say about a cost that was already like this, or that a later purchase has settled since
+    if (cost > 0 && !next.length && buyPrice !== p.buyPrice && !samePrice(cost, mine?.[mine.length - 1].cost ?? 0)) {
+      const oldCost = lastCost(p, found.buyPrice, older);
+      if (Math.abs(cost - oldCost) >= 0.01) changes.push({ productId: p.id, name: p.name, oldCost, newCost: cost, sellPrice: p.sellPrice });
     }
     value += stock * buyPrice - Math.max(0, p.stock) * p.buyPrice;
     return { ...p, stock, buyPrice, status: stockStatus(stock, p.min, p.type) };
   });
-  // Whatever moves the stock's value beyond the cost of the goods (units already sold, units re-priced)
-  post("stock_adjust", value - stocked);
+  post("capital_kind", gift, { note: "Stock whose cost was not known" });
+  // Units that were sold at the wrong cost since: the profit on them comes right
+  post("stock_adjust", value - stocked - gift);
   // Goods that are not on the stock list are a cost straight away
   post("purchase_expensed", total - order.total - stocked, { party: after?.supplier ?? order.supplier });
 
@@ -154,12 +191,12 @@ export function fixPurchase(order: Purchase, after: NewPurchase | null, data: Fi
   lines.forEach(l => countBatch(l, 1));
   let batches = data.batches;
   for (const b of dated.values()) {
-    const kept = batches.find(x => x.productId === b.id && x.no === b.no && x.expiry === b.expiry);
+    const held = batches.find(x => x.productId === b.id && x.no === b.no && x.expiry === b.expiry);
     if (b.qty > 0) batches = intoBatch(batches, b.id, b.qty, b.no, b.expiry);
-    else if (b.qty < 0 && kept) batches = moveBatches(batches, [{ id: kept.id, qty: -b.qty }]);
+    else if (b.qty < 0 && held) batches = moveBatches(batches, [{ id: held.id, qty: -b.qty }]);
   }
   // Never more in the batches than there is on the shelf
-  for (const id of moved.keys()) {
+  for (const id of new Set([...before.keys(), ...then.keys()])) {
     const held = r3(batches.reduce((sum, b) => sum + (b.productId === id ? b.qty : 0), 0));
     const over = r3(held - (products.find(p => p.id === id)?.stock || 0));
     if (over > 0) batches = moveBatches(batches, takeFromBatches(batches, id, over, held, now));
@@ -212,7 +249,8 @@ export function fixPurchase(order: Purchase, after: NewPurchase | null, data: Fi
   post("capital_in", ownerMore, { accountId: payer?.id, note: "Owner covered a purchase" });
   post("supplier_paid", -money.backLater, { accountId: money.backTo, party: order.supplier });
 
-  if (!after) return { products, batches, suppliers, accounts, posts, money, changes };
+  const rest = { products, batches, suppliers, accounts, posts, money, changes, later: [...later.values()] };
+  if (!after) return rest;
   const ownerPaid = (order.ownerPaid || 0) - ownerBack + ownerMore;
   const day = new Date(after.date);
   const record: Purchase = {
@@ -221,9 +259,7 @@ export function fixPurchase(order: Purchase, after: NewPurchase | null, data: Fi
     date: after.date || order.date,
     items: lines.map(l => {
       const item = itemOf(l, data.products);
-      if (!item) return l;
-      const before = moved.get(item.id)?.before;
-      return { ...l, productId: item.id, was: before ? before.was : item.buyPrice };
+      return item ? kept.get(item.id)!.shift()! : l;
     }),
     itemCount: lines.length,
     total,
@@ -237,5 +273,5 @@ export function fixPurchase(order: Purchase, after: NewPurchase | null, data: Fi
     createdAt: after.date === order.date || isNaN(day.getTime()) ? order.createdAt : day.toISOString(),
     correctedAt: new Date(now).toISOString(),
   };
-  return { record, products, batches, suppliers, accounts, posts, money, changes };
+  return { record, ...rest };
 }

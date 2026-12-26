@@ -8,9 +8,12 @@ import { initialsOf } from "../utils/avatar";
 interface MessagingProps {
   lang: "en" | "bn";
   setScreen: (s: string) => void;
-  initialChatId?: string;
   onBack: () => void;
+  /** Opens this chat straight away: SUPPORT_CHAT, from Home's headphones. */
+  focusId?: number;
 }
+
+export const SUPPORT_CHAT = 1;
 
 interface Message {
   id: string;
@@ -43,6 +46,24 @@ interface Conversation {
   messages: Message[];
 }
 
+/** Whoever made the app. It has no phone number, so this chat stays inside the app. */
+const supportChat = (isBn: boolean): Conversation => ({
+  id: "support",
+  type: "other",
+  name: "HAID Support",
+  nameBn: "HAID Mmoa",
+  phone: "",
+  roleOrTag: "",
+  roleOrTagBn: "",
+  avatar: "H",
+  online: true,
+  unreadCount: 0,
+  lastMessage: isBn ? "Yɛbɛtumi aboa wo dɛn?" : "How can we help?",
+  lastMessageTime: "",
+  channel: "chat",
+  messages: [{ id: "h1", sender: "them", text: isBn ? "Yɛbɛtumi aboa wo dɛn?" : "How can we help?", time: "", status: "read", channel: "chat" }],
+});
+
 const defaultConversations: Conversation[] = [
   // 1. Customers
   {
@@ -70,18 +91,18 @@ const defaultConversations: Conversation[] = [
     type: "customer",
     name: "Abena Osei",
     nameBn: "Abena Osei",
-    phone: "055 987 6543",
+    phone: "055 892 1234",
     roleOrTag: "Due Customer",
     roleOrTagBn: "Otɔfo a Ɔde Ka (Due)",
     avatar: "AO",
     online: false,
     unreadCount: 0,
-    lastMessage: "I will clear the ₵ 1,450 balance via MTN MoMo by tomorrow.",
+    lastMessage: "I will clear the ₵1,200 balance via MTN MoMo by tomorrow.",
     lastMessageTime: "Yesterday",
     channel: "sms",
     messages: [
-      { id: "m11", sender: "me", text: "Dear Abena, your store ledger shows pending balance of ₵ 1,450.", time: "Yesterday, 3:00 PM", status: "read", channel: "sms", attachment: { type: "receipt", title: "Due Ledger Statement", amount: 1450 } },
-      { id: "m12", sender: "them", text: "Received it Kofi. I will clear the ₵ 1,450 balance via MTN MoMo by tomorrow.", time: "Yesterday, 3:20 PM", status: "read", channel: "sms" },
+      { id: "m11", sender: "me", text: "Dear Abena, your store ledger shows pending balance of ₵1,200.", time: "Yesterday, 3:00 PM", status: "read", channel: "sms", attachment: { type: "receipt", title: "Due Ledger Statement", amount: 1200 } },
+      { id: "m12", sender: "them", text: "Received it Kofi. I will clear the ₵1,200 balance via MTN MoMo by tomorrow.", time: "Yesterday, 3:20 PM", status: "read", channel: "sms" },
     ]
   },
   {
@@ -175,10 +196,10 @@ const defaultConversations: Conversation[] = [
     online: true,
     unreadCount: 0,
     lastMessage: "Rider is picking up 8 parcels from your outlet at 1:30 PM.",
-    lastMessageTime: "09:30 AM",
+    lastMessageTime: "9:30 AM",
     channel: "chat",
     messages: [
-      { id: "sf1", sender: "them", text: "Rider is picking up 8 parcels from your outlet at 1:30 PM.", time: "09:30 AM", status: "read", channel: "chat" }
+      { id: "sf1", sender: "them", text: "Rider is picking up 8 parcels from your outlet at 1:30 PM.", time: "9:30 AM", status: "read", channel: "chat" }
     ]
   }
 ];
@@ -187,7 +208,7 @@ const defaultConversations: Conversation[] = [
 export const unreadMessages = (read: string[]) =>
   defaultConversations.reduce((n, c) => n + (read.includes(c.id) ? 0 : c.unreadCount), 0);
 
-export default function Messaging({ lang, setScreen, onBack }: MessagingProps) {
+export default function Messaging({ lang, setScreen, onBack, focusId }: MessagingProps) {
   const { customers, suppliers, settings, ownShop, tNum, formatTaka, messagesRead, markMessagesRead } = useApp();
   const isBn = lang === "bn";
 
@@ -202,24 +223,27 @@ export default function Messaging({ lang, setScreen, onBack }: MessagingProps) {
       }));
 
   // A conversation opened on an earlier visit stays read
-  const [conversations, setConversations] = useKept<Conversation[]>("messages.chats", () =>
-    ownShop ? people() : defaultConversations.map(c => (messagesRead.includes(c.id) ? { ...c, unreadCount: 0 } : c))
-  );
+  const [conversations, setConversations] = useKept<Conversation[]>("messages.chats", () => [
+    ...(ownShop ? people() : defaultConversations.map(c => (messagesRead.includes(c.id) ? { ...c, unreadCount: 0 } : c))),
+    supportChat(isBn),
+  ]);
   const [activeTab, setActiveTab] = useKept<"all" | "customer" | "supplier" | "other">("messages.tab", "all");
-  const [activeConvId, setActiveConvId] = useKept<string>("messages.chat", () => conversations[0]?.id || "");
+  const [activeConvId, setActiveConvId] = useKept<string>("messages.chat", () => (focusId === SUPPORT_CHAT ? "support" : conversations[0].id));
   const [search, setSearch] = useKept("messages.search", "");
   const [inputText, setInputText] = useState("");
-  const [channel, setChannel] = useKept<"chat" | "whatsapp" | "sms">("messages.channel", () => conversations[0]?.channel || "whatsapp");
-  const [mobileChatOpen, setMobileChatOpen] = useKept("messages.open", false);
+  const [channel, setChannel] = useKept<"chat" | "whatsapp" | "sms">("messages.channel", () => (focusId === SUPPORT_CHAT ? "chat" : conversations[0].channel));
+  const [mobileChatOpen, setMobileChatOpen] = useKept("messages.open", focusId === SUPPORT_CHAT);
+  // Opened for this one chat, "back" leaves the page: the list was never seen
+  const only = focusId === SUPPORT_CHAT && activeConvId === "support";
   // Only a phone shows the chat instead of the list
-  useBack(mobileChatOpen && window.innerWidth < 640 ? 1 : 0, () => setMobileChatOpen(false));
+  useBack(mobileChatOpen && !only && window.innerWidth < 640 ? 1 : 0, () => setMobileChatOpen(false));
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const activeConv = conversations.find(c => c.id === activeConvId) || (conversations[0] as Conversation | undefined);
+  const activeConv = conversations.find(c => c.id === activeConvId) || conversations[0];
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [activeConv?.messages, mobileChatOpen]);
+  }, [activeConv.messages, mobileChatOpen]);
 
   const q = search.trim().toLowerCase();
   const filtered = conversations.filter(
@@ -231,7 +255,7 @@ export default function Messaging({ lang, setScreen, onBack }: MessagingProps) {
   // Customer record behind this chat (for the real amount owed)
   const digits = (p: string) => p.replace(/\D/g, "");
   const customer =
-    activeConv?.type === "customer"
+    activeConv.type === "customer"
       ? customers.find(c => c.name.toLowerCase() === activeConv.name.toLowerCase() || (c.phone && digits(c.phone) === digits(activeConv.phone)))
       : undefined;
 
@@ -245,7 +269,7 @@ export default function Messaging({ lang, setScreen, onBack }: MessagingProps) {
 
   const send = (textToSend?: string) => {
     const msg = (textToSend ?? inputText).trim();
-    if (!msg || !activeConv) return;
+    if (!msg) return;
     const time = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
     const newMsg: Message = { id: `msg-${Date.now()}`, sender: "me", text: msg, time, status: "sent", channel };
     setConversations(prev =>
@@ -260,10 +284,11 @@ export default function Messaging({ lang, setScreen, onBack }: MessagingProps) {
 
   const reminderText = () =>
     isBn
-      ? `${activeConv?.name}, nkaebɔ: wo ka wɔ ${settings.shopName} yɛ ${formatTaka(customer?.due || 0)}. Tua wɔ MTN MoMo so kɔ ${settings.phone}. Medaase!`
-      : `Hello ${activeConv?.name}, a friendly reminder that your balance at ${settings.shopName} is ${formatTaka(customer?.due || 0)}. You can pay by MTN MoMo to ${settings.phone}. Thank you!`;
+      ? `${activeConv.name}, nkaebɔ: wo ka wɔ ${settings.shopName} yɛ ${formatTaka(customer?.due || 0)}. Tua wɔ MTN MoMo so kɔ ${settings.phone}. Medaase!`
+      : `Hello ${activeConv.name}, a friendly reminder that your balance at ${settings.shopName} is ${formatTaka(customer?.due || 0)}. You can pay by MTN MoMo to ${settings.phone}. Thank you!`;
 
-  const quickReplies = [
+  // Ready answers are for customers and suppliers, not for support
+  const quickReplies = activeConv.id === "support" ? [] : [
     isBn ? "Wo ntɔdeɛ no ayɛ krado." : "Your order is ready.",
     isBn ? "Yɛanya wo sika no. Medaase!" : "Payment received. Thank you!",
     isBn ? "Nnoɔma foforɔ bɛba ɔkyena." : "New stock arrives tomorrow.",
@@ -343,10 +368,10 @@ export default function Messaging({ lang, setScreen, onBack }: MessagingProps) {
         </div>
 
         {/* ---------------- Chat ---------------- */}
-        {activeConv && <div className={`${mobileChatOpen ? "flex" : "hidden sm:flex"} flex-1 flex-col bg-nv-50 overflow-hidden`}>
+        <div className={`${mobileChatOpen ? "flex" : "hidden sm:flex"} flex-1 flex-col bg-nv-50 overflow-hidden`}>
           <div className="bg-white border-b border-nv-200 px-2 sm:px-5 h-14 sm:h-16 flex items-center gap-2 sm:gap-3 flex-shrink-0">
             <button
-              onClick={() => setMobileChatOpen(false)}
+              onClick={() => (only ? onBack() : setMobileChatOpen(false))}
               className="sm:hidden w-10 h-10 rounded-full flex items-center justify-center text-ink active:bg-nv-100 flex-shrink-0 cursor-pointer"
               aria-label={isBn ? "San kɔ akyi" : "Back to chats"}
             >
@@ -357,15 +382,17 @@ export default function Messaging({ lang, setScreen, onBack }: MessagingProps) {
             </span>
             <div className="min-w-0 flex-1">
               <div className="font-display font-bold text-sm sm:text-base text-ink truncate leading-tight">{isBn ? activeConv.nameBn : activeConv.name}</div>
-              <div className="text-xs text-ink/55 truncate">{activeConv.phone}</div>
+              {activeConv.phone ? <div className="text-xs text-ink/55 truncate">{activeConv.phone}</div> : null}
             </div>
-            <a
-              href={`tel:${activeConv.phone.replace(/\s/g, "")}`}
-              className="w-10 h-10 rounded-full border border-nv-200 hover:bg-nv-50 flex items-center justify-center text-ink flex-shrink-0"
-              aria-label={isBn ? "Frɛ" : "Call"}
-            >
-              <Phone size={16} />
-            </a>
+            {activeConv.phone ? (
+              <a
+                href={`tel:${activeConv.phone.replace(/\s/g, "")}`}
+                className="w-10 h-10 rounded-full border border-nv-200 hover:bg-nv-50 flex items-center justify-center text-ink flex-shrink-0"
+                aria-label={isBn ? "Frɛ" : "Call"}
+              >
+                <Phone size={16} />
+              </a>
+            ) : null}
           </div>
 
           <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-2.5">
@@ -397,7 +424,7 @@ export default function Messaging({ lang, setScreen, onBack }: MessagingProps) {
           </div>
 
           {/* Quick actions */}
-          <div className="px-3 sm:px-4 py-2 bg-white border-t border-nv-100 flex items-center gap-2 overflow-x-auto flex-shrink-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className={`${quickReplies.length ? "flex" : "hidden"} px-3 sm:px-4 py-2 bg-white border-t border-nv-100 items-center gap-2 overflow-x-auto flex-shrink-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}>
             {customer && customer.due > 0 && (
               <button onClick={() => send(reminderText())} className={chipMain}>
                 {isBn ? "Kae no ka" : "Send reminder"} <span className="num">{formatTaka(customer.due)}</span>
@@ -417,17 +444,19 @@ export default function Messaging({ lang, setScreen, onBack }: MessagingProps) {
 
           {/* Composer */}
           <div className="px-3 sm:px-4 pt-2 bg-white border-t border-nv-200 flex-shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2">
-            <UTabs
-              fit
-              className="-mx-3 px-4 sm:-mx-4"
-              items={[
-                { id: "chat", label: "App" },
-                { id: "whatsapp", label: "WhatsApp" },
-                { id: "sms", label: "SMS" },
-              ]}
-              value={channel}
-              onChange={setChannel}
-            />
+            {activeConv.phone ? (
+              <UTabs
+                fit
+                className="-mx-3 px-4 sm:-mx-4"
+                items={[
+                  { id: "chat", label: "App" },
+                  { id: "whatsapp", label: "WhatsApp" },
+                  { id: "sms", label: "SMS" },
+                ]}
+                value={channel}
+                onChange={setChannel}
+              />
+            ) : null}
             <form
               onSubmit={e => {
                 e.preventDefault();
@@ -451,7 +480,7 @@ export default function Messaging({ lang, setScreen, onBack }: MessagingProps) {
               </button>
             </form>
           </div>
-        </div>}
+        </div>
       </div>
     </div>
   );

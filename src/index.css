@@ -149,6 +149,11 @@ table td, table th { font-variant-numeric: tabular-nums; }
 .no-scrollbar, .scrollbar-none { scrollbar-width: none; -ms-overflow-style: none; }
 .no-scrollbar::-webkit-scrollbar, .scrollbar-none::-webkit-scrollbar { display: none; }
 
+/* Hints in empty fields. Tailwind mixes them from the text colour, which Chrome before 2024 draws as nothing. */
+@layer base {
+  ::placeholder { color: rgb(0 0 0 / 0.45); }
+}
+
 /* iOS Safari zooms the page into any field under 16px — keep inputs at 16px on phones. */
 @media (max-width: 639px) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: 16px; }

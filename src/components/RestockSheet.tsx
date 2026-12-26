@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { X, Search, ChevronRight, ArrowLeft, Minus, Plus } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useApp, Product } from "../context/AppContext";
 import { useBack } from "../context/Trail";
-import { calculateRestockAdvisory } from "../utils/erpCalculations";
+import { useBuyAdvice } from "../context/useBuyAdvice";
+import { lastCost } from "../utils/averageCost";
+import PlainSheet, { Field, Line, Part, Row, SearchLine, Stepper, Tap, Words, mainButton, rawAmount } from "./SheetKit";
 import BatchFields, { NO_BATCH, batchFits, batchOf } from "./BatchFields";
-import ProductThumb from "./ProductThumb";
+import { ListRow, Thumb } from "./PlainPage";
 
 interface RestockSheetProps {
   isOpen: boolean;
@@ -59,7 +61,7 @@ const normalize = (v?: string) => (v || "").toLowerCase().replace(/[^a-z0-9]/g, 
  * Stock page's other sheet.
  */
 export default function RestockSheet({ isOpen, onClose, lang, onNewItem }: RestockSheetProps) {
-  const { products, sales, purchases, suppliers, accounts, adjustStock, addPurchase, askIfShort, tNum, formatTaka } = useApp();
+  const { products, purchases, suppliers, accounts, adjustStock, addPurchase, askIfShort, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [productId, setProductId] = useState<number | null>(null);
@@ -75,6 +77,7 @@ export default function RestockSheet({ isOpen, onClose, lang, onNewItem }: Resto
   const [editingMoney, setEditingMoney] = useState(false);
   // What Add was missing when it opened the money details
   const [moneyNeed, setMoneyNeed] = useState<"cost" | "supplier" | null>(null);
+  const [pickingSupplier, setPickingSupplier] = useState(false);
   const [batch, setBatch] = useState(NO_BATCH);
   // The stock bar is dragged to set how many came; while a drag lasts its scale stays put
   const barRef = useRef<HTMLDivElement>(null);
@@ -88,7 +91,8 @@ export default function RestockSheet({ isOpen, onClose, lang, onNewItem }: Resto
   const product = goods.find(p => p.id === productId) || null;
 
   // The restock advice for every item: how long its stock lasts and how many to buy
-  const advice = useMemo(() => new Map(calculateRestockAdvisory({ products: goods, sales }).map(a => [a.productId, a])), [goods, sales]);
+  const { all } = useBuyAdvice();
+  const advice = useMemo(() => new Map(all.map(a => [a.productId, a])), [all]);
   const isLow = (p: Product) => {
     const tier = advice.get(p.id)?.tier;
     return tier === "urgent" || tier === "soon";
@@ -111,7 +115,8 @@ export default function RestockSheet({ isOpen, onClose, lang, onNewItem }: Resto
     setQty(String(suggestion > 0 ? suggestion : defaultQty(p)));
     setCustomQty(false);
     setBatch(NO_BATCH);
-    setCost(p.buyPrice > 0 ? String(p.buyPrice) : "");
+    // It will cost what it cost the last time
+    setCost(rawAmount(lastCost(p, p.buyPrice, purchases)));
     setSupplier(lastSupplierFor(p));
     setPayFrom(accounts.find(a => a.id === "cash")?.id || accounts[0]?.id || CREDIT);
     setEditingMoney(false);
@@ -128,17 +133,8 @@ export default function RestockSheet({ isOpen, onClose, lang, onNewItem }: Resto
     setReason("purchase");
     setEditingMoney(false);
     setMoneyNeed(null);
+    setPickingSupplier(false);
   }, [isOpen]);
-
-  // Escape closes the sheet
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [isOpen, onClose]);
 
   const back = () => {
     if (editingMoney) {
@@ -149,7 +145,8 @@ export default function RestockSheet({ isOpen, onClose, lang, onNewItem }: Resto
     }
   };
 
-  useBack(!isOpen ? 0 : editingMoney ? 3 : product ? 2 : 1, product ? back : onClose);
+  // From the item back to the list; the sheet itself knows its first and its last step
+  useBack(isOpen && product && !editingMoney ? 1 : 0, back);
 
   if (!isOpen) return null;
 
@@ -164,27 +161,23 @@ export default function RestockSheet({ isOpen, onClose, lang, onNewItem }: Resto
   const itemRow = (p: Product) => {
     const days = advice.get(p.id)?.daysLeft;
     return (
-      <button
+      <ListRow
         key={p.id}
-        type="button"
+        tight
+        leads
+        pic={<Thumb src={p.image} size={40} />}
+        name={isBn ? p.nameBn : p.name}
+        sub={
+          p.stock <= 0
+            ? isBn ? "Asa" : "Out of stock"
+            : `${fmt(p.stock)} ${isBn ? "aka" : "left"}${
+                isLow(p) && days !== null && days !== undefined
+                  ? ` · ${days === 0 ? (isBn ? "ɛbɛsa ɛnnɛ" : "runs out today") : lastsText(days)}`
+                  : ` · ${p.category}`
+              }`
+        }
         onClick={() => choose(p)}
-        className="w-full min-h-14 py-2 flex items-center gap-3 border-b border-nv-100 text-left cursor-pointer active:bg-nv-50"
-      >
-        <ProductThumb src={p.image} alt={p.name} className="w-10 h-10 rounded-[10px] object-contain bg-white p-1 border border-nv-200 flex-shrink-0" sizeClass="text-xl" />
-        <span className="flex-1 min-w-0">
-          <span className="block text-[15px] text-ink truncate">{isBn ? p.nameBn : p.name}</span>
-          <span className="num block text-[13px] text-ink/55 truncate mt-0.5">
-            {p.stock <= 0
-              ? isBn ? "Asa" : "Out of stock"
-              : `${fmt(p.stock)} ${isBn ? "aka" : "left"}${
-                  isLow(p) && days !== null && days !== undefined
-                    ? ` · ${days === 0 ? (isBn ? "ɛbɛsa ɛnnɛ" : "runs out today") : lastsText(days)}`
-                    : ` · ${p.category}`
-                }`}
-          </span>
-        </span>
-        <ChevronRight size={15} className="text-ink/30 flex-shrink-0" />
-      </button>
+      />
     );
   };
 
@@ -297,194 +290,116 @@ export default function RestockSheet({ isOpen, onClose, lang, onNewItem }: Resto
 
   const title = editingMoney ? (isBn ? "Akatua" : "Payment") : isBn ? "San fa ka ho" : "Restock";
 
+  const footer = !product ? null : editingMoney ? (
+    <button type="button" onClick={back} className={mainButton}>
+      {isBn ? "Ɛyɛ" : "Done"}
+    </button>
+  ) : (
+    <button type="button" onClick={confirm} disabled={amount <= 0 || !batchFits(batch)} className={mainButton}>
+      {amount > 0 ? (isBn ? `Fa ${countText(amount)} ka ho` : `Add ${countText(amount)}`) : isBn ? "Ka dodoɔ" : "Enter a quantity"}
+    </button>
+  );
+
   return (
-    <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-4 bg-black/50 backdrop-blur-xs" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={isBn ? "San fa ka ho" : "Restock"}
-        onClick={e => e.stopPropagation()}
-        className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[94vh] sm:max-h-[88vh] pb-[env(safe-area-inset-bottom)]"
-      >
-        {/* Grabber (phone) */}
-        <div className="sm:hidden flex justify-center pt-2.5">
-          <span className="w-9 h-1 rounded-full bg-nv-200" />
-        </div>
-
-        {/* Header */}
-        <div className="flex items-center gap-2 px-5 pt-3.5 sm:pt-5 pb-1">
-          {editingMoney && (
-            <button
-              type="button"
-              onClick={back}
-              aria-label={isBn ? "San kɔ" : "Back"}
-              className="w-8 h-8 -ml-1.5 rounded-full flex items-center justify-center text-ink hover:bg-nv-100 cursor-pointer flex-shrink-0"
-            >
-              <ArrowLeft size={18} />
-            </button>
-          )}
-          <h2 className="flex-1 min-w-0 text-lg font-semibold text-ink truncate">{title}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={isBn ? "To mu" : "Close"}
-            className="w-8 h-8 rounded-full bg-nv-100 hover:bg-nv-200 flex items-center justify-center text-ink cursor-pointer flex-shrink-0"
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        {!product ? (
-          /* ---------- Which item came: search, then the list ---------- */
-          <>
-            <div className="px-5 pt-3 pb-2">
-              <div className="relative">
-                <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/45" />
-                <input
-                  value={query}
-                  onChange={e => setQuery(e.target.value)}
-                  aria-label={isBn ? "Hwehwɛ adeɛ" : "Search items"}
-                  placeholder={isBn ? "Hwehwɛ din, SKU anaa barcode" : "Search name, SKU or barcode"}
-                  className="w-full h-11 pl-10 pr-3 bg-white border border-nv-200 rounded-xl text-[15px] text-ink focus:border-em-600 focus:outline-hidden"
-                />
-              </div>
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      title={title}
+      page={!product ? "items" : editingMoney ? "money" : "item"}
+      onBack={editingMoney ? back : undefined}
+      depth={editingMoney ? 3 : 1}
+      footer={footer}
+      list={
+        pickingSupplier
+          ? {
+              title: isBn ? "Agorɔfoɔ" : "Supplier",
+              value: supplier,
+              items: suppliers.map(s => ({ id: s.name, label: s.name })),
+              onPick: name => {
+                setSupplier(name);
+                setMoneyNeed(null);
+                setPickingSupplier(false);
+              },
+              onNew: name => {
+                setSupplier(name);
+                setMoneyNeed(null);
+                setPickingSupplier(false);
+              },
+            }
+          : null
+      }
+      onPickClose={() => setPickingSupplier(false)}
+    >
+      {!product ? (
+        /* ---------- Which item came: search, then the list ---------- */
+        <>
+          <SearchLine isBn={isBn} value={query} onChange={setQuery} placeholder={isBn ? "Hwehwɛ din, SKU anaa barcode" : "Search name, SKU or barcode"} />
+          {matching.length === 0 ? (
+            <div className="py-12 text-center text-sm text-ink/55">
+              {isBn ? "Biribiara nni hɔ" : "No items found"}
+              {onNewItem && query.trim() ? (
+                <button type="button" onClick={() => onNewItem(query.trim())} className="block mx-auto mt-3 max-w-full truncate text-[15px] font-medium text-em-700 hover:text-em-800 cursor-pointer">
+                  + {query.trim()}
+                </button>
+              ) : null}
             </div>
-            <div className="flex-1 overflow-y-auto px-5 pb-4">
-              {matching.length === 0 ? (
-                <div className="py-12 text-center text-sm text-ink/55">
-                  {isBn ? "Biribiara nni hɔ." : "No items match your search."}
-                  {onNewItem && query.trim() ? (
-                    <button type="button" onClick={() => onNewItem(query.trim())} className="block mx-auto mt-3 max-w-full truncate text-[15px] font-medium text-em-700 hover:text-em-800 cursor-pointer">
-                      + {query.trim()}
-                    </button>
-                  ) : null}
-                </div>
-              ) : (
+          ) : (
+            <>
+              {low.length > 0 && (
                 <>
-                  {low.length > 0 && (
-                    <>
-                      <div className="pt-2 pb-1.5 text-[13px] font-medium text-ink/55">{isBn ? "Ɛreyɛ asa" : "Running low"}</div>
-                      <div className="border-t border-nv-100">{low.map(itemRow)}</div>
-                    </>
-                  )}
-                  {rest.length > 0 && (
-                    <>
-                      <div className="pt-4 pb-1.5 text-[13px] font-medium text-ink/55">{isBn ? "Nneɛma nyinaa" : "All items"}</div>
-                      <div className="border-t border-nv-100">{rest.map(itemRow)}</div>
-                    </>
-                  )}
+                  <Part>{isBn ? "Ɛreyɛ asa" : "Running low"}</Part>
+                  {low.map(itemRow)}
                 </>
               )}
-            </div>
-          </>
-        ) : editingMoney ? (
-          /* ---------- Payment: what each one cost, who it came from, where the money came from ---------- */
-          <>
-            <div className="flex-1 overflow-y-auto px-5 pt-3 pb-4 space-y-5">
-              {moneyNeed && (
-                <p className="text-sm text-ink" role="alert">
-                  {moneyNeed === "cost" ? (isBn ? "Ka deɛ baako biara boɔ." : "Add what each one cost.") : isBn ? "Ka baabi a efiri bae." : "Add who it came from."}
-                </p>
+              {rest.length > 0 && (
+                <>
+                  <Part>{isBn ? "Nneɛma nyinaa" : "All items"}</Part>
+                  {rest.map(itemRow)}
+                </>
               )}
-              <div>
-                <label htmlFor="restock-cost" className="block text-[13px] text-ink/55 mb-1.5">
-                  {isBn ? "Baako biara boɔ" : "Cost each"}
-                </label>
-                <div className="flex items-center h-11 px-3 border border-nv-200 rounded-xl focus-within:border-em-600">
-                  <span className="text-[15px] text-ink/55 mr-1" aria-hidden>
-                    ₵
-                  </span>
-                  <input
-                    id="restock-cost"
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="any"
-                    value={cost}
-                    onChange={e => {
-                      setCost(e.target.value);
-                      setMoneyNeed(null);
-                    }}
-                    className="num flex-1 min-w-0 bg-transparent text-[15px] text-ink outline-none"
-                  />
-                </div>
-                <div className="num text-[13px] text-ink/55 mt-1.5">
-                  {countText(amount)} · {formatTaka(total)}
-                </div>
-              </div>
-              <div>
-                <label htmlFor="restock-supplier" className="block text-[13px] text-ink/55 mb-1.5">
-                  {isBn ? "Agorɔfoɔ" : "Supplier"}
-                </label>
-                <input
-                  id="restock-supplier"
-                  list="restock-suppliers"
-                  value={supplier}
-                  onChange={e => {
-                    setSupplier(e.target.value);
-                    setMoneyNeed(null);
-                  }}
-                  placeholder={isBn ? "Paw anaa kyerɛw din" : "Pick or type a name"}
-                  className="w-full h-11 px-3 border border-nv-200 rounded-xl text-[15px] text-ink focus:border-em-600 focus:outline-hidden"
-                />
-                <datalist id="restock-suppliers">
-                  {suppliers.map(s => (
-                    <option key={s.id} value={s.name} />
-                  ))}
-                </datalist>
-              </div>
-              <div>
-                <div className="text-[13px] text-ink/55 mb-1.5">{isBn ? "Wotuaa firii" : "Paid from"}</div>
-                <div className="border-t border-nv-100" role="radiogroup" aria-label={isBn ? "Wotuaa firii" : "Paid from"}>
-                  {[
-                    ...accounts.map(a => ({ id: a.id, name: accountName(a), note: formatTaka(a.balance) })),
-                    { id: CREDIT, name: isBn ? "Bosea" : "On credit", note: isBn ? "tua akyire" : "pay later" },
-                  ].map(o => (
-                    <button
-                      key={o.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={payFrom === o.id}
-                      onClick={() => setPayFrom(o.id)}
-                      className="w-full min-h-12 py-2.5 flex items-center gap-3 border-b border-nv-100 text-left cursor-pointer"
-                    >
-                      <span
-                        className={`w-[18px] h-[18px] rounded-full border flex items-center justify-center flex-shrink-0 ${payFrom === o.id ? "border-em-700" : "border-nv-300"}`}
-                        aria-hidden
-                      >
-                        {payFrom === o.id && <span className="w-2.5 h-2.5 rounded-full bg-em-700" />}
-                      </span>
-                      <span className="flex-1 min-w-0 truncate text-[15px] text-ink">{o.name}</span>
-                      <span className="num text-[13px] text-ink/55 whitespace-nowrap">{o.note}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="px-5 pt-1 pb-5">
-              <button
-                type="button"
-                onClick={back}
-                className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-[15px] font-medium cursor-pointer"
-              >
-                {isBn ? "Ɛyɛ" : "Done"}
-              </button>
-            </div>
-          </>
-        ) : (
-          /* ---------- How many came: the stock level first ---------- */
-          <>
-            <div className="flex-1 overflow-y-auto px-5 pt-3 pb-1 space-y-3.5">
+            </>
+          )}
+        </>
+      ) : editingMoney ? (
+        /* ---------- Payment: what each one cost, who it came from, where the money came from ---------- */
+        <>
+          {moneyNeed && (
+            <p className="pb-1 text-sm text-ink" role="alert">
+              {moneyNeed === "cost" ? (isBn ? "Ka deɛ baako biara boɔ." : "Add what each one cost.") : isBn ? "Ka baabi a efiri bae." : "Add who it came from."}
+            </p>
+          )}
+          <Field
+            label={isBn ? "Baako biara boɔ" : "Cost each"}
+            money
+            value={cost}
+            onChange={raw => {
+              setCost(raw);
+              setMoneyNeed(null);
+            }}
+          />
+          <Row label={countText(amount)}>{formatTaka(total)}</Row>
+          <Row label={isBn ? "Agorɔfoɔ" : "Supplier"} onClick={() => setPickingSupplier(true)}>
+            {supplier.trim() || <span className="text-ink/35">{isBn ? "Paw anaa kyerɛw din" : "Pick or type a name"}</span>}
+          </Row>
+          <Part>{isBn ? "Wotuaa firii" : "Paid from"}</Part>
+          {accounts.map(a => (
+            <Tap key={a.id} label={accountName(a)} value={<span className="text-sm text-ink/55">{formatTaka(a.balance)}</span>} on={payFrom === a.id} onClick={() => setPayFrom(a.id)} />
+          ))}
+          <Tap
+            label={isBn ? "Bosea" : "On credit"}
+            value={<span className="text-sm text-ink/55">{isBn ? "tua akyire" : "pay later"}</span>}
+            on={payFrom === CREDIT}
+            end
+            onClick={() => setPayFrom(CREDIT)}
+          />
+        </>
+      ) : (
+        /* ---------- How many came: the stock level first ---------- */
+        <div className="space-y-3.5">
               {/* The item */}
               <div className="flex items-center gap-3">
-                <ProductThumb
-                  src={product.image}
-                  alt={product.name}
-                  className="w-10 h-10 rounded-[10px] object-contain bg-white p-1 border border-nv-200 flex-shrink-0"
-                  sizeClass="text-xl"
-                />
-                <div className="flex-1 min-w-0 text-[15px] font-medium text-ink truncate">{isBn ? product.nameBn : product.name}</div>
+                <Thumb src={product.image} size={40} />
+                <div className="flex-1 min-w-0 text-[15px] text-ink truncate">{isBn ? product.nameBn : product.name}</div>
                 <button type="button" onClick={back} className="text-[13px] font-medium text-em-700 hover:text-em-800 cursor-pointer flex-shrink-0">
                   {isBn ? "Sesa" : "Change"}
                 </button>
@@ -561,66 +476,22 @@ export default function RestockSheet({ isOpen, onClose, lang, onNewItem }: Resto
               </div>
 
               {/* How many came: three quick amounts, or Other to type it */}
-              <div className="grid grid-cols-4 gap-1.5" role="group" aria-label={isBn ? "Dodoɔ a aba" : "How many came"}>
-                {quick.map(v => (
-                  <button
-                    key={v}
-                    type="button"
-                    aria-pressed={!customQty && amount === v}
-                    onClick={() => {
-                      setQty(String(v));
-                      setCustomQty(false);
-                    }}
-                    className={`h-[30px] px-1 rounded-full border text-[13px] truncate cursor-pointer ${
-                      !customQty && amount === v ? "border-ink text-ink font-medium" : "border-nv-200 text-ink/70 hover:bg-nv-50"
-                    }`}
-                  >
-                    {countText(v)}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  aria-pressed={customQty}
-                  onClick={() => setCustomQty(true)}
-                  className={`h-[30px] px-1 rounded-full border text-[13px] truncate cursor-pointer ${
-                    customQty ? "border-ink text-ink font-medium" : "border-nv-200 text-ink/70 hover:bg-nv-50"
-                  }`}
-                >
-                  {isBn ? "Foforɔ" : "Other"}
-                </button>
+              <div>
+                <Words
+                  fit
+                  items={[...quick.map(v => ({ id: String(v), label: countText(v) })), { id: "other", label: isBn ? "Foforɔ" : "Other" }]}
+                  value={customQty ? "other" : quick.includes(amount) ? String(amount) : null}
+                  onChange={id => {
+                    if (id !== "other") setQty(id);
+                    setCustomQty(id === "other");
+                  }}
+                />
+                {customQty && (
+                  <Line label={isBn ? "Dodoɔ a aba" : "How many came"}>
+                    <Stepper value={qty || "0"} onChange={setQty} name={isBn ? "Dodoɔ a aba" : "How many came"} autoFocus />
+                  </Line>
+                )}
               </div>
-              {customQty && (
-                <div className="flex items-center h-12 border border-nv-200 rounded-xl overflow-hidden focus-within:border-em-600">
-                  <button
-                    type="button"
-                    onClick={() => setQty(String(Math.max(0, amount - 1)))}
-                    aria-label={isBn ? "Te so" : "Less"}
-                    className="w-12 h-full flex items-center justify-center text-ink active:bg-nv-100 cursor-pointer flex-shrink-0"
-                  >
-                    <Minus size={18} />
-                  </button>
-                  <input
-                    aria-label={isBn ? "Dodoɔ a aba" : "How many came"}
-                    type="number"
-                    inputMode="numeric"
-                    min="1"
-                    value={qty}
-                    onChange={e => setQty(e.target.value)}
-                    placeholder="0"
-                    autoFocus
-                    style={{ fontSize: 20 }}
-                    className="num flex-1 min-w-0 h-full bg-transparent text-center font-medium text-ink outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setQty(String(amount + 1))}
-                    aria-label={isBn ? "Ka ho" : "More"}
-                    className="w-12 h-full flex items-center justify-center text-ink active:bg-nv-100 cursor-pointer flex-shrink-0"
-                  >
-                    <Plus size={18} />
-                  </button>
-                </div>
-              )}
 
               {/* A delivery's money in one line, filled in from last time; tap to change it */}
               {isDelivery && (
@@ -630,7 +501,7 @@ export default function RestockSheet({ isOpen, onClose, lang, onNewItem }: Resto
                     setMoneyNeed(null);
                     setEditingMoney(true);
                   }}
-                  className="w-full flex items-center gap-3 py-3 border-y border-nv-100 text-left cursor-pointer"
+                  className="w-full flex items-center gap-3 pb-3 border-b border-nv-100 text-left cursor-pointer"
                 >
                   <span className="flex-1 min-w-0">
                     <span className="num block text-[15px] text-ink truncate">
@@ -653,40 +524,13 @@ export default function RestockSheet({ isOpen, onClose, lang, onNewItem }: Resto
                 </button>
               )}
 
-              <BatchFields key={product.id} value={batch} onChange={setBatch} isBn={isBn} />
-
-              {/* Why the stock goes up */}
-              <div className="flex gap-0.5 p-[3px] bg-nv-100 rounded-[10px]" role="radiogroup" aria-label={isBn ? "Adeɛ a enti" : "Reason"}>
-                {REASONS.map(r => (
-                  <button
-                    key={r.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={reason === r.id}
-                    onClick={() => setReason(r.id)}
-                    className={`flex-1 min-w-0 truncate py-1.5 rounded-lg text-[13px] cursor-pointer ${
-                      reason === r.id ? "bg-white text-ink font-medium shadow-xs" : "text-ink/60"
-                    }`}
-                  >
-                    {isBn ? r.labelBn : r.label}
-                  </button>
-                ))}
+              <div>
+                <BatchFields key={product.id} value={batch} onChange={setBatch} isBn={isBn} />
+                {/* Why the stock goes up */}
+                <Words fit items={REASONS.map(r => ({ id: r.id, label: isBn ? r.labelBn : r.label }))} value={reason} onChange={setReason} />
               </div>
-            </div>
-
-            <div className="px-5 pt-3.5 pb-5">
-              <button
-                type="button"
-                onClick={confirm}
-                disabled={amount <= 0 || !batchFits(batch)}
-                className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-[15px] font-medium cursor-pointer disabled:cursor-not-allowed"
-              >
-                {amount > 0 ? (isBn ? `Fa ${countText(amount)} ka ho` : `Add ${countText(amount)}`) : isBn ? "Ka dodoɔ" : "Enter a quantity"}
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+        </div>
+      )}
+    </PlainSheet>
   );
 }

@@ -3,10 +3,9 @@ import { ArrowLeftRight, ChevronRight, Plus } from "lucide-react";
 import { isReturn, useApp, type Sale } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import AddShopSheet from "../components/AddShopSheet";
-import CustomPeriodSheet, { daysText } from "../components/CustomPeriodSheet";
-import { lastDays, periodRange, type Period } from "../components/PeriodSheet";
-import PlainPage, { BarRow, UTabs, plain } from "../components/PlainPage";
+import PlainPage, { BarRow, plain } from "../components/PlainPage";
 import SendStockSheet from "../components/SendStockSheet";
+import SpanTabs, { spanRange, startWith, type SpanChoice } from "../components/SpanTabs";
 import { syncOthers } from "../sync/cloud";
 import { readRecords } from "../sync/engine";
 import { getSession } from "../utils/auth";
@@ -14,16 +13,12 @@ import { inRange, recordTime } from "../utils/erpCalculations";
 import { nameOfShop, shopsFor } from "../utils/shops";
 import { openShop, openShopId, recordsOf } from "../utils/shopStore";
 
-type Span = "day" | "week" | "month" | "custom";
-
 /** All the owner's shops on this phone: what each sold, one tap to open another, a new one, and stock from one to another. */
 export default function Shops({ lang, setScreen }: { lang: "en" | "bn"; setScreen: (s: string) => void }) {
   const { sales, settings, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
   const here = openShopId();
-  const [span, setSpan] = useKept<Span>("shops.span", "day");
-  const [custom, setCustom] = useKept<Period>("shops.days", () => lastDays(7));
-  const [picking, setPicking] = useState(false);
+  const [choice, setChoice] = useKept<SpanChoice>("shops.span", () => startWith("day"));
   const [sheet, setSheet] = useState<"add" | "send" | null>(null);
   /** Goes up when the records of the other shops may be newer than what is on the page. */
   const [news, setNews] = useState(0);
@@ -45,16 +40,15 @@ export default function Shops({ lang, setScreen }: { lang: "en" | "bn"; setScree
       })),
     [news, here, sales, settings.shopName]
   );
-  const days = span === "custom" ? custom : lastDays(span === "day" ? 1 : span === "week" ? 7 : 30);
   const rows = useMemo(() => {
-    const range = periodRange(days);
+    const range = spanRange(choice);
     return shops
       .map(s => {
         const mine = s.sales.filter(x => inRange(recordTime(x), range));
         return { ...s, total: mine.reduce((sum, x) => sum + x.grandTotal, 0), count: mine.filter(x => !isReturn(x)).length };
       })
       .sort((a, b) => b.total - a.total);
-  }, [shops, days.from, days.to]);
+  }, [shops, choice]);
   const total = rows.reduce((sum, r) => sum + r.total, 0);
   const most = Math.max(1, ...rows.map(r => r.total));
   const salesWord = (n: number) => (isBn ? `Tɔn ${tNum(n)}` : `${tNum(n)} ${n === 1 ? "sale" : "sales"}`);
@@ -70,18 +64,7 @@ export default function Shops({ lang, setScreen }: { lang: "en" | "bn"; setScree
 
   return (
     <PlainPage>
-      <UTabs
-        fit
-        className={plain.edge}
-        items={[
-          { id: "day", label: isBn ? "Ɛnnɛ" : "Today" },
-          { id: "week", label: isBn ? "Dapɛn" : "Week" },
-          { id: "month", label: isBn ? "Bosome" : "Month" },
-          { id: "custom", label: span === "custom" ? daysText(custom, isBn) : "Custom" },
-        ]}
-        value={span}
-        onChange={id => (id === "custom" ? setPicking(true) : setSpan(id))}
-      />
+      <SpanTabs isBn={isBn} value={choice} onChange={setChoice} />
       <div>
         <div className="flex items-baseline justify-between gap-3">
           <span className={plain.label}>{isBn ? "Dukan nyinaa tɔn" : "Sales, all shops"}</span>
@@ -125,18 +108,6 @@ export default function Shops({ lang, setScreen }: { lang: "en" | "bn"; setScree
         </button>
       </div>
 
-      {picking && (
-        <CustomPeriodSheet
-          isBn={isBn}
-          value={custom}
-          onShow={p => {
-            setCustom(p);
-            setSpan("custom");
-            setPicking(false);
-          }}
-          onClose={() => setPicking(false)}
-        />
-      )}
       {sheet === "send" && <SendStockSheet isBn={isBn} shops={rows.filter(r => r.id !== here)} onClose={() => setSheet(null)} />}
       {sheet === "add" && (
         <AddShopSheet

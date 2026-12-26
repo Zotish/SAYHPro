@@ -45,11 +45,13 @@ import Farm from "./screens/Farm";
 import LimitAlertPopup from "./components/LimitAlertPopup";
 import ShortMoneySheet from "./components/ShortMoneySheet";
 import PWAInstallPrompt from "./components/PWAInstallPrompt";
-import SellPopups from "./components/SellPopups";
 import Shops from "./screens/Shops";
 import { clearSession, getLastPhone, getSession, localGhPhone, rememberAccount, setSession } from "./utils/auth";
 import { mayOpen, seesShopHome } from "./utils/rights";
 import { shopsFor, startShop } from "./utils/shops";
+import { RECOVERY_NOTE } from "./utils/cloudWords";
+import { newId } from "./utils/ids";
+import { isOwnersPhone } from "./sync/cloud";
 import { openShop, openShopId, openShopKey, watchOpenShop } from "./utils/shopStore";
 
 type AppState = "login" | "onboarding" | "app";
@@ -137,7 +139,7 @@ function MainApp() {
     return () => document.removeEventListener("visibilitychange", onSwitch);
   }, [settings.staffLogin, user, lock]);
 
-  /** `focus`: one customer or supplier the page should open straight away */
+  /** `focus`: one customer, supplier or chat the page should open straight away */
   const setScreen = (s: string, focus?: number) => {
     if (!opens(s)) toast({ type: "info", title: lang === "bn" ? "Wo nni ho kwan" : "Only the owner can open this" });
     else openPage(s as Screen, focus);
@@ -182,7 +184,10 @@ function MainApp() {
         lang={lang}
         setLang={setLang}
         phone={signupPhone ? localGhPhone(signupPhone) : undefined}
-        onComplete={(shop, demo) => signIn(signupPhone, startShop(shop, signupPhone, demo))}
+        onComplete={(shop, demo) => {
+          const told = isOwnersPhone(signupPhone) ? { notifications: [{ ...RECOVERY_NOTE, id: newId(), at: new Date().toISOString(), read: false }] } : {};
+          signIn(signupPhone, startShop(shop, signupPhone, demo, told));
+        }}
       />
     );
   }
@@ -228,12 +233,11 @@ function MainApp() {
       case "pos":
       case "sales":
         return (
-          <SellPopups>
-            <POS lang={lang} setScreen={setScreen} onBack={goBack} />
-          </SellPopups>
+          <POS lang={lang} setScreen={setScreen} onBack={goBack} />
         );
-      case "products":
       case "addproduct":
+        return <Inventory lang={lang} onBack={goBack} adding />;
+      case "products":
       case "inventory":
         return <Inventory lang={lang} onBack={goBack} />;
       case "dues":
@@ -257,7 +261,7 @@ function MainApp() {
       case "profitloss":
         return <Reports lang={lang} showPL setScreen={setScreen} onBack={goBack} />;
       case "settings":
-        return <Settings lang={lang} setLang={setLang} setScreen={setScreen} onLogout={logout} />;
+        return <Settings lang={lang} setLang={setLang} setScreen={setScreen} onLogout={logout} focusId={here.focus} />;
       case "employees":
         return <Employees lang={lang} onBack={goBack} />;
       case "shops":
@@ -277,7 +281,7 @@ function MainApp() {
       case "alerts":
         return <MonitoringAlerts lang={lang} setScreen={setScreen} onBack={goBack} />;
       case "messages":
-        return <Messaging lang={lang} setScreen={setScreen} onBack={goBack} />;
+        return <Messaging lang={lang} setScreen={setScreen} onBack={goBack} focusId={here.focus} />;
       case "advisory":
         return <BuyAdvisory lang={lang} setScreen={setScreen} onBack={goBack} />;
       case "stockvelocity":
@@ -312,7 +316,7 @@ function MainApp() {
     <>
       <StopProvider value={{ kept: here.kept, openView }}>{renderBody()}</StopProvider>
       <ToastProvider lang={lang} />
-      {appState === "app" && user?.rights.includes("reports") && <LimitAlertPopup setScreen={setScreen} />}
+      {appState === "app" && screenRaw !== "storefront" && user?.rights.includes("reports") && <LimitAlertPopup setScreen={setScreen} />}
       {appState === "app" && <ShortMoneySheet />}
       {appState === "app" && screenRaw !== "storefront" && <PWAInstallPrompt lang={lang} />}
     </>

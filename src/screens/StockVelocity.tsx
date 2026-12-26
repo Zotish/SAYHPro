@@ -7,7 +7,7 @@ import PeriodTabs, { type PeriodChoice } from "../components/PeriodTabs";
 import PlainPage, { CutBar, Figure, HBar, Legend, Thumb, plain } from "../components/PlainPage";
 import { periodRange } from "../components/PeriodSheet";
 import { daysInRange } from "../components/DateRangeCalendar";
-import BottomSheet from "../components/BottomSheet";
+import PlainSheet, { Hero, Row, mainButton } from "../components/SheetKit";
 import TitleBar from "../components/TitleBar";
 
 interface StockVelocityProps {
@@ -43,11 +43,11 @@ export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
     () =>
       calculateStockMovements({
         products,
-        sales: periodSales,
+        sales,
         periodDays: activePeriodDays,
-        referenceDate: picked ? new Date(picked.end) : undefined,
+        referenceDate: picked ? new Date(picked.end - 1) : undefined,
       }).sort((a, b) => b.quantitySold - a.quantitySold || a.productName.localeCompare(b.productName)),
-    [products, periodSales, activePeriodDays, picked]
+    [products, sales, activePeriodDays, picked]
   );
 
   const q = search.toLowerCase().trim();
@@ -120,13 +120,6 @@ export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
   const barMax = Math.max(1, ...openBars.map(b => b.qty));
   const barStep = activePeriodDays <= 14 ? (isBn ? "Da biara" : "Per day") : activePeriodDays <= 120 ? (isBn ? "Dapɛn biara" : "Per week") : isBn ? "Bosome biara" : "Per month";
 
-  const line = (l: string, v: string, tone = "text-ink") => (
-    <div className="flex items-baseline justify-between gap-3 py-2.5">
-      <span className="text-sm text-ink/60">{l}</span>
-      <span className={`num text-sm font-semibold text-right ${tone}`}>{v}</span>
-    </div>
-  );
-
   return (
     <PlainPage>
       <TitleBar>{searchIcon}</TitleBar>
@@ -139,8 +132,8 @@ export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
         onChange={setPeriod}
         options={[
           { days: 7, label: "Week", labelBn: "Dapɛn" },
-          { days: 30, label: "Month", labelBn: "Bosome" },
-          { days: 90, label: "3 Months", labelBn: "Bosome 3" },
+          { days: 30, label: "30 Days", labelBn: "Nna 30" },
+          { days: 90, label: "90 Days", labelBn: "Nna 90" },
         ]}
       />
 
@@ -207,81 +200,70 @@ export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
         )}
       </section>
 
-      <BottomSheet
-        open={!!open}
-        onClose={() => setOpenId(null)}
-        title={open ? nameOf(open.productName, open.productNameBn) : ""}
-        footer={
-          open && open.status === "Fast Moving" ? (
-            <button
-              onClick={() => setScreen("advisory")}
-              className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-sm font-bold cursor-pointer"
-            >
-              {isBn ? "Hwɛ deɛ wobɛtɔ" : "See what to buy"}
-            </button>
-          ) : null
-        }
-      >
-        {open && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 divide-x divide-nv-100 rounded-2xl border border-nv-200">
-              <div className="p-4">
-                <div className="text-xs text-ink/55">{isBn ? "Wɔatɔn" : "Sold"}</div>
-                <div className="num text-xl font-bold text-ink mt-1">
-                  {tNum(r1(open.quantitySold))} <span className="text-sm font-medium text-ink/50">{open.unit}</span>
-                </div>
+      {open ? (
+        <PlainSheet
+          isBn={isBn}
+          onClose={() => setOpenId(null)}
+          title={nameOf(open.productName, open.productNameBn)}
+          footer={
+            open.status === "Fast Moving" ? (
+              <button onClick={() => setScreen("advisory")} className={mainButton}>
+                {isBn ? "Hwɛ deɛ wobɛtɔ" : "See what to buy"}
+              </button>
+            ) : null
+          }
+        >
+          <Hero label={isBn ? "Wɔatɔn" : "Sold"} right={openBars.length > 1 ? barStep : null}>
+            {tNum(r1(open.quantitySold))} <span className="text-base font-normal tracking-normal text-ink/55">{open.unit}</span>
+          </Hero>
+          {openBars.length > 1 && (
+            <div className="pb-2">
+              <div className="flex items-end gap-1 h-24">
+                {openBars.map((b, i) => (
+                  <div key={i} className="flex-1 h-full flex flex-col justify-end items-center min-w-0" title={`${b.label}: ${b.qty}`}>
+                    {b.qty > 0 && openBars.length <= 8 && <span className="num text-[11px] text-ink/55 mb-0.5">{tNum(r1(b.qty))}</span>}
+                    <div
+                      className={`w-full max-w-7 rounded-t ${b.qty > 0 ? "bg-em-700" : "bg-nv-100"}`}
+                      style={{ height: b.qty > 0 ? `${Math.max(6, (b.qty / barMax) * 82)}%` : "3px" }}
+                    />
+                  </div>
+                ))}
               </div>
-              <div className="p-4">
-                <div className="text-xs text-ink/55">{isBn ? "Ɛbɛtena" : "Stock lasts"}</div>
-                <div className="num text-xl font-bold text-ink mt-1">
-                  {open.currentStock <= 0
-                    ? isBn
-                      ? "Asa"
-                      : "Out of stock"
-                    : open.estimatedStockDurationDays !== null
-                      ? `~${tNum(open.estimatedStockDurationDays)} ${isBn ? "nna" : open.estimatedStockDurationDays === 1 ? "day" : "days"}`
-                      : "—"}
-                </div>
+              <div className="flex gap-1 mt-1.5">
+                {openBars.map((b, i) => (
+                  <div key={i} className="flex-1 min-w-0 text-center text-[11px] text-ink/55 truncate">
+                    {openBars.length <= 8 || i % Math.ceil(openBars.length / 6) === 0 ? b.label : ""}
+                  </div>
+                ))}
               </div>
             </div>
-            {openBars.length > 1 && (
-              <div>
-                <div className="flex items-baseline justify-between mb-2">
-                  <span className="text-xs font-semibold text-ink/70">{isBn ? "Deɛ wɔatɔn" : "Sold"}</span>
-                  <span className="text-xs text-ink/45">{barStep}</span>
-                </div>
-                <div className="flex items-end gap-1 h-24">
-                  {openBars.map((b, i) => (
-                    <div key={i} className="flex-1 h-full flex flex-col justify-end items-center min-w-0" title={`${b.label}: ${b.qty}`}>
-                      {b.qty > 0 && openBars.length <= 8 && <span className="num text-[10px] text-ink/50 mb-0.5">{tNum(r1(b.qty))}</span>}
-                      <div
-                        className={`w-full max-w-7 rounded-t ${b.qty > 0 ? "bg-em-600" : "bg-nv-100"}`}
-                        style={{ height: b.qty > 0 ? `${Math.max(6, (b.qty / barMax) * 82)}%` : "3px" }}
-                      />
-                    </div>
-                  ))}
-                </div>
-                <div className="flex gap-1 mt-1.5">
-                  {openBars.map((b, i) => (
-                    <div key={i} className="flex-1 min-w-0 text-center text-[10px] text-ink/45 truncate">
-                      {openBars.length <= 8 || i % Math.ceil(openBars.length / 6) === 0 ? b.label : ""}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-            <div className="divide-y divide-nv-100 border-y border-nv-100">
-              {line(isBn ? "Aka wɔ dwaberem" : "In stock", `${tNum(r1(open.currentStock))} ${open.unit}`)}
-              {line(isBn ? "Da biara" : "Per day", `${tNum(open.avgUnitsPerDay)} ${open.unit}`)}
-              {line(isBn ? "Dapɛn biara" : "Per week", `${tNum(open.avgUnitsPerWeek)} ${open.unit}`)}
-              {line(isBn ? "Mpɛn a wɔatɔ" : "Times sold", `${tNum(open.timesSold)}× · ${tNum(open.salesPerWeek)}/${isBn ? "dapɛn" : "wk"}`)}
-              {open.freeQuantity > 0 && line(isBn ? "Kwa a wɔde maeɛ" : "Given free", `${tNum(open.freeQuantity)} ${open.unit}`)}
-              {line(isBn ? "Tɔn a ɛtwa toɔ" : "Last sale", lastSaleDate || (isBn ? "Ɛntɔn da" : "None yet"))}
-              {openProduct && line(isBn ? "Tɔn boɔ" : "Sell price", formatTaka(openProduct.sellPrice))}
-            </div>
-          </div>
-        )}
-      </BottomSheet>
+          )}
+          <Row label={isBn ? "Ɛbɛtena" : "Stock lasts"}>
+            <span className="font-medium">
+              {open.currentStock <= 0
+                ? isBn
+                  ? "Asa"
+                  : "Out of stock"
+                : open.estimatedStockDurationDays !== null
+                  ? `~${tNum(open.estimatedStockDurationDays)} ${isBn ? "nna" : open.estimatedStockDurationDays === 1 ? "day" : "days"}`
+                  : "—"}
+            </span>
+          </Row>
+          <Row label={isBn ? "Aka wɔ dwaberem" : "In stock"}>{`${tNum(r1(open.currentStock))} ${open.unit}`}</Row>
+          <Row label={isBn ? "Da biara" : "Per day"}>{`${tNum(open.avgUnitsPerDay)} ${open.unit}`}</Row>
+          <Row label={isBn ? "Dapɛn biara" : "Per week"}>{`${tNum(open.avgUnitsPerWeek)} ${open.unit}`}</Row>
+          <Row label={isBn ? "Mpɛn a wɔatɔ" : "Times sold"}>{`${tNum(open.timesSold)}× · ${tNum(open.salesPerWeek)}/${isBn ? "dapɛn" : "wk"}`}</Row>
+          {open.freeQuantity > 0 ? <Row label={isBn ? "Kwa a wɔde maeɛ" : "Given free"}>{`${tNum(open.freeQuantity)} ${open.unit}`}</Row> : null}
+          <Row label={isBn ? "Tɔn a ɛtwa toɔ" : "Last sale"} end={!openProduct}>
+            {lastSaleDate || (isBn ? "Ɛntɔn da" : "None yet")}
+          </Row>
+          {openProduct ? (
+            <Row label={isBn ? "Tɔn boɔ" : "Sell price"} end>
+              {formatTaka(openProduct.sellPrice)}
+            </Row>
+          ) : null}
+        </PlainSheet>
+      ) : null}
     </PlainPage>
   );
 }

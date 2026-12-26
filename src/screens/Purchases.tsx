@@ -1,20 +1,22 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, Search, ChevronRight, Check, X } from "lucide-react";
-import { useApp, PriceChange, Purchase, PurchaseItem, cleanProductName } from "../context/AppContext";
+import { Plus, Search, ChevronRight, X } from "lucide-react";
+import { useApp, PriceChange, Product, Purchase, PurchaseItem, cleanProductName } from "../context/AppContext";
 import { useKept } from "../context/Trail";
+import { useBuyAdvice } from "../context/useBuyAdvice";
+import { lastCost, samePrice } from "../utils/averageCost";
 import { priceForMargin, productMarginHistory, recordTime } from "../utils/erpCalculations";
 import BatchFields, { NO_BATCH, batchFits, batchOf, batchText, type BatchText } from "../components/BatchFields";
-import BottomSheet from "../components/BottomSheet";
+import BuyStockSheet from "../components/BuyStockSheet";
 import { dayStart, shortDay } from "../components/DateRangeCalendar";
 import EditDelete from "../components/EditDelete";
 import ItemSheet from "../components/ItemSheet";
-import PlainPage, { Seg, plain } from "../components/PlainPage";
-import PlainSheet, { AmountInput, Field, Pair, PairField, Row, Stepper, Tap, TitleChoice, Words, canType, mainButton, rawAmount } from "../components/SheetKit";
-import ProductThumb from "../components/ProductThumb";
+import PlainPage, { ListRow, Seg, Thumb, plain } from "../components/PlainPage";
+import PlainSheet, { AmountInput, Ends, Field, Hero, Pair, PairField, Part, Row, Stack, Stepper, Tap, TitleChoice, Words, canType, mainButton, rawAmount } from "../components/SheetKit";
+import useAccountPick from "../components/useAccountPick";
 import { initialsOf, shortName, tradingName } from "../utils/avatar";
 import { purchaseMoney } from "../utils/purchaseFix";
-import { itemKey, usualItems, usualSuppliers, withItems } from "../utils/purchaseHistory";
+import { itemKey, usualItems, withItems } from "../utils/purchaseHistory";
 import { typedExpiry } from "../utils/stock";
 
 interface PurchasesProps {
@@ -23,10 +25,10 @@ interface PurchasesProps {
   onBack?: () => void;
 }
 
-const STATUS_META: Record<string, { label: string; labelBn: string; text: string; dot: string; pill: string }> = {
-  paid: { label: "Paid", labelBn: "Wɔatua", text: "text-em-700", dot: "bg-em-600", pill: "bg-em-50 text-em-800" },
-  partial: { label: "Part paid", labelBn: "Wɔatua fa", text: "text-ink", dot: "bg-em-300", pill: "bg-em-50 text-ink" },
-  credit: { label: "Unpaid", labelBn: "Wɔntuaeɛ", text: "text-ink", dot: "bg-ink", pill: "bg-nv-100 text-ink" },
+const STATUS_META: Record<string, { label: string; labelBn: string }> = {
+  paid: { label: "Paid", labelBn: "Wɔatua" },
+  partial: { label: "Part paid", labelBn: "Wɔatua fa" },
+  credit: { label: "Unpaid", labelBn: "Wɔntuaeɛ" },
 };
 
 type PayMode = "full" | "part" | "credit";
@@ -52,11 +54,8 @@ const costOf = (l: TypedLine) => (l.saved && l.cost === rawAmount(l.saved.cost) 
 /** Orders listed before the rest fold behind "See all". */
 const LATEST_ORDERS = 3;
 
-const field =
-  "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
-
 export default function Purchases({ lang, setScreen }: PurchasesProps) {
-  const { purchases, suppliers, products, sales, accounts, updateProduct, recordSupplierPayment, deletePurchase, askIfShort, tNum, formatTaka } = useApp();
+  const { purchases, suppliers, products, sales, updateProduct, recordSupplierPayment, deletePurchase, askIfShort, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
   const goods = useMemo(() => products.filter(p => p.type !== "service"), [products]);
 
@@ -77,21 +76,14 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
   // Products whose buying cost changed with the last purchase → offer new selling prices
   const [newCosts, setPriceChanges] = useState<PriceChange[]>([]);
   // Undoing the purchase puts the old cost back, and then there is no price left to check
-  const priceChanges = newCosts.filter(c => products.find(p => p.id === c.productId)?.buyPrice === c.newCost);
+  const priceChanges = newCosts.filter(c => {
+    const p = products.find(x => x.id === c.productId);
+    return !!p && samePrice(lastCost(p, p.buyPrice, purchases), c.newCost);
+  });
 
   const productByName = (name: string) => goods.find(p => p.name === name);
 
-  /** With a ready list, it is made out to whoever usually brings most of it. */
-  const openNewPurchase = (lines: Line[] = []) => {
-    const usual = usualSuppliers(purchases);
-    const votes = new Map<string, number>();
-    for (const l of lines) {
-      const from = usual.get(itemKey(l.product));
-      if (from && suppliers.some(x => x.name === from)) votes.set(from, (votes.get(from) || 0) + 1);
-    }
-    const supplier = [...votes].sort((x, y) => y[1] - x[1])[0]?.[0] || suppliers[0]?.name || "";
-    setDraft({ supplier, lines });
-  };
+  const openNewPurchase = () => setDraft({ supplier: suppliers[0]?.name || "", lines: [] });
 
   /**
    * Same rule as Price Advisory: keep at least the lowest profit % this item made
@@ -113,15 +105,9 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
       (p.supplier.toLowerCase().includes(q) || p.id.toLowerCase().includes(q) || (p.invoiceNo || "").toLowerCase().includes(q))
   );
 
-  const urgent = goods.filter(p => p.status === "low-stock" || p.status === "out-of-stock");
-  const autoFill = () =>
-    openNewPurchase(
-      urgent.map(p => ({
-        product: p.name,
-        qty: p.packSize && p.packSize > 1 ? Math.max(p.packSize, Math.ceil((p.min * 2 - p.stock) / p.packSize) * p.packSize) : Math.max(15, p.min * 2 - p.stock),
-        cost: p.buyPrice,
-      }))
-    );
+  // The same list as on Home and in Restock Advisory
+  const { toBuy } = useBuyAdvice();
+  const [filling, setFilling] = useState(false);
 
   const openOrder = purchases.find(p => p.id === openOrderId) || null;
 
@@ -238,11 +224,11 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
       </div>
 
       {/* Restock prompt: only when something needs buying */}
-      {urgent.length > 0 && (
+      {toBuy.length > 0 && (
         <div className={plain.list}>
-          <button onClick={autoFill} className={`${plain.row} cursor-pointer`}>
+          <button onClick={() => setFilling(true)} className={`${plain.row} cursor-pointer`}>
             <span>
-              {isBn ? "Stock asa" : "Low stock"} <span className="num">{tNum(urgent.length)}</span>
+              {isBn ? "Stock asa" : "Low stock"} <span className="num">{tNum(toBuy.length)}</span>
             </span>
             <span className={`${plain.link} flex items-center gap-0.5 flex-shrink-0`}>
               {isBn ? "Hyehyɛ" : "Auto-fill"} <ChevronRight size={15} />
@@ -290,6 +276,8 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
           })}
         </div>
       )}
+
+      {filling && <BuyStockSheet advice={toBuy} isBn={isBn} onClose={() => setFilling(false)} />}
 
       {draft && (
         <NewPurchaseSheet
@@ -341,7 +329,6 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
             setOpenOrderId(null);
           }}
           canPay={suppliers.some(s => s.name === openOrder.supplier)}
-          accounts={accounts}
           productImage={name => productByName(name)?.image}
           formatTaka={formatTaka}
           tNum={tNum}
@@ -349,57 +336,47 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
       )}
 
       {/* ---------------- Price check after costs changed ---------------- */}
-      <BottomSheet
+      <PlainSheet
+        isBn={isBn}
         open={priceChanges.length > 0}
         onClose={() => setPriceChanges([])}
         title={isBn ? "Tɔ boɔ asesa" : "Buying cost changed"}
         footer={
-          <div className="flex gap-2">
-            <button
-              onClick={() => setPriceChanges([])}
-              className="flex-1 h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer"
-            >
-              {isBn ? "Gyae boɔ no" : "Keep prices"}
-            </button>
-          </div>
+          <button onClick={() => setPriceChanges([])} className={`${plain.side} w-full`}>
+            {isBn ? "Gyae boɔ no" : "Keep prices"}
+          </button>
         }
       >
-        <div className="divide-y divide-nv-100 -my-1">
-          {priceChanges.map(c => {
-            const price = suggestedPrice(c);
-            const up = c.newCost > c.oldCost;
-            return (
-              <div key={c.productId} className="py-3 flex items-center gap-3">
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-semibold text-ink truncate">{cleanProductName(c.name)}</div>
-                  <div className="text-xs text-ink/55 mt-0.5">
-                    {isBn ? "Tɔ boɔ" : "Cost"} <span className="num">{formatTaka(c.oldCost)}</span> →{" "}
-                    <span className={`num font-bold ${up ? "text-ink" : "text-em-700"}`}>{formatTaka(c.newCost)}</span>
-                    <span className="text-ink/40"> · </span>
-                    {isBn ? "tɔn" : "selling"} <span className="num">{formatTaka(c.sellPrice)}</span>
-                  </div>
-                  <div className="text-xs text-ink/45 mt-0.5">
-                    {isBn ? "Mfasoɔ a ɛkora" : "Profit kept"} <span className="num">{tNum(Number(profitToKeep(c).toFixed(1)))}%</span>
-                  </div>
+        {priceChanges.map(c => {
+          const price = suggestedPrice(c);
+          return (
+            <div key={c.productId} className="flex items-center gap-3 py-3 border-b border-nv-100 text-[15px] text-ink">
+              <div className="flex-1 min-w-0">
+                <div className="truncate leading-5">{cleanProductName(c.name)}</div>
+                <div className="num mt-0.5 text-[13px] leading-[18px] text-ink/55">
+                  {isBn ? "Tɔ boɔ" : "Cost"} {formatTaka(c.oldCost)} → <span className="text-ink">{formatTaka(c.newCost)}</span> · {isBn ? "tɔn" : "selling"} {formatTaka(c.sellPrice)}
                 </div>
-                {price > c.sellPrice + 0.001 ? (
-                  <button
-                    onClick={() => {
-                      updateProduct(c.productId, { sellPrice: price });
-                      setPriceChanges(prev => prev.filter(x => x.productId !== c.productId));
-                    }}
-                    className="h-9 px-3 bg-em-700 hover:bg-em-800 text-white rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer flex-shrink-0"
-                  >
-                    {isBn ? "Tɔn" : "Sell at"} <span className="num">{formatTaka(price)}</span>
-                  </button>
-                ) : (
-                  <span className="text-xs text-em-700 font-semibold whitespace-nowrap flex-shrink-0">{isBn ? "Boɔ no yɛ" : "Price is fine"}</span>
-                )}
+                <div className="num text-[13px] leading-[18px] text-ink/55">
+                  {isBn ? "Mfasoɔ a ɛkora" : "Profit kept"} {tNum(Number(profitToKeep(c).toFixed(1)))}%
+                </div>
               </div>
-            );
-          })}
-        </div>
-      </BottomSheet>
+              {price > c.sellPrice + 0.001 ? (
+                <button
+                  onClick={() => {
+                    updateProduct(c.productId, { sellPrice: price });
+                    setPriceChanges(prev => prev.filter(x => x.productId !== c.productId));
+                  }}
+                  className={`${plain.act} num min-h-11`}
+                >
+                  {isBn ? "Tɔn" : "Sell at"} {formatTaka(price)}
+                </button>
+              ) : (
+                <span className="text-[13px] text-ink/55 whitespace-nowrap flex-shrink-0">{isBn ? "Boɔ no yɛ" : "Price is fine"}</span>
+              )}
+            </div>
+          );
+        })}
+      </PlainSheet>
     </PlainPage>
   );
 }
@@ -421,12 +398,15 @@ function NewPurchaseSheet({ isBn, start = { supplier: "", lines: [] }, order, on
   const goods = useMemo(() => products.filter(p => p.type !== "service"), [products]);
   const productByName = (name: string) => goods.find(p => p.name === name);
 
+  /** What an item cost the last time it was bought. */
+  const costNow = (p: Product | undefined) => (p ? lastCost(p, p.buyPrice, purchases) : 0);
+
   /** The items this supplier usually brings, none of them counted yet. */
   const usualLines = (name: string): TypedLine[] =>
     usualItems(purchases, name)
       .map(item => goods.find(p => itemKey(p.name) === item))
       .filter(p => p !== undefined)
-      .map(p => ({ product: p.name, qty: "0", cost: rawAmount(p.buyPrice) }));
+      .map(p => ({ product: p.name, qty: "0", cost: rawAmount(costNow(p)) }));
 
   /** The lines of the saved purchase, as they are typed. */
   const savedLines = (from: Purchase): TypedLine[] =>
@@ -548,9 +528,9 @@ function NewPurchaseSheet({ isBn, start = { supplier: "", lines: [] }, order, on
           : picking === "item"
           ? {
               title: isBn ? "Adeɛ" : "Item",
-              items: goods.filter(g => !lines.some(l => l.product === g.name)).map(g => ({ id: g.name, label: g.name, value: formatTaka(g.buyPrice) })),
+              items: goods.filter(g => !lines.some(l => l.product === g.name)).map(g => ({ id: g.name, label: g.name, value: formatTaka(costNow(g)) })),
               onPick: name => {
-                setLines(prev => [...prev, { product: name, qty: "1", cost: rawAmount(productByName(name)?.buyPrice ?? 0) }]);
+                setLines(prev => [...prev, { product: name, qty: "1", cost: rawAmount(costNow(productByName(name))) }]);
                 setPicking(null);
               },
               onNew: name => {
@@ -587,7 +567,7 @@ function NewPurchaseSheet({ isBn, start = { supplier: "", lines: [] }, order, on
     >
       {lines.map((l, idx) => {
         const item = productByName(l.product);
-        const usualCost = l.saved?.cost ?? item?.buyPrice ?? 0;
+        const usualCost = l.saved?.cost ?? costNow(item);
         const changed = Math.abs(costOf(l) - usualCost) >= 0.01;
         const dated = batchText(batchOf(l.batch || NO_BATCH));
         // Asked for only on goods that had a date before; on the others a tap on the name opens it
@@ -644,20 +624,7 @@ function NewPurchaseSheet({ isBn, start = { supplier: "", lines: [] }, order, on
   );
 }
 
-/** One order: what was bought, what's paid, and pay the rest. */
-function OrderSheet({
-  order,
-  isBn,
-  onClose,
-  onPay,
-  onEdit,
-  onDelete,
-  canPay,
-  accounts,
-  productImage,
-  formatTaka,
-  tNum,
-}: {
+interface OrderSheetProps {
   order: Purchase;
   isBn: boolean;
   onClose: () => void;
@@ -665,119 +632,66 @@ function OrderSheet({
   onEdit: () => void;
   onDelete: () => void;
   canPay: boolean;
-  accounts: Array<{ id: string; name: string; balance: number }>;
   productImage: (name: string) => string | undefined;
   formatTaka: (n: number) => string;
   tNum: (n: number | string) => string;
-}) {
+}
+
+/** One order: what was bought, what's paid, and pay the rest. */
+function OrderSheet({ order, isBn, onClose, onPay, onEdit, onDelete, canPay, productImage, formatTaka, tNum }: OrderSheetProps) {
   const m = STATUS_META[order.status] || STATUS_META.paid;
-  const [amount, setAmount] = useState(String(order.due));
-  const [account, setAccount] = useState(accounts[0]?.id || "cash");
-  const pay = Math.min(order.due, Math.max(0, Number(amount) || 0));
-  const paidPct = order.total > 0 ? Math.min(100, (order.paid / order.total) * 100) : 0;
+  const [amount, setAmount] = useState(rawAmount(order.due));
+  const from = useAccountPick(isBn ? "Tua fi" : "From");
+  const pay = Math.min(order.due, Number(amount) || 0);
+  const toPay = order.due > 0 && canPay;
 
   return (
-    <BottomSheet
-      open
+    <PlainSheet
+      isBn={isBn}
       onClose={onClose}
       title={shortName(order.supplier)}
       footer={
-        order.due > 0 && canPay ? (
-          <button
-            onClick={() => {
-              if (pay > 0) onPay(pay, account);
-            }}
-            disabled={pay <= 0}
-            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-          >
-            <Check size={18} /> {isBn ? "Tua" : "Pay"} <span className="num">{formatTaka(pay)}</span>
+        toPay ? (
+          <button onClick={() => onPay(pay, from.accountId)} disabled={pay <= 0} className={mainButton}>
+            {isBn ? "Tua" : "Pay"} · {formatTaka(pay)}
           </button>
-        ) : (
-          <button onClick={onClose} className="w-full h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
-            {isBn ? "To mu" : "Close"}
-          </button>
-        )
+        ) : undefined
       }
+      list={from.list}
+      onPickClose={from.close}
     >
-      <div className="space-y-5">
-        {/* Paid progress */}
-        <div className="rounded-2xl bg-nv-50 border border-nv-200 p-4 space-y-3">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="text-xs text-ink/55">{isBn ? "Ne nyinaa" : "Order total"}</div>
-              <div className="num text-2xl font-extrabold text-ink">{formatTaka(order.total)}</div>
-            </div>
-            <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${m.pill}`}>{isBn ? m.labelBn : m.label}</span>
-          </div>
-          <div className="h-2 rounded-full bg-white border border-nv-200 overflow-hidden">
-            <div className="h-full rounded-full bg-em-600" style={{ width: `${paidPct}%` }} />
-          </div>
-          <div className="flex justify-between text-xs">
-            <span className="text-ink/60">
-              {isBn ? "Wɔatua" : "Paid"} <span className="num font-semibold text-ink">{formatTaka(order.paid)}</span>
-            </span>
-            <span className={order.due > 0 ? "text-ink" : "text-ink/60"}>
-              {isBn ? "Aka" : "Due"} <span className="num font-semibold">{formatTaka(order.due)}</span>
-            </span>
-          </div>
-        </div>
+      <Hero label={isBn ? "Ne nyinaa" : "Order total"} right={isBn ? m.labelBn : m.label}>
+        {formatTaka(order.total)}
+      </Hero>
+      <Stack parts={[{ value: order.paid }, { value: order.due, tone: "light" }]} height={8} />
+      <Ends left={`${isBn ? "Wɔatua" : "Paid"} ${formatTaka(order.paid)}`} right={`${isBn ? "Aka" : "Due"} ${formatTaka(order.due)}`} />
 
-        {/* Items */}
-        <div>
-          <div className="text-xs font-semibold text-ink/70 mb-1.5">
-            {isBn ? "Nneɛma" : "Items"} {tNum(order.itemCount)}
-          </div>
-          <div className="divide-y divide-nv-100">
-            {order.items.map((it, i) => (
-              <div key={i} className="py-2.5 flex items-center gap-3">
-                <ProductThumb
-                  src={productImage(it.product)}
-                  alt={it.product}
-                  className="w-10 h-10 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
-                  sizeClass="text-xl"
-                />
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-semibold text-ink truncate">{cleanProductName(it.product)}</div>
-                  <div className="num text-xs text-ink/55">
-                    {tNum(it.qty)} × {formatTaka(it.cost)}
-                    {it.batchNo || it.expiry ? ` · ${batchText(it)}` : ""}
-                  </div>
-                </div>
-                <span className="num text-sm font-bold text-ink">{formatTaka(it.qty * it.cost)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
+      <div className="pt-2" />
+      <Part>
+        {isBn ? "Nneɛma" : "Items"} <span className="num">{tNum(order.itemCount)}</span>
+      </Part>
+      {order.items.map((it, i) => (
+        <ListRow
+          key={i}
+          tight
+          pic={<Thumb src={productImage(it.product)} />}
+          name={cleanProductName(it.product)}
+          sub={`${tNum(it.qty)} × ${formatTaka(it.cost)}${it.batchNo || it.expiry ? ` · ${batchText(it)}` : ""}`}
+          value={formatTaka(it.qty * it.cost)}
+        />
+      ))}
 
-        {/* Pay the rest */}
-        {order.due > 0 && canPay && (
-          <div className="space-y-3">
-            <div className="text-xs font-semibold text-ink/70">{isBn ? "Tua deɛ aka" : "Pay the balance"}</div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="relative min-w-0">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={amount}
-                  onChange={e => setAmount(e.target.value)}
-                  className={`${field} num pl-7 font-bold`}
-                />
-              </div>
-              <select value={account} onChange={e => setAccount(e.target.value)} className={`${field} min-w-0 cursor-pointer`}>
-                {accounts.map(a => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        )}
+      {toPay ? (
+        <>
+          <Part>{isBn ? "Tua deɛ aka" : "Pay the balance"}</Part>
+          <Field label={isBn ? "Sika dodoɔ" : "Amount"} money value={amount} onChange={setAmount} />
+          {from.accountLine()}
+        </>
+      ) : null}
 
+      <div className="pt-2">
         <EditDelete isBn={isBn} what="purchase" whatBn="ntɔdeɛ" onEdit={onEdit} onDelete={onDelete} />
       </div>
-    </BottomSheet>
+    </PlainSheet>
   );
 }

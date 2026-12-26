@@ -1,17 +1,19 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   Bell, Headphones, User,
-  ShoppingCart, ShoppingBag, CreditCard, Boxes, Wallet, Receipt, Users,
-  Home, Menu, MessageCircle,
+  ShoppingBag, Wallet, Receipt, Users,
+  Menu, MessageCircle,
   Building2, FileText
 } from "lucide-react";
-import { calculateRestockAdvisory, dayWithoutYear, isNonOperationalExpense, saleCost, saleVat, lastDaysRange, monthRange } from "../utils/erpCalculations";
+import { dayWithoutYear, isNonOperationalExpense, saleCost, saleVat, lastDaysRange, monthRange } from "../utils/erpCalculations";
 import { otherProfitItems } from "../utils/financialStatements";
 import { useBooks } from "../context/useBooks";
+import { useBuyAdvice } from "../context/useBuyAdvice";
 import { useApp, isReturn } from "../context/AppContext";
 import { useKept } from "../context/Trail";
+import { BOTTOM_NAV, MORE } from "../components/bottomNav";
 import MobileMoreSheet from "../components/MobileMoreSheet";
 import CustomPeriodSheet from "../components/CustomPeriodSheet";
 import { dayStart, daysInRange } from "../components/DateRangeCalendar";
@@ -22,11 +24,11 @@ import { initialsOf } from "../utils/avatar";
 import { shopsFor } from "../utils/shops";
 import { mayOpen } from "../utils/rights";
 import { REPORTS_TAB_KEY } from "../components/LimitAlertPopup";
-import { unreadMessages } from "./Messaging";
+import { SUPPORT_CHAT, unreadMessages } from "./Messaging";
 
 interface MobileProps {
   lang: "en" | "bn";
-  /** Opens a screen. `focusId` asks it to open one customer or supplier straight away. */
+  /** Opens a screen. `focusId` asks it to open one customer, supplier or chat straight away. */
   setScreen: (s: string, focusId?: number) => void;
   /** The More menu is open over Home. */
   moreOpen: boolean;
@@ -487,18 +489,9 @@ export default function MobileDashboard({ lang, setScreen, moreOpen, setMoreOpen
   })();
 
   // Buy: what runs out first (same order as the Restock Advisory screen)
-  const advice = useMemo(() => calculateRestockAdvisory({ products, sales }), [products, sales]);
-  const lowStock = advice.filter(a => a.tier === "urgent" || a.tier === "soon");
-  const restockCost = lowStock.reduce((sum, a) => sum + (a.budget || 0), 0);
-  const urgentCount = lowStock.filter(a => a.tier === "urgent").length;
-  const buy =
-    lowStock
-      .sort(
-        (a, b) =>
-          (a.tier === "urgent" ? 0 : 1) - (b.tier === "urgent" ? 0 : 1) ||
-          (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999) ||
-          a.stock - b.stock
-      )[0] ?? null;
+  const { toBuy: lowStock, urgent, cost: restockCost } = useBuyAdvice();
+  const urgentCount = urgent.length;
+  const buy = lowStock[0] ?? null;
 
   // Pay: the supplier whose date comes first, or a bill that is still waiting
   const pay = (() => {
@@ -565,13 +558,7 @@ export default function MobileDashboard({ lang, setScreen, moreOpen, setMoreOpen
     { id: "reports", icon: FileText, label: "Reports", labelBn: "Amanneɛbɔ" },
   ].filter(s => opens(s.id));
 
-  const bottomNav: ServiceItem[] = [
-    { id: "home", icon: Home, label: "Home", labelBn: "Fie (Home)" },
-    { id: "pos", icon: ShoppingCart, label: "Sell", labelBn: "Tɔn Nnoɔma" },
-    { id: "inventory", icon: Boxes, label: "Stock", labelBn: "Akorae" },
-    { id: "dues", icon: CreditCard, label: "Dues", labelBn: "Aka / Bosea" },
-    { id: "more", icon: Menu, label: "More", labelBn: "Pii (More)" },
-  ].filter(item => opens(item.id));
+  const bottomNav: ServiceItem[] = [...BOTTOM_NAV.filter(item => opens(item.id)), { id: "more", icon: Menu, ...MORE }];
 
   // With staff sign-in this is whoever entered their PIN
   const userName = user?.name || settings.ownerName || "";
@@ -647,8 +634,9 @@ export default function MobileDashboard({ lang, setScreen, moreOpen, setMoreOpen
     { id: "momo", name: "MoMo", amount: money.momo, tone: "mid" as const, key: "bg-em-300" },
     { id: "bank", name: "Bank", amount: money.bank, tone: "light" as const, key: "bg-em-200" },
   ];
-  const moneyTotalText = formatTaka(money.cash + money.momo + money.bank);
-  // The total is written inside the ring for as long as it fits there
+  const moneyTotal = money.cash + money.momo + money.bank;
+  // The total is written inside the ring for as long as it fits there, a long one without its pesewas
+  const moneyTotalText = formatTaka(moneyTotal).length > 9 ? formatTaka(Math.round(moneyTotal)) : formatTaka(moneyTotal);
   const moneyTotalSize =
     moneyTotalText.length > 9 ? null : moneyTotalText.length > 8 ? "text-[10px]" : moneyTotalText.length > 7 ? "text-[11px]" : "text-xs";
 
@@ -703,7 +691,7 @@ export default function MobileDashboard({ lang, setScreen, moreOpen, setMoreOpen
           </button>
 
           <button
-            onClick={() => setScreen("alerts")}
+            onClick={() => setScreen("messages", SUPPORT_CHAT)}
             aria-label={isBn ? "Mmoa" : "Support"}
             className="w-[38px] h-[38px] rounded-full flex items-center justify-center text-ink active:bg-nv-100 transition-colors"
           >
@@ -807,6 +795,16 @@ export default function MobileDashboard({ lang, setScreen, moreOpen, setMoreOpen
                   </button>
                 );
               })}
+              {/* A new shop: what to do first, where its sales will stand */}
+              {sales.length === 0 && (
+                <button
+                  type="button"
+                  onClick={() => setScreen(products.length ? "pos" : "addproduct")}
+                  className="absolute inset-0 m-auto h-11 w-fit px-4 text-sm font-medium text-em-700 cursor-pointer"
+                >
+                  {products.length ? (isBn ? "Yɛ wo tɔn a ɛdi kan" : "Make your first sale") : isBn ? "Fa wo adeɛ a ɛdi kan ka ho" : "Add your first product"}
+                </button>
+              )}
             </div>
             <div className="flex-shrink-0 relative h-[13px] mt-[5px] text-[11px] leading-[13px] text-ink/55">
               {pickedBar ? (
@@ -883,23 +881,21 @@ export default function MobileDashboard({ lang, setScreen, moreOpen, setMoreOpen
           <button
             onClick={() => setScreen("cash")}
             aria-label={isBn ? "Sika" : "Money"}
-            className="w-full mt-4 pt-3.5 border-t border-nv-100 flex items-center gap-5 text-left cursor-pointer"
+            className="w-full mt-4 pt-3.5 border-t border-nv-100 flex items-center gap-5 max-[350px]:gap-3 text-left cursor-pointer"
           >
             <Ring size={84} stroke={8} gap={2} parts={moneyRows.map(m => ({ share: m.amount, tone: m.tone }))}>
               {moneyTotalSize && <span className={`num font-medium text-ink ${moneyTotalSize}`}>{moneyTotalText}</span>}
             </Ring>
-            <span className="flex-1 min-w-0 flex flex-col gap-2">
+            {/* Every amount opens at the same place, so a longer one grows to the right */}
+            <span className="flex-1 min-w-0 grid grid-cols-[minmax(0,1fr)_minmax(108px,auto)] max-[350px]:grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-2">
               {moneyRows.map(m => (
-                <span key={m.id} className="flex items-baseline gap-3">
-                  <span className={`${label} flex min-w-0 flex-1 items-center`}>
+                <Fragment key={m.id}>
+                  <span className={`${label} flex min-w-0 items-center`}>
                     <span className={`w-2 h-2 rounded-[2px] mr-1.5 flex-shrink-0 ${m.key}`} aria-hidden />
                     <span className="truncate">{m.name}</span>
                   </span>
-                  {/* Every amount opens at the same place, so a longer one grows to the right */}
-                  <span className="num min-w-[108px] flex-shrink-0 text-left font-medium text-[15px] leading-5 text-ink whitespace-nowrap">
-                    {formatTaka(m.amount)}
-                  </span>
-                </span>
+                  <span className="num text-left font-medium text-[15px] leading-5 text-ink whitespace-nowrap">{formatTaka(m.amount)}</span>
+                </Fragment>
               ))}
             </span>
           </button>
@@ -933,14 +929,14 @@ export default function MobileDashboard({ lang, setScreen, moreOpen, setMoreOpen
       <nav className="flex-shrink-0 bg-white border-t border-nv-200 pb-[env(safe-area-inset-bottom)] relative z-50">
         <div className="flex items-stretch h-16">
           {bottomNav.map(item => {
-            const isActive = moreOpen ? item.id === "more" : item.id === "home";
+            const isActive = moreOpen ? item.id === "more" : item.id === "dashboard";
             return (
               <button
                 key={item.id}
                 onClick={() => {
                   if (item.id === "more") {
                     setMoreOpen(!moreOpen);
-                  } else if (item.id === "home") {
+                  } else if (item.id === "dashboard") {
                     setMoreOpen(false);
                   } else {
                     setMoreOpen(false);

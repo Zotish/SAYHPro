@@ -11,6 +11,13 @@ export function stockStatus(stock: number, min: number, type?: "goods" | "servic
   return "in-stock";
 }
 
+/**
+ * How many whole ones can be sold. The kitchen takes a hundredth of a bottle:
+ * 23.99 is shown as 24 left, so 24 can be sold.
+ */
+export const wholeLeft = (p: { stock: number; type?: "goods" | "service" }): number =>
+  p.type === "service" ? Infinity : Math.max(0, Math.floor(Math.round(p.stock * 10) / 10));
+
 export const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /** Goods that came in together, with a number and a date after which they cannot be sold. */

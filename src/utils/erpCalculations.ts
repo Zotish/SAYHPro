@@ -11,6 +11,9 @@
  * 7. Performance Comparison & Deterministic Recommendations (3-5 actionable rules)
  */
 
+import type { Purchase } from "../context/AppContext";
+import { lastCost, sameName } from "./averageCost.ts";
+
 // ==========================================
 // SHARED: DATES, PERIODS & ITEM MATCHING
 // ==========================================
@@ -200,13 +203,10 @@ export function calculateStockMovements({
   referenceDate = new Date(),
 }: CalculateStockMovementParams): StockMovementItem[] {
   const safePeriodDays = Math.max(1, Math.round(periodDays));
-  const cutoffTime = referenceDate.getTime() - safePeriodDays * DAY_MS;
+  const range = lastDaysRange(safePeriodDays, referenceDate);
 
   // Filter sales within the period window; unparseable dates can't be placed, so they're left out
-  const salesInWindow = sales.filter(s => {
-    const saleTime = recordTime(s);
-    return !isNaN(saleTime) && saleTime >= cutoffTime && saleTime <= referenceDate.getTime() + DAY_MS;
-  });
+  const salesInWindow = sales.filter(s => inRange(recordTime(s), range));
 
   return products.filter(p => p.type !== "service").map(product => {
     let quantitySold = 0;
@@ -235,10 +235,10 @@ export function calculateStockMovements({
     // Sold before this period and returned in it: nothing sold, never less than that
     quantitySold = Math.max(0, quantitySold);
     freeQuantity = Math.max(0, freeQuantity);
-    const avgUnitsPerDay = Number((quantitySold / safePeriodDays).toFixed(2));
-    const avgUnitsPerWeek = Number((avgUnitsPerDay * 7).toFixed(2));
-    const salesPerWeek = Number(((timesSold / safePeriodDays) * 7).toFixed(1));
-    const outflowPerDay = (quantitySold + freeQuantity) / safePeriodDays;
+    const { ratePerDay: outflowPerDay, observedDays } = productSalesRate(product, sales, safePeriodDays, referenceDate);
+    const avgUnitsPerDay = Number((quantitySold / observedDays).toFixed(2));
+    const avgUnitsPerWeek = Number(((quantitySold / observedDays) * 7).toFixed(2));
+    const salesPerWeek = Number(((timesSold / observedDays) * 7).toFixed(1));
 
     let estimatedStockDurationDays: number | null = null;
     let status: StockMovementStatus = "No Movement";
@@ -813,11 +813,14 @@ type RateSale = {
   items: Array<{ name: string; qty: number; productId?: number; freeQty?: number }>;
 };
 
+/** A rate is never worked out over fewer days than this: one busy first day says nothing about a month. */
+const FEWEST_DAYS = 7;
+
 /**
- * Real selling rate of one product over the last `windowDays`. When the shop's
- * sales history is shorter than the window, the rate is spread over the days
- * actually observed (first recorded sale → today), so a brand-new shop isn't
- * diluted by days before it existed.
+ * The selling rate of one product over the last `windowDays`, the only one there
+ * is: Stock Movement, Restock Advisory and the Volume Predictor all use it. When
+ * the shop's sales history is shorter than the window, the rate is spread over the
+ * days it has been selling, so a new shop isn't diluted by days before it existed.
  */
 export function productSalesRate(
   product: { id: number; name: string },
@@ -831,8 +834,8 @@ export function productSalesRate(
   let earliest = Infinity;
   sales.forEach(s => {
     const t = recordTime(s);
+    if (t < earliest) earliest = t;
     if (!inRange(t, range)) return;
-    earliest = Math.min(earliest, t);
     s.items.forEach(i => {
       if (itemMatchesProduct(i, product)) {
         unitsSold += i.qty || 0;
@@ -842,8 +845,8 @@ export function productSalesRate(
   });
   unitsSold = Math.max(0, unitsSold);
   freeUnits = Math.max(0, freeUnits);
-  const historyDays = earliest === Infinity ? 0 : Math.ceil((range.end - earliest) / DAY_MS);
-  const observedDays = Math.max(1, Math.min(windowDays, historyDays || windowDays));
+  const historyDays = earliest === Infinity ? 0 : Math.max(0, Math.ceil((range.end - earliest) / DAY_MS));
+  const observedDays = Math.max(1, Math.min(windowDays, Math.max(FEWEST_DAYS, historyDays || windowDays)));
   return {
     unitsSold,
     freeUnits,
@@ -875,17 +878,22 @@ export interface RestockAdvice {
 /**
  * Classifies every stocked product by how urgently it needs buying, using the
  * real selling rate. Suggested quantity covers `coverDays` of demand plus the
- * minimum level, rounded up to whole packs when the product has a pack size.
+ * minimum level, rounded up to whole packs when the product has a pack size. It is
+ * priced at what the item cost the last time. An item the shop never had, bought or
+ * sold is only a name on the list: nothing says it has to be bought.
  */
 export function calculateRestockAdvisory({
   products,
   sales,
+  purchases = [],
   windowDays = 30,
   coverDays = 21,
   referenceDate = new Date(),
 }: {
   products: Array<{ id: number; name: string; stock: number; min: number; unit?: string; buyPrice: number; type?: string; packSize?: number }>;
   sales: RateSale[];
+  /** The newest first. */
+  purchases?: Array<Pick<Purchase, "items">>;
   windowDays?: number;
   coverDays?: number;
   referenceDate?: Date;
@@ -896,9 +904,15 @@ export function calculateRestockAdvisory({
       const { ratePerDay } = productSalesRate(p, sales, windowDays, referenceDate);
       const stock = Math.max(0, p.stock);
       const daysLeft = ratePerDay > 0 ? Math.round(stock / ratePerDay) : null;
+      const inUse =
+        stock > 0 ||
+        ratePerDay > 0 ||
+        purchases.some(o => o.items.some(l => (l.productId === undefined ? sameName(l.product, p.name) : l.productId === p.id))) ||
+        sales.some(s => s.items.some(i => itemMatchesProduct(i, p)));
 
       let tier: RestockTier;
-      if (stock <= 0 || stock <= p.min || (daysLeft !== null && daysLeft <= 3)) tier = "urgent";
+      if (!inUse) tier = "slow";
+      else if (stock <= 0 || stock <= p.min || (daysLeft !== null && daysLeft <= 3)) tier = "urgent";
       else if (stock <= p.min * 1.5 || (daysLeft !== null && daysLeft <= 7)) tier = "soon";
       else if (daysLeft === null || daysLeft > 45) tier = "slow";
       else tier = "safe";
@@ -922,7 +936,7 @@ export function calculateRestockAdvisory({
         daysLeft,
         tier,
         suggestedQty,
-        budget: Number((suggestedQty * Math.max(0, p.buyPrice)).toFixed(2)),
+        budget: Number((suggestedQty * Number(Math.max(0, lastCost(p, p.buyPrice, purchases)).toFixed(2))).toFixed(2)),
       };
     });
 }
@@ -1071,6 +1085,26 @@ export function saleHaggleReduction(sale: Pick<DiscountSale, "items">): number {
       .reduce((s, i) => s + Math.max(0, ((i.originalPrice ?? i.price) - i.price) * (i.qty || 0)), 0)
       .toFixed(2)
   );
+}
+
+/**
+ * How far a sale was let go under its list prices (`off`), and under what the
+ * goods had cost (`underCost`): on one of its lines, or on the bill as a whole.
+ */
+export function priceCuts(sale: Pick<DiscountSale, "items"> & { discount?: number }): { list: number; off: number; underCost: number } {
+  const lines = sale.items.map(i => ({
+    list: (i.originalPrice ?? i.price) * (i.qty || 0),
+    got: i.price * (i.qty || 0),
+    cost: (i.buyPrice || 0) * ((i.qty || 0) + (i.freeQty || 0)),
+  }));
+  const sum = (of: (l: (typeof lines)[number]) => number) => lines.reduce((n, l) => n + of(l), 0);
+  const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+  const discount = sale.discount || 0;
+  return {
+    list: cents(sum(l => l.list)),
+    off: cents(sum(l => Math.max(0, l.list - l.got)) + discount),
+    underCost: cents(Math.max(sum(l => Math.max(0, l.cost - l.got)), sum(l => l.cost - l.got) + discount, 0)),
+  };
 }
 
 /** Returned goods take their discount with them: the returns of each sale, by its id. */

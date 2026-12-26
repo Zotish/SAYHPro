@@ -1,14 +1,16 @@
 import { useState } from "react";
-import { Phone, MessageCircle, Check, ChevronRight, Trash2, Camera } from "lucide-react";
+import { Camera } from "lucide-react";
 import { useApp, Employee } from "../context/AppContext";
 import { useKept } from "../context/Trail";
-import BottomSheet from "../components/BottomSheet";
+import ContactRow from "../components/ContactRow";
+import EditDelete from "../components/EditDelete";
 import PinSheet from "../components/PinSheet";
 import RightsSheet from "../components/RightsSheet";
 import PlainPage, { BarRow, HBar, Seg, plain } from "../components/PlainPage";
 import PlainSheet, { Bars, Field, Hero, Row, mainButton } from "../components/SheetKit";
+import useAccountPick from "../components/useAccountPick";
 import { firstNames, initialsOf } from "../utils/avatar";
-import { toWhatsAppNumber } from "../utils/receiptPdf";
+import { phoneFits } from "../utils/phoneCheck";
 import { RIGHTS, rightsOfRole } from "../utils/rights";
 
 interface EmployeesProps {
@@ -22,9 +24,6 @@ const ROLES = [
   { id: "Sales Staff", labelBn: "Tɔnfoɔ" },
   { id: "Inventory Staff", labelBn: "Akorae Sohwɛfoɔ" },
 ];
-
-const field =
-  "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
 
 /** Was this salary already paid in the current calendar month? */
 const paidThisMonth = (e: Employee) => {
@@ -49,7 +48,7 @@ function Avatar({ e, size = "w-10 h-10 text-sm" }: { e: { name: string; photo?: 
 }
 
 export default function Employees({ lang }: EmployeesProps) {
-  const { employees, updateEmployee, deleteEmployee, paySalary, askIfShort, accounts, tNum, formatTaka } = useApp();
+  const { employees, updateEmployee, deleteEmployee, paySalary, askIfShort, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
   const monthName = new Date().toLocaleDateString("en-US", { month: "long" });
 
@@ -138,7 +137,6 @@ export default function Employees({ lang }: EmployeesProps) {
         <EmployeeSheet
           key={`${open.id}-${open.lastPaid}`}
           employee={open}
-          accounts={accounts}
           isBn={isBn}
           onClose={() => setOpenId(null)}
           onPay={account =>
@@ -165,7 +163,6 @@ export default function Employees({ lang }: EmployeesProps) {
 /** One employee: contact, salary and pay. */
 function EmployeeSheet({
   employee,
-  accounts,
   isBn,
   onClose,
   onPay,
@@ -174,7 +171,6 @@ function EmployeeSheet({
   formatTaka,
 }: {
   employee: Employee;
-  accounts: Array<{ id: string; name: string }>;
   isBn: boolean;
   onClose: () => void;
   onPay: (accountId: string) => void;
@@ -184,25 +180,12 @@ function EmployeeSheet({
 }) {
   const { user, setUser, settings, updateSettings, updateEmployee } = useApp();
   const [step, setStep] = useState<"pin" | "owner" | "rights" | null>(null);
-  const [account, setAccount] = useState(accounts[0]?.id || "cash");
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const from = useAccountPick(isBn ? "Tua fi" : "Pay from");
   const paid = paidThisMonth(employee);
-  const wa = toWhatsAppNumber(employee.phone);
-  const tel = employee.phone.replace(/\s/g, "");
-  const action = "flex-1 h-11 rounded-xl border border-nv-200 bg-white hover:bg-nv-50 text-sm font-semibold text-ink flex items-center justify-center gap-1.5 cursor-pointer";
-
-  const info = (k: string, v: string) => (
-    <div className="min-w-0">
-      <div className="text-[11px] text-ink/50">{k}</div>
-      <div className="num text-sm font-semibold text-ink truncate mt-0.5">{v}</div>
-    </div>
-  );
-
   const shownName = isBn ? employee.nameBn : employee.name;
   const rights = employee.rights ?? rightsOfRole(employee.role);
   const allowed = RIGHTS.filter(r => rights.includes(r.id));
   const back = () => setStep(null);
-  const line = "w-full flex items-center justify-between gap-3 min-h-[48px] text-left cursor-pointer";
 
   if (step === "pin") {
     return (
@@ -265,105 +248,57 @@ function EmployeeSheet({
   }
 
   return (
-    <BottomSheet
-      open
+    <PlainSheet
+      isBn={isBn}
       onClose={onClose}
       title={shownName}
       footer={
-        <button
-          onClick={() => onPay(account)}
-          className={`w-full h-12 rounded-xl text-sm font-bold flex items-center justify-center gap-2 cursor-pointer ${
-            paid ? "border border-nv-200 text-ink hover:bg-nv-50" : "bg-em-700 hover:bg-em-800 active:bg-em-900 text-white"
-          }`}
-        >
-          <Check size={18} /> {paid ? (isBn ? "Tua bio" : "Pay again") : isBn ? "Tua akatua" : "Pay salary"} · <span className="num">{formatTaka(employee.salary)}</span>
+        <button onClick={() => onPay(from.accountId)} className={paid ? `${plain.side} num w-full` : mainButton}>
+          {paid ? (isBn ? "Tua bio" : "Pay again") : isBn ? "Tua akatua" : "Pay salary"} · {formatTaka(employee.salary)}
         </button>
       }
+      list={from.list}
+      onPickClose={from.close}
     >
-      <div className="space-y-5">
-        <div className="flex items-center gap-4">
-          <label className="relative cursor-pointer flex-shrink-0" title={isBn ? "Sesa mfonini" : "Change photo"}>
-            <Avatar e={employee} size="w-16 h-16 text-lg" />
-            <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-white border border-nv-200 flex items-center justify-center text-ink/70">
-              <Camera size={12} />
-            </span>
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={ev => {
-                const f = ev.target.files?.[0];
-                if (f) readPhoto(f, onPhoto);
-              }}
-            />
-          </label>
-          <div className="flex gap-2 flex-1">
-            <a href={`tel:${tel}`} className={action}>
-              <Phone size={16} /> {isBn ? "Frɛ" : "Call"}
-            </a>
-            {wa && (
-              <a href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer" className={action}>
-                <MessageCircle size={16} /> WhatsApp
-              </a>
-            )}
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-nv-200 p-4 grid grid-cols-3 gap-3">
-          {info(isBn ? "Akatua" : "Salary", formatTaka(employee.salary))}
-          {info(isBn ? "Ofii ase" : "Joined", employee.joined)}
-          {info(isBn ? "Tuaa a etwa to" : "Last paid", employee.lastPaid || "—")}
-        </div>
-
-        {/* Only the owner says who signs in and what they see */}
-        {user?.id === "owner" && (
-          <div className="rounded-2xl border border-nv-200 px-4 divide-y divide-nv-100">
-            <button type="button" onClick={() => setStep("pin")} className={line}>
-              <span className="text-sm text-ink">PIN</span>
-              <span className="flex items-center gap-1 text-sm text-ink/55">
-                {employee.pin ? (isBn ? "Sesa" : "Change") : isBn ? "Fa ka ho" : "Add"}
-                <ChevronRight size={15} className="text-ink/40" aria-hidden />
-              </span>
-            </button>
-            <button type="button" onClick={() => setStep("rights")} className={line}>
-              <span className="text-sm text-ink flex-shrink-0">{isBn ? "Deɛ ɔtumi bue" : "Can open"}</span>
-              <span className="flex items-center gap-1 text-sm text-ink/55 min-w-0">
-                <span className="truncate">
-                  {allowed.length === 0 ? (isBn ? "Hwee" : "Nothing") : allowed.length === RIGHTS.length ? (isBn ? "Ne nyinaa" : "Everything") : allowed.map(r => (isBn ? r.labelBn : r.label)).join(", ")}
-                </span>
-                <ChevronRight size={15} className="text-ink/40 flex-shrink-0" aria-hidden />
-              </span>
-            </button>
-          </div>
-        )}
-
-        <div className="space-y-2">
-          <div className="text-xs font-semibold text-ink/70">{isBn ? "Tua fi" : "Pay from"}</div>
-          <select value={account} onChange={e => setAccount(e.target.value)} className={`${field} cursor-pointer`}>
-            {accounts.map(a => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-          {paid && (
-            <p className="text-xs text-em-800">
-              {isBn ? "Wɔatua bosome yi dada" : "Already paid this month"} ({employee.lastPaid}).
-            </p>
-          )}
-          <p className="text-xs text-ink/45">{isBn ? "Ɛbɛkɔ Ka (Salary) mu." : "Recorded under Expenses → Salary."}</p>
-        </div>
-
-        <button
-          onClick={() => (confirmDelete ? onDelete() : setConfirmDelete(true))}
-          className={`w-full h-10 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${
-            confirmDelete ? "bg-ink text-white" : "text-ink hover:bg-nv-100"
-          }`}
-        >
-          <Trash2 size={14} /> {confirmDelete ? (isBn ? "Tap bio na yi no" : "Tap again to remove") : isBn ? "Yi adwumayɛfoɔ yi" : "Remove employee"}
-        </button>
+      <div className="flex items-center gap-4 pb-3 border-b border-nv-100">
+        <label className="relative cursor-pointer flex-shrink-0" title={isBn ? "Sesa mfonini" : "Change photo"}>
+          <Avatar e={employee} size="w-14 h-14 text-base" />
+          <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-white border border-nv-200 flex items-center justify-center text-em-700">
+            <Camera size={12} aria-hidden />
+          </span>
+          <input
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={ev => {
+              const f = ev.target.files?.[0];
+              if (f) readPhoto(f, onPhoto);
+            }}
+          />
+        </label>
+        <ContactRow end isBn={isBn} phone={employee.phone} ways={["call", "whatsapp"]} />
       </div>
-    </BottomSheet>
+      <Row label={isBn ? "Akatua" : "Salary"}>{formatTaka(employee.salary)}</Row>
+      <Row label={isBn ? "Ofii ase" : "Joined"}>{employee.joined}</Row>
+      <Row label={isBn ? "Tuaa a etwa to" : "Last paid"}>{employee.lastPaid || "—"}</Row>
+
+      {/* Only the owner says who signs in and what they see */}
+      {user?.id === "owner" ? (
+        <>
+          <Row label="PIN" onClick={() => setStep("pin")}>
+            {employee.pin ? (isBn ? "Sesa" : "Change") : isBn ? "Fa ka ho" : "Add"}
+          </Row>
+          <Row label={isBn ? "Deɛ ɔtumi bue" : "Can open"} onClick={() => setStep("rights")}>
+            {allowed.length === 0 ? (isBn ? "Hwee" : "Nothing") : allowed.length === RIGHTS.length ? (isBn ? "Ne nyinaa" : "Everything") : allowed.map(r => (isBn ? r.labelBn : r.label)).join(", ")}
+          </Row>
+        </>
+      ) : null}
+
+      {from.accountLine()}
+      <div className="pt-2">
+        <EditDelete isBn={isBn} what="employee" whatBn="adwumayɛfoɔ" onDelete={onDelete} />
+      </div>
+    </PlainSheet>
   );
 }
 
@@ -382,7 +317,7 @@ function NewEmployeeSheet({ isBn, onClose }: { isBn: boolean; onClose: () => voi
 
   const role = ROLES.find(r => r.id === roleId) || ROLES[2];
   const pay = Number(salary) || 0;
-  const canSave = name.trim().length > 1 && phone.replace(/\D/g, "").length >= 9 && pay > 0;
+  const canSave = name.trim().length > 1 && !!phone.trim() && pay > 0;
 
   const staff = [
     ...employees.map(e => ({ id: String(e.id), name: isBn ? e.nameBn : e.name, value: e.salary, isNew: false })),
@@ -393,7 +328,7 @@ function NewEmployeeSheet({ isBn, onClose }: { isBn: boolean; onClose: () => voi
   const called = firstNames(staff.map(e => e.name));
 
   const save = () => {
-    if (!canSave) return;
+    if (!canSave || !phoneFits(phone, isBn)) return;
     addEmployee({
       name: name.trim(),
       nameBn: name.trim(),

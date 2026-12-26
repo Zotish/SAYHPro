@@ -9,8 +9,6 @@ interface BottomSheetProps {
   /** Pinned under the scrolling body — main actions go here. */
   footer?: ReactNode;
   size?: "md" | "lg";
-  /** The quiet look: no lines around the title and the button, a bare ✕. */
-  plain?: boolean;
   /** Puts a back arrow before the title, for sheets with steps. */
   onBack?: () => void;
   /** On its how-manieth page the sheet is, for the phone's back button. Known by itself up to the second. */
@@ -25,7 +23,7 @@ interface BottomSheetProps {
  * grab handle), a centred dialog on larger screens. Title + close on top,
  * scrolling body, actions pinned at the bottom.
  */
-export default function BottomSheet({ open, onClose, title, footer, size = "md", plain = false, onBack, depth = onBack ? 2 : 1, page = "", children }: BottomSheetProps) {
+export default function BottomSheet({ open, onClose, title, footer, size = "md", onBack, depth = onBack ? 2 : 1, page = "", children }: BottomSheetProps) {
   useBack(open ? depth : 0, onBack ?? onClose);
 
   // Escape closes; the page behind doesn't scroll while the sheet is open
@@ -36,19 +34,19 @@ export default function BottomSheet({ open, onClose, title, footer, size = "md",
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  // On the quiet look a line shows over the button only while there is more to scroll to
+  // A line shows over the button only while there is more to scroll to
   const body = useRef<HTMLDivElement>(null);
   const [scrolls, setScrolls] = useState(false);
   useEffect(() => {
     const el = body.current;
-    if (!open || !plain || !el) return;
+    if (!open || !el) return;
     const check = () => setScrolls(el.scrollHeight > el.clientHeight + 1);
     check();
     const watch = new ResizeObserver(check);
     watch.observe(el);
     if (el.firstElementChild) watch.observe(el.firstElementChild);
     return () => watch.disconnect();
-  }, [open, plain]);
+  }, [open]);
 
   const places = useRef<Record<string, number>>({});
   useLayoutEffect(() => {
@@ -74,30 +72,32 @@ export default function BottomSheet({ open, onClose, title, footer, size = "md",
           <span className="w-10 h-1 rounded-full bg-nv-200" />
         </div>
 
-        <div className={plain ? "flex items-center gap-2 px-5 h-[54px] sm:mt-1.5 flex-shrink-0" : "flex items-center gap-3 px-4 sm:px-5 pt-3 sm:pt-4 pb-3 border-b border-nv-100"}>
+        <div className="flex items-center gap-2 px-5 h-[54px] sm:mt-1.5 flex-shrink-0">
           {onBack ? (
             <button onClick={onBack} aria-label="Back" className="w-9 h-9 -ml-2.5 rounded-full hover:bg-nv-100 flex items-center justify-center text-ink cursor-pointer flex-shrink-0">
               <ArrowLeft size={20} strokeWidth={1.8} />
             </button>
           ) : null}
           <div className="flex-1 min-w-0">
-            <h2 className={`font-display text-ink truncate ${plain ? "font-semibold text-[17px]" : "font-bold text-base"}`}>{title}</h2>
+            <h2 className="font-display text-ink truncate font-semibold text-[17px]">{title}</h2>
           </div>
           <button
             onClick={onClose}
             aria-label="Close"
-            className={`w-9 h-9 rounded-full flex items-center justify-center text-ink cursor-pointer flex-shrink-0 ${plain ? "-mr-2 hover:bg-nv-100" : "bg-nv-100 hover:bg-nv-200"}`}
+            className="w-9 h-9 -mr-2 rounded-full hover:bg-nv-100 flex items-center justify-center text-ink cursor-pointer flex-shrink-0"
           >
-            {plain ? <X size={22} strokeWidth={1.6} /> : <X size={17} />}
+            <X size={22} strokeWidth={1.6} />
           </button>
         </div>
 
-        <div ref={body} onScroll={e => (places.current[page] = e.currentTarget.scrollTop)} className={`flex-1 overflow-y-auto ${plain ? `px-5 ${footer ? "" : "pb-5"}` : "px-4 sm:px-5 py-4"}`}>
-          {plain ? <div>{children}</div> : children}
+        <div ref={body} onScroll={e => (places.current[page] = e.currentTarget.scrollTop)} className={`flex-1 overflow-y-auto px-5 ${footer ? "" : "pb-5"}`}>
+          <div>{children}</div>
         </div>
 
         {footer ? (
-          <div data-foot className={plain ? `px-5 pb-5 rounded-b-2xl ${scrolls ? "pt-3 border-t border-nv-100" : "pt-[18px]"}` : "px-4 sm:px-5 py-3 border-t border-nv-100 bg-white rounded-b-2xl"}>{footer}</div>
+          <div data-foot className={`px-5 pb-5 rounded-b-2xl ${scrolls ? "pt-3 border-t border-nv-100" : "pt-[18px]"}`}>
+            {footer}
+          </div>
         ) : null}
       </div>
     </div>

@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { Check, RefreshCw, ExternalLink } from "lucide-react";
+import { RefreshCw, ExternalLink } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { useKept } from "../context/Trail";
-import BottomSheet from "../components/BottomSheet";
 import PlainPage, { UTabs, plain } from "../components/PlainPage";
 import PlainSheet, { Ends, Field, LongField, Row, Tap, Words, greenLink, mainButton } from "../components/SheetKit";
+import { isPhoneNumber } from "../utils/auth";
 
 interface MarketingProps {
   lang: "en" | "bn";
@@ -181,48 +181,45 @@ export default function Marketing({ lang }: MarketingProps) {
       {writing && <NewSmsSheet isBn={isBn} open={!buying} templates={templates} start={writing.start} onBuy={() => setBuying(true)} onClose={() => setWriting(null)} />}
 
       {/* ---------------- Buy credits ---------------- */}
-      <BottomSheet
-        open={buying}
-        onClose={() => setBuying(false)}
-        depth={writing ? 2 : 1}
-        title={isBn ? "Tɔ SMS" : "Buy SMS credits"}
-        footer={
-          <button
-            onClick={() =>
-              askIfShort(wallet.id, PACKS[pack].price, () => {
-                topupSMSBalance(PACKS[pack].count, PACKS[pack].price, wallet.id);
-                setBuying(false);
-              })
-            }
-            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Check size={18} /> {isBn ? "Tɔ" : "Buy"} {tNum(PACKS[pack].count)} · <span className="num">{formatTaka(PACKS[pack].price)}</span>
-          </button>
-        }
-      >
-        <div className="space-y-2">
-          {PACKS.map((p, i) => (
+      {buying ? (
+        <PlainSheet
+          isBn={isBn}
+          onClose={() => setBuying(false)}
+          depth={writing ? 2 : 1}
+          title={isBn ? "Tɔ SMS" : "Buy SMS credits"}
+          footer={
             <button
-              key={p.count}
-              onClick={() => setPack(i)}
-              className={`w-full px-4 py-3.5 rounded-xl border flex items-center justify-between gap-3 text-left cursor-pointer ${
-                pack === i ? "border-em-500 bg-em-50/60 ring-2 ring-em-500/10" : "border-nv-200 hover:bg-nv-50"
-              }`}
+              onClick={() =>
+                askIfShort(wallet.id, PACKS[pack].price, () => {
+                  topupSMSBalance(PACKS[pack].count, PACKS[pack].price, wallet.id);
+                  setBuying(false);
+                })
+              }
+              className={mainButton}
             >
-              <div>
-                <div className="num text-sm font-semibold text-ink">
-                  {tNum(p.count)} {isBn ? "SMS" : "credits"}
-                </div>
-                <div className="num text-xs text-ink/50">
-                  {formatTaka(Math.round((p.price / p.count) * 100) / 100)} {isBn ? "baako" : "each"}
-                </div>
-              </div>
-              <span className="num text-sm font-bold text-ink">{formatTaka(p.price)}</span>
+              {isBn ? "Tɔ" : "Buy"} {tNum(PACKS[pack].count)} · <span className="num -ml-1">{formatTaka(PACKS[pack].price)}</span>
             </button>
+          }
+        >
+          {PACKS.map((p, i) => (
+            <Tap
+              key={p.count}
+              on={pack === i}
+              onClick={() => setPack(i)}
+              label={
+                <span className="num">
+                  {tNum(p.count)} {isBn ? "SMS" : "credits"}
+                </span>
+              }
+              note={`${formatTaka(Math.round((p.price / p.count) * 100) / 100)} ${isBn ? "baako" : "each"}`}
+              value={formatTaka(p.price)}
+            />
           ))}
-          <p className="text-xs text-ink/45 pt-1">{isBn ? `Tua fi ${wallet.nameBn}` : `Paid from ${wallet.name}`}</p>
-        </div>
-      </BottomSheet>
+          <Row label={isBn ? "Tua fi" : "Paid from"} end>
+            {isBn ? wallet.nameBn : wallet.name}
+          </Row>
+        </PlainSheet>
+      ) : null}
     </PlainPage>
   );
 }
@@ -247,7 +244,7 @@ function NewSmsSheet({ isBn, open, templates, start, onBuy, onClose }: NewSmsShe
   const [own, setOwn] = useState({ text: "", name: "" });
 
   // An SMS goes to a number: whoever has none is not counted
-  const reached = customers.filter(c => (c.phone || "").replace(/\D/g, "").length >= 9);
+  const reached = customers.filter(c => isPhoneNumber(c.phone));
   const count: Record<Audience, number> = {
     all: reached.length,
     dues: reached.filter(c => c.due > 0).length,

@@ -352,7 +352,7 @@ export function exportItems(products: Product[]): string {
   return toCsv([
     ["Name", "Size", "Colour", "SKU", "Barcode", "Category", "Buying price", "Selling price", "In stock", "Unit", "Low stock at", "Stock value"],
     ...products.map(p => [
-      p.groupName || p.name, p.size, p.colour, p.sku, p.barcode, p.category, p.buyPrice, p.sellPrice, p.stock, p.unit, p.min, Math.round(p.sellPrice * p.stock * 100) / 100,
+      p.groupName || p.name, p.size, p.colour, p.sku, p.barcode, p.category, Math.round(p.buyPrice * 100) / 100, p.sellPrice, p.stock, p.unit, p.min, Math.round(p.sellPrice * p.stock * 100) / 100,
     ]),
   ]);
 }

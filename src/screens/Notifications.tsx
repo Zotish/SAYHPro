@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useApp, NotificationItem } from "../context/AppContext";
 import { useKept } from "../context/Trail";
+import { useWhen } from "../context/useWhen";
 import PlainPage, { plain } from "../components/PlainPage";
+import { AT_RECOVERY, RECOVERY_NOTE } from "../utils/cloudWords";
 
 interface NotificationsProps {
   lang: "en" | "bn";
-  setScreen?: (s: string) => void;
+  setScreen?: (s: string, focus?: number) => void;
 }
 
 /** Where tapping a notification takes you. */
@@ -27,6 +29,7 @@ const targetFor = (n: NotificationItem): string | null => {
 export default function Notifications({ lang, setScreen }: NotificationsProps) {
   const { notifications, markNotificationRead, markAllNotificationsRead, clearNotifications, tNum } = useApp();
   const isBn = lang === "bn";
+  const when = useWhen(isBn);
 
   const [filter, setFilter] = useKept<"all" | "unread">("notifications.filter", "all");
   const [confirmClear, setConfirmClear] = useState(false);
@@ -39,6 +42,7 @@ export default function Notifications({ lang, setScreen }: NotificationsProps) {
 
   const open = (n: NotificationItem) => {
     markNotificationRead(n.id);
+    if (n.title === RECOVERY_NOTE.title) return setScreen?.("settings", AT_RECOVERY);
     const target = targetFor(n);
     if (target && setScreen) setScreen(target);
   };
@@ -110,7 +114,7 @@ export default function Notifications({ lang, setScreen }: NotificationsProps) {
                   <span className={`block truncate ${plain.sub}`}>{isBn ? n.bodyBn || n.body : n.body}</span>
                 </span>
               </span>
-              <span className="text-[13px] text-ink/55 whitespace-nowrap flex-shrink-0">{n.time.replace(/\s*ago$/i, "")}</span>
+              <span className="text-[13px] text-ink/55 whitespace-nowrap flex-shrink-0">{when.row(n)}</span>
             </button>
           ))}
         </div>

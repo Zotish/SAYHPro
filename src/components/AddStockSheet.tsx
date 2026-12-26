@@ -1,13 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  X, Search, ChevronRight, ArrowLeft, ArrowRight, Minus, Plus, PackageCheck, Camera, ImageUp,
-  RotateCcw, Sparkles, ScanBarcode, CameraOff, Loader2, Check,
-} from "lucide-react";
+import { Camera, CameraOff, ImageUp, Loader2, Plus, RotateCcw, ScanBarcode, Search, Sparkles } from "lucide-react";
 import { useApp, Product } from "../context/AppContext";
-import { useBack } from "../context/Trail";
 import { smallPhoto } from "../utils/photo";
 import BatchFields, { NO_BATCH, batchFits, batchOf } from "./BatchFields";
-import ProductThumb from "./ProductThumb";
+import { ListRow, Thumb, plain } from "./PlainPage";
+import PlainSheet, { Line, Part, Row, SearchLine, Stepper, Words, mainButton } from "./SheetKit";
 import {
   barcodeDetectorAvailable, detectBarcode, matchBarcode, matchProductsFromText, readLabelText, warmUpLabelReader, ProductMatch,
 } from "../utils/productRecognition";
@@ -35,12 +32,6 @@ const REASONS: Array<{ id: Reason; label: string; labelBn: string; note: string 
   { id: "return", label: "Customer return", labelBn: "Wɔde asan aba", note: "Customer return" },
   { id: "correction", label: "Count fix", labelBn: "Akontaa nsiesie", note: "Stock count correction" },
 ];
-
-const STATUS_DOT: Record<string, string> = {
-  "in-stock": "bg-em-600",
-  "low-stock": "bg-em-300",
-  "out-of-stock": "bg-ink",
-};
 
 const normalize = (v?: string) => (v || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
@@ -255,7 +246,6 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
   };
 
   const showBack = (product && !initialProductId) || (!product && step === "list");
-  useBack(!isOpen ? 0 : !showBack ? 1 : product && step === "list" ? 3 : 2, showBack ? back : onClose);
 
   if (!isOpen) return null;
 
@@ -266,47 +256,26 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
     : [];
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center sm:p-4 bg-black/50 backdrop-blur-xs" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        onClick={e => e.stopPropagation()}
-        className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[94vh] sm:max-h-[88vh] pb-[env(safe-area-inset-bottom)]"
-      >
-        {/* Grabber (phone) */}
-        <div className="sm:hidden flex justify-center pt-2.5">
-          <span className="w-10 h-1 rounded-full bg-nv-200" />
-        </div>
-
-        {/* Header */}
-        <div className="flex items-center gap-2 px-4 sm:px-5 pt-3 sm:pt-4 pb-3 border-b border-nv-100">
-          {showBack && (
-            <button
-              onClick={back}
-              aria-label={isBn ? "San kɔ" : "Back"}
-              className="w-9 h-9 -ml-1.5 rounded-full flex items-center justify-center text-ink hover:bg-nv-100 cursor-pointer flex-shrink-0"
-            >
-              <ArrowLeft size={18} />
-            </button>
-          )}
-          <div className="flex-1 min-w-0">
-            <h2 className="font-display font-bold text-base text-ink">{title}</h2>
-          </div>
-          <button
-            onClick={onClose}
-            aria-label={isBn ? "To mu" : "Close"}
-            className="w-9 h-9 rounded-full bg-nv-100 hover:bg-nv-200 flex items-center justify-center text-ink cursor-pointer flex-shrink-0"
-          >
-            <X size={17} />
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      title={title}
+      page={product ? "item" : step}
+      onBack={showBack ? back : undefined}
+      depth={!showBack ? 1 : product && step === "list" ? 3 : 2}
+      footer={
+        product ? (
+          <button onClick={confirm} disabled={amount <= 0 || !batchFits(batch)} className={mainButton}>
+            {amount > 0 ? (isBn ? `Fa ${tNum(amount)} ka akorae ho` : `Add ${tNum(amount)} to stock`) : isBn ? "Ka dodoɔ" : "Enter a quantity"}
           </button>
-        </div>
-
+        ) : null
+      }
+    >
         <input ref={fileRef} type="file" accept="image/*" capture="environment" onChange={onUpload} className="hidden" />
 
         {!product && step === "camera" ? (
           /* ---------- Camera + AI detection ---------- */
-          <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-4">
+          <div className="space-y-4">
             {/* Viewfinder / photo */}
             <div className="relative w-full aspect-[4/3] rounded-2xl overflow-hidden bg-ink">
               {scan.status === "live" ? (
@@ -377,10 +346,10 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
                   onClick={() => fileRef.current?.click()}
                   className="justify-self-start flex flex-col items-center gap-1 text-ink cursor-pointer"
                 >
-                  <span className="w-12 h-12 rounded-full bg-nv-100 hover:bg-nv-200 flex items-center justify-center">
+                  <span className="w-12 h-12 rounded-full border border-nv-200 hover:bg-nv-50 flex items-center justify-center">
                     <ImageUp size={20} />
                   </span>
-                  <span className="text-[11px] font-medium text-ink/70">{isBn ? "Mfoni" : "Upload"}</span>
+                  <span className="text-xs text-ink/55">{isBn ? "Mfoni" : "Upload"}</span>
                 </button>
                 <button
                   onClick={capture}
@@ -391,17 +360,17 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
                   <Camera size={26} />
                 </button>
                 <button onClick={() => setStep("list")} className="justify-self-end flex flex-col items-center gap-1 text-ink cursor-pointer">
-                  <span className="w-12 h-12 rounded-full bg-nv-100 hover:bg-nv-200 flex items-center justify-center">
+                  <span className="w-12 h-12 rounded-full border border-nv-200 hover:bg-nv-50 flex items-center justify-center">
                     <Search size={20} />
                   </span>
-                  <span className="text-[11px] font-medium text-ink/70">{isBn ? "Hwehwɛ" : "Search"}</span>
+                  <span className="text-xs text-ink/55">{isBn ? "Hwehwɛ" : "Search"}</span>
                 </button>
               </div>
             )}
             {scan.status === "live" && onNewItem && (
               <button
                 onClick={() => newItem()}
-                className="w-full h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 flex items-center justify-center gap-1.5 min-w-0 px-3 cursor-pointer"
+                className={`${plain.side} w-full min-w-0`}
               >
                 <Plus size={16} className="flex-shrink-0" />
                 <span className="num truncate">{unknown ? (isBn ? `Fa ${unknown} ka ho` : `Add ${unknown}`) : isBn ? "Kyerɛw" : "Type it in"}</span>
@@ -409,50 +378,25 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
             )}
 
             {scan.status === "matches" && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold text-ink">{isBn ? "Eyi ne adeɛ no?" : "Is this the item?"}</span>
-                  <span className="flex items-center gap-1 text-[11px] font-semibold text-em-800">
-                    <Sparkles size={12} /> {isBn ? "AI hunuiɛ" : "AI match"}
-                  </span>
-                </div>
+              <div>
+                <Part>{isBn ? "Eyi ne adeɛ no?" : "Is this the item?"}</Part>
                 {scan.matches.map((m, i) => (
-                  <button
+                  <ListRow
                     key={m.product.id}
+                    tight
+                    pic={<Thumb src={m.product.image} size={44} />}
+                    name={isBn ? m.product.nameBn : m.product.name}
+                    sub={`${isBn ? "Akenkan" : "Read"}: ${m.matchedWords.map(w => w.toUpperCase()).join(", ")}`}
+                    value={<span className={i === 0 ? "text-em-700" : "text-ink/55"}>{m.confidence}%</span>}
+                    leads
                     onClick={() => choose(m.product, "label")}
-                    className={`w-full flex items-center gap-3 p-3 rounded-2xl border text-left cursor-pointer transition-fast ${
-                      i === 0 ? "border-em-500 bg-em-50/60 ring-2 ring-em-500/10" : "border-nv-200 hover:bg-nv-50"
-                    }`}
-                  >
-                    <ProductThumb
-                      src={m.product.image}
-                      alt={m.product.name}
-                      className="w-12 h-12 rounded-xl object-contain bg-white p-1 border border-nv-200/70 flex-shrink-0"
-                      sizeClass="text-2xl"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-semibold text-ink truncate">{isBn ? m.product.nameBn : m.product.name}</div>
-                      <div className="text-xs text-ink/55 truncate">
-                        {isBn ? "Akenkan" : "Read"}: {m.matchedWords.map(w => w.toUpperCase()).join(", ")}
-                      </div>
-                    </div>
-                    <div className="flex flex-col items-end gap-1 flex-shrink-0">
-                      <span className={`num text-xs font-bold ${i === 0 ? "text-em-800" : "text-ink/60"}`}>{m.confidence}%</span>
-                      {i === 0 ? <Check size={16} className="text-em-700" /> : <ChevronRight size={16} className="text-ink/40" />}
-                    </div>
-                  </button>
+                  />
                 ))}
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <button
-                    onClick={() => setScan({ status: "live" })}
-                    className="h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
+                <div className="grid grid-cols-2 gap-2 pt-4">
+                  <button onClick={() => setScan({ status: "live" })} className={plain.side}>
                     <RotateCcw size={15} /> {isBn ? "San twa" : "Retake"}
                   </button>
-                  <button
-                    onClick={() => setStep("list")}
-                    className="h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
+                  <button onClick={() => setStep("list")} className={plain.side}>
                     <Search size={15} /> {isBn ? "Ɛnyɛ yei" : "Not listed"}
                   </button>
                 </div>
@@ -462,34 +406,20 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
             {scan.status === "none" && (
               <div className="space-y-3">
                 <div className="text-center px-2">
-                  <div className="text-sm font-bold text-ink">{isBn ? "Yɛanhunu adeɛ no" : "Couldn't recognise this item"}</div>
-                  <p className="text-xs text-ink/60 mt-1 leading-relaxed">
-                    {scan.message ||
-                      (isBn
-                        ? "Ma ne din no nna hɔ pefee wɔ hann mu, anaa hwehwɛ ne din."
-                        : "Find it by name, or add it as a new product.")}
-                  </p>
+                  <div className="text-[15px] text-ink">{isBn ? "Yɛanhunu adeɛ no" : "Couldn't recognise this item"}</div>
+                  {scan.message ? <p className="text-[13px] text-ink/55 mt-1">{scan.message}</p> : null}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() => setScan({ status: "live" })}
-                    className="h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
+                  <button onClick={() => setScan({ status: "live" })} className={plain.side}>
                     <RotateCcw size={15} /> {isBn ? "San twa" : "Retake"}
                   </button>
-                  <button
-                    onClick={() => setStep("list")}
-                    className="h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
+                  <button onClick={() => setStep("list")} className={plain.side}>
                     <Search size={15} /> {isBn ? "Hwehwɛ din" : "Search by name"}
                   </button>
                 </div>
                 {onNewItem && (
-                  <button
-                    onClick={() => newItem(scan.photo)}
-                    className="w-full h-11 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Plus size={16} /> {isBn ? "Adeɛ foforɔ" : "Add as new product"}
+                  <button onClick={() => newItem(scan.photo)} className={mainButton}>
+                    {isBn ? "Adeɛ foforɔ" : "Add as new product"}
                   </button>
                 )}
               </div>
@@ -498,206 +428,90 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
         ) : !product ? (
           /* ---------- Search / pick from the list ---------- */
           <>
-            <div className="px-4 sm:px-5 pt-3 pb-2">
-              <div className="relative">
-                <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/45" />
-                <input
-                  autoFocus
-                  value={query}
-                  onChange={e => setQuery(e.target.value)}
-                  placeholder={isBn ? "Hwehwɛ din, SKU anaa barcode" : "Search name, SKU or barcode"}
-                  className="w-full h-11 pl-10 pr-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
-                />
-              </div>
-            </div>
-            <div className="flex-1 overflow-y-auto px-2 sm:px-3 pb-3">
-              {onNewItem && (
-                <button onClick={() => newItem()} className="w-full flex items-center gap-3 px-2.5 py-2.5 rounded-xl hover:bg-nv-50 active:bg-nv-100 text-left cursor-pointer">
-                  <span className="w-11 h-11 rounded-xl border border-nv-200/70 flex items-center justify-center text-em-700 flex-shrink-0">
-                    <Plus size={20} />
+            <SearchLine isBn={isBn} value={query} onChange={setQuery} placeholder={isBn ? "Hwehwɛ din, SKU anaa barcode" : "Search name, SKU or barcode"} />
+            {onNewItem && (
+              <ListRow
+                tight
+                leads
+                pic={
+                  <span className="w-10 h-10 flex items-center justify-center text-em-700 flex-shrink-0">
+                    <Plus size={20} strokeWidth={1.8} />
                   </span>
-                  <span className="flex-1 min-w-0 text-sm font-semibold text-ink truncate">{query.trim() || (isBn ? "Adeɛ foforɔ" : "New product")}</span>
-                  <ChevronRight size={16} className="text-ink/40 flex-shrink-0" />
-                </button>
-              )}
-              {list.length === 0 ? (
-                onNewItem ? null : <div className="py-12 text-center text-sm text-ink/55">{isBn ? "Biribiara nni hɔ." : "No items match your search."}</div>
-              ) : (
-                list.map(p => (
-                  <button
-                    key={p.id}
-                    onClick={() => choose(p, null)}
-                    className="w-full flex items-center gap-3 px-2.5 py-2.5 rounded-xl hover:bg-nv-50 active:bg-nv-100 text-left cursor-pointer"
-                  >
-                    <ProductThumb
-                      src={p.image}
-                      alt={p.name}
-                      className="w-11 h-11 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
-                      sizeClass="text-2xl"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-semibold text-ink truncate">{isBn ? p.nameBn : p.name}</div>
-                      <div className="flex items-center gap-1.5 text-xs text-ink/55 mt-0.5">
-                        <span className={`w-1.5 h-1.5 rounded-full ${STATUS_DOT[p.status] || "bg-nv-300"}`} />
-                        <span className="num">
-                          {fmt(p.stock)} {isBn ? "aka" : "left"}
-                        </span>
-                        <span>·</span>
-                        <span className="truncate">{p.category}</span>
-                      </div>
-                    </div>
-                    <ChevronRight size={16} className="text-ink/40 flex-shrink-0" />
-                  </button>
-                ))
-              )}
-            </div>
+                }
+                name={query.trim() || (isBn ? "Adeɛ foforɔ" : "New product")}
+                onClick={() => newItem()}
+              />
+            )}
+            {list.length === 0 ? (
+              onNewItem ? null : <p className="py-12 text-center text-sm text-ink/55">{isBn ? "Biribiara nni hɔ" : "No items found"}</p>
+            ) : (
+              list.map(p => (
+                <ListRow
+                  key={p.id}
+                  tight
+                  leads
+                  pic={<Thumb src={p.image} size={40} />}
+                  name={isBn ? p.nameBn : p.name}
+                  sub={`${fmt(p.stock)} ${isBn ? "aka" : "left"} · ${p.category}`}
+                  onClick={() => choose(p, null)}
+                />
+              ))
+            )}
           </>
         ) : (
           /* ---------- Quantity ---------- */
           <>
-            <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-5">
-              <div className="flex items-center gap-3">
-                <ProductThumb
-                  src={product.image}
-                  alt={product.name}
-                  className="w-14 h-14 rounded-2xl object-contain bg-nv-50 p-1.5 border border-nv-200/70 flex-shrink-0"
-                  sizeClass="text-3xl"
-                />
-                <div className="flex-1 min-w-0">
-                  <div className="font-bold text-[15px] text-ink truncate">{isBn ? product.nameBn : product.name}</div>
-                  <div className="text-xs text-ink/55 truncate">
-                    {foundVia ? (
-                      <span className="inline-flex items-center gap-1 text-em-800 font-semibold">
-                        {foundVia === "barcode" ? <ScanBarcode size={12} /> : <Sparkles size={12} />}
-                        {foundVia === "barcode" ? (isBn ? "Barcode so" : "Found by barcode") : isBn ? "AI hunuiɛ" : "Found by AI"}
-                        <span className="text-ink/40 font-normal">·</span>
-                      </span>
-                    ) : null}{" "}
-                    {product.category} · {product.sku}
-                  </div>
-                </div>
-                {!initialProductId && (
-                  <button onClick={back} className="text-xs font-semibold text-em-700 hover:text-em-800 px-2 py-1 cursor-pointer flex-shrink-0">
-                    {isBn ? "Sesa" : "Change"}
-                  </button>
-                )}
-              </div>
-
-              {/* Quantity */}
-              <div className="space-y-2.5">
-                <div className="flex items-baseline justify-between">
-                  <label htmlFor="add-stock-qty" className="text-xs font-semibold text-ink/70">
-                    {isBn ? "Dodoɔ a aba" : "Quantity received"}
-                  </label>
-                  {product.packSize && product.packSize > 1 && amount > 0 ? (
-                    <span className="num text-[11px] text-ink/50">
-                      = {fmt(amount / product.packSize)} {product.packLabel || (isBn ? "bɔkiso" : "packs")}
+            <ListRow
+              tight
+              pic={<Thumb src={product.image} size={44} />}
+              name={isBn ? product.nameBn : product.name}
+              sub={
+                <>
+                  {foundVia ? (
+                    <span className="inline-flex items-center gap-1 text-em-700">
+                      {foundVia === "barcode" ? <ScanBarcode size={13} /> : <Sparkles size={13} />}
+                      {foundVia === "barcode" ? (isBn ? "Barcode so" : "Found by barcode") : isBn ? "AI hunuiɛ" : "Found by AI"} ·{" "}
                     </span>
                   ) : null}
-                </div>
-                <div className="flex items-center h-14 bg-nv-50 border border-nv-200 rounded-2xl overflow-hidden focus-within:border-em-600 focus-within:bg-white">
-                  <button
-                    onClick={() => setQty(String(Math.max(0, amount - 1)))}
-                    aria-label="Less"
-                    className="w-14 h-full flex items-center justify-center text-ink active:bg-nv-200 cursor-pointer flex-shrink-0"
-                  >
-                    <Minus size={18} />
+                  {product.category} · {product.sku}
+                </>
+              }
+              action={
+                initialProductId ? null : (
+                  <button onClick={back} className={plain.act}>
+                    {isBn ? "Sesa" : "Change"}
                   </button>
-                  <input
-                    id="add-stock-qty"
-                    type="number"
-                    inputMode="numeric"
-                    min="1"
-                    value={qty}
-                    onChange={e => setQty(e.target.value)}
-                    placeholder="0"
-                    style={{ fontSize: 24 }}
-                    className="num flex-1 min-w-0 h-full bg-transparent text-center font-extrabold text-ink outline-none"
-                  />
-                  <button
-                    onClick={() => setQty(String(amount + 1))}
-                    aria-label="More"
-                    className="w-14 h-full flex items-center justify-center text-ink active:bg-nv-200 cursor-pointer flex-shrink-0"
-                  >
-                    <Plus size={18} />
-                  </button>
-                </div>
-                <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${quick.length}, minmax(0, 1fr))` }}>
-                  {quick.map(c => (
-                    <button
-                      key={c.label}
-                      onClick={() => setQty(String(c.value))}
-                      className={`h-9 rounded-xl border text-xs font-semibold truncate px-2 cursor-pointer ${
-                        amount === c.value ? "bg-em-50 border-em-500 text-em-800" : "bg-white border-nv-200 text-ink hover:bg-nv-50"
-                      }`}
-                    >
-                      {c.label}
-                      {product.packSize && product.packSize > 1 ? <span className="text-ink/45 font-medium"> · {c.value}</span> : null}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Reason */}
-              <div className="space-y-2">
-                <span className="text-xs font-semibold text-ink/70">{isBn ? "Adeɛ a enti" : "Reason"}</span>
-                <div className="grid grid-cols-3 gap-2">
-                  {REASONS.map(r => (
-                    <button
-                      key={r.id}
-                      onClick={() => setReason(r.id)}
-                      className={`h-9 rounded-xl border text-xs whitespace-nowrap cursor-pointer ${
-                        reason === r.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"
-                      }`}
-                    >
-                      {isBn ? r.labelBn : r.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="border-t border-nv-100">
-                <BatchFields key={product.id} value={batch} onChange={setBatch} isBn={isBn} end />
-              </div>
-
-              {/* Before → after */}
-              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 p-3.5 rounded-2xl bg-nv-50 border border-nv-200">
-                <div>
-                  <div className="text-[11px] text-ink/55">{isBn ? "Seesei" : "In stock now"}</div>
-                  <div className="num text-lg font-bold text-ink">{fmt(product.stock)}</div>
-                </div>
-                <ArrowRight size={18} className="text-ink/40" />
-                <div className="text-right">
-                  <div className="text-[11px] text-ink/55">{isBn ? "Akyire yi" : "After adding"}</div>
-                  <div className={`num text-lg font-bold ${after >= product.min ? "text-em-700" : "text-ink"}`}>{fmt(after)}</div>
-                </div>
-              </div>
-              {after < product.min && amount > 0 && (
-                <p className="text-xs text-ink -mt-3">
-                  {isBn ? `Ɛda so ara sua sen ${fmt(product.min)} (min).` : `Still below the minimum of ${fmt(product.min)}.`}
-                </p>
-              )}
-            </div>
-
-            <div className="flex gap-2 px-4 sm:px-5 py-3 border-t border-nv-100 bg-white rounded-b-2xl">
-              <button
-                onClick={onClose}
-                className="h-12 px-5 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer"
-              >
-                {isBn ? "Gyae" : "Cancel"}
-              </button>
-              <button
-                onClick={confirm}
-                disabled={amount <= 0 || !batchFits(batch)}
-                className="flex-1 h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-              >
-                <PackageCheck size={18} />
-                {amount > 0 ? (isBn ? `Fa ${tNum(amount)} ka akorae ho` : `Add ${tNum(amount)} to stock`) : isBn ? "Ka dodoɔ" : "Enter a quantity"}
-              </button>
-            </div>
+                )
+              }
+            />
+            <Line
+              label={
+                <>
+                  {isBn ? "Dodoɔ a aba" : "Quantity received"}
+                  {product.packSize && product.packSize > 1 && amount > 0 ? (
+                    <span className="num text-[13px]">
+                      {" "}
+                      · {fmt(amount / product.packSize)} {product.packLabel || (isBn ? "bɔkiso" : "packs")}
+                    </span>
+                  ) : null}
+                </>
+              }
+            >
+              <Stepper value={qty || "0"} onChange={setQty} name={isBn ? "Dodoɔ a aba" : "Quantity received"} />
+            </Line>
+            <Words fit items={quick.map(c => ({ id: String(c.value), label: c.label }))} value={quick.some(c => c.value === amount) ? String(amount) : null} onChange={setQty} />
+            <Part>{isBn ? "Adeɛ a enti" : "Reason"}</Part>
+            <Words fit items={REASONS.map(r => ({ id: r.id, label: isBn ? r.labelBn : r.label }))} value={reason} onChange={setReason} />
+            <BatchFields key={product.id} value={batch} onChange={setBatch} isBn={isBn} />
+            <Row label={isBn ? "Seesei" : "In stock now"}>{fmt(product.stock)}</Row>
+            <Row label={isBn ? "Akyire yi" : "After adding"} end>
+              <span className={`font-medium ${after >= product.min ? "text-em-700" : ""}`}>{fmt(after)}</span>
+            </Row>
+            {after < product.min && amount > 0 && (
+              <p className="text-[13px] text-ink/55">{isBn ? `Ɛda so ara sua sen ${fmt(product.min)} (min).` : `Still below the minimum of ${fmt(product.min)}.`}</p>
+            )}
           </>
         )}
-      </div>
-    </div>
+    </PlainSheet>
   );
 }

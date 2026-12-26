@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
-import { ChevronRight, Copy, Landmark, Share2, Smartphone } from "lucide-react";
+import { ChevronRight, Copy, Landmark, MessageCircle, Share2, Smartphone } from "lucide-react";
 import { useApp, BankAccountApplication, SMELoanOffer, PaymentLinkItem } from "../context/AppContext";
 import { useKept } from "../context/Trail";
+import { useWhen } from "../context/useWhen";
 import { loanBalances } from "../utils/financialStatements";
 import { toast } from "../components/Toast";
-import BottomSheet from "../components/BottomSheet";
 import PlainPage, { UTabs, plain } from "../components/PlainPage";
-import PlainSheet, { Bars, Field, HeroField, Question, Row, Steps, Tap, canType, mainButton, rawAmount } from "../components/SheetKit";
+import PlainSheet, { Bars, Ends, Field, Hero, HeroField, Question, Row, Steps, Tap, canType, mainButton, rawAmount } from "../components/SheetKit";
+import useAccountPick from "../components/useAccountPick";
 import { toWhatsAppNumber } from "../utils/receiptPdf";
 
 interface FintechBankingProps {
@@ -49,18 +50,20 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
     accounts,
     ledger,
     repayLoan,
+    markLinkPaid,
     askIfShort,
     tNum,
     formatTaka,
   } = useApp();
   const isBn = lang === "bn";
+  const when = useWhen(isBn);
   const [tab, setTab] = useKept<Tab>("banking.tab", "accounts");
 
   // Sheets
   const [openAccount, setOpenAccount] = useState<BankAccountApplication | null>(null);
   const [openLoan, setOpenLoan] = useState<SMELoanOffer | null>(null);
   // Account an instalment is paid from
-  const [payFrom, setPayFrom] = useState(accounts.find(a => a.id === "bank")?.id || accounts[0]?.id || "cash");
+  const from = useAccountPick(isBn ? "Tua fi" : "Pay from", accounts.find(a => a.id === "bank")?.id);
   /** One instalment of an active loan: the part that pays the loan down, and the interest on top. */
   const instalmentOf = (l: SMELoanOffer) => {
     const booked = loanBalances(ledger).find(x => x.ref === l.id);
@@ -125,8 +128,126 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
     const digits = (n || "").replace(/\D/g, "");
     return digits ? `•••${digits.slice(-4)}` : "—";
   };
+  const linkStatus = (s: PaymentLinkItem["status"]) =>
+    s === "paid" ? (isBn ? "Wɔatua" : "Paid") : s === "expired" ? (isBn ? "Atwam" : "Expired") : isBn ? "Ɛretwɛn" : "Waiting";
   const statusText = (s: BankAccountApplication["status"]) =>
     s === "active" ? (isBn ? "Ɛreyɛ adwuma" : "Active") : s === "approved" ? (isBn ? "Wɔapene so" : "Approved") : isBn ? "Ɛretwɛn" : "Pending";
+
+  const loanSheet = (loan: SMELoanOffer) => {
+    const total = loan.monthlyEMI * loan.tenureMonths;
+    const interest = Math.max(0, total - loan.eligibleAmount);
+    const share = monthlySales > 0 ? Math.round((loan.monthlyEMI / monthlySales) * 100) : null;
+    const taken = loan.status === "disbursed";
+    const left = Math.max(0, (loan.totalInstallments || loan.tenureMonths) - (loan.paidInstallments || 0));
+    const part = taken ? instalmentOf(loan) : null;
+    const close = () => setOpenLoan(null);
+    return (
+      <PlainSheet
+        isBn={isBn}
+        onClose={close}
+        title={loan.bankPartner}
+        list={from.list}
+        onPickClose={from.close}
+        footer={
+          part ? (
+            <button
+              onClick={() =>
+                askIfShort(from.accountId, part.loanPart + part.interest, () => {
+                  repayLoan(loan.id, part.loanPart, part.interest, from.accountId);
+                  close();
+                })
+              }
+              className={mainButton}
+            >
+              {isBn ? "Tua" : "Pay"} · {formatTaka(part.loanPart + part.interest)}
+            </button>
+          ) : taken ? undefined : (
+            <button
+              onClick={() => {
+                applySMELoan(loan.id, loan.eligibleAmount);
+                close();
+              }}
+              className={mainButton}
+            >
+              {isBn ? "Gye" : "Take"} · {formatTaka(loan.eligibleAmount)}
+            </button>
+          )
+        }
+      >
+        <Hero label={isBn ? "Sika a wobɛnya" : "You get"}>{formatTaka(loan.eligibleAmount)}</Hero>
+        <Row label={isBn ? "Bosome biara" : "Every month"}>{formatTaka(loan.monthlyEMI)}</Row>
+        <Row label={isBn ? "Bere" : "For"}>
+          {tNum(loan.tenureMonths)} {isBn ? "bosome" : "months"}
+        </Row>
+        <Row label={isBn ? "Mfɛntom" : "Interest rate"}>{loan.interestRate}%</Row>
+        <Row label={isBn ? "Mfɛntom sika" : "Interest you pay"}>{formatTaka(interest)}</Row>
+        <Row label={isBn ? "Nyinaa a wobɛtua" : "Total you repay"} end={!taken}>
+          <span className="font-medium">{formatTaka(total)}</span>
+        </Row>
+        {taken ? (
+          <Row label={isBn ? "Ka a aka" : "Payments left"} end={!part}>
+            <span className="font-medium">
+              {tNum(left)} × {formatTaka(loan.monthlyEMI)}
+            </span>
+          </Row>
+        ) : null}
+        {part ? from.accountLine(true) : null}
+        {share !== null && !taken ? (
+          <Ends
+            left={
+              isBn
+                ? `Ka a wobɛtua bosome biara yɛ wo tɔn ${share}%.${share > 30 ? " Ɛyɛ pii." : ""}`
+                : `The monthly payment is ${share}% of your last 30 days of sales.${share > 30 ? " That is a lot." : ""}`
+            }
+          />
+        ) : null}
+      </PlainSheet>
+    );
+  };
+
+  const linkSheet = (link: PaymentLinkItem) => {
+    const phone = customers.find(c => c.name === link.customerName)?.phone;
+    const msg = isBn
+      ? `Akwaaba ${link.customerName}, tua ${formatTaka(link.amount)} wɔ ha: ${link.linkUrl} — ${settings.shopName}`
+      : `Hello ${link.customerName}, please pay ${formatTaka(link.amount)} here: ${link.linkUrl} — ${settings.shopName}`;
+    const wa = phone ? `https://wa.me/${toWhatsAppNumber(phone)}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    const pending = link.status === "pending";
+    return (
+      <PlainSheet
+        isBn={isBn}
+        onClose={() => setOpenLink(null)}
+        title={link.customerName}
+        footer={
+          pending ? (
+            <button
+              onClick={() => {
+                markLinkPaid(link.id);
+                setOpenLink(null);
+              }}
+              className={mainButton}
+            >
+              {isBn ? "Wɔatua" : "Mark as paid"} · {formatTaka(link.amount)}
+            </button>
+          ) : undefined
+        }
+      >
+        <Hero label={isBn ? "Sika" : "Amount"} right={<span className={link.status === "paid" ? "font-medium text-em-700" : ""}>{linkStatus(link.status)}</span>}>
+          {formatTaka(link.amount)}
+        </Hero>
+        <div className="flex items-center justify-between gap-4 min-h-[47px] border-y border-nv-100 text-[15px]">
+          <span className="min-w-0 truncate text-ink/55">{link.linkUrl.replace(/^https?:\/\//, "")}</span>
+          <button onClick={() => copy(link.linkUrl, "Link")} className={`${plain.link} h-11 flex items-center gap-1 flex-shrink-0`}>
+            <Copy size={14} /> {isBn ? "Kɔpi" : "Copy"}
+          </button>
+        </div>
+        {pending ? (
+          <a href={wa} target="_blank" rel="noreferrer" className="h-12 flex items-center justify-center gap-2 text-sm font-medium text-em-700 hover:text-em-800">
+            <MessageCircle size={17} strokeWidth={1.8} aria-hidden /> {isBn ? "Fa WhatsApp mane" : "Send on WhatsApp"}
+          </a>
+        ) : null}
+      </PlainSheet>
+    );
+  };
 
   return (
     <PlainPage
@@ -271,13 +392,13 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
                   <span className="min-w-0">
                     <span className="block truncate">{l.customerName}</span>
                     <span className={`block truncate ${plain.sub}`}>
-                      {l.purpose} · {l.createdDate}
+                      {l.purpose} · {when.words(l.createdDate, l.id)}
                     </span>
                   </span>
                   <span className="text-right flex-shrink-0">
                     <span className="block num font-medium">{formatTaka(l.amount)}</span>
                     <span className={`block text-[13px] ${l.status === "paid" ? "text-em-700 font-medium" : "text-ink/55"}`}>
-                      {l.status === "paid" ? (isBn ? "Wɔatua" : "Paid") : l.status === "expired" ? (isBn ? "Atwam" : "Expired") : isBn ? "Ɛretwɛn" : "Waiting"}
+                      {linkStatus(l.status)}
                     </span>
                   </span>
                 </button>
@@ -288,184 +409,34 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
       )}
 
       {/* SHEET: account details */}
-      <BottomSheet
-        open={!!openAccount}
-        onClose={() => setOpenAccount(null)}
-        title={openAccount ? shortBank(openAccount.bankName) : ""}
-      >
-        {openAccount && (
-          <div className="divide-y divide-nv-100 -my-1">
-            <div className="py-3 flex items-center gap-3">
-              <div className="flex-1 min-w-0">
-                <div className="text-xs text-ink/50">{isBn ? "Akawnt nɔma" : "Account number"}</div>
-                <div className="num text-lg font-bold text-ink">{openAccount.accountNumber || "—"}</div>
-              </div>
-              {openAccount.accountNumber && (
-                <button
-                  onClick={() => copy(openAccount.accountNumber!, isBn ? "Akawnt nɔma" : "Account number")}
-                  className="h-9 px-3 rounded-lg border border-nv-200 text-xs font-semibold text-ink hover:bg-nv-50 flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Copy size={13} /> {isBn ? "Kɔpi" : "Copy"}
+      {openAccount ? (
+        <PlainSheet isBn={isBn} onClose={() => setOpenAccount(null)} title={shortBank(openAccount.bankName)}>
+          <Hero
+            label={isBn ? "Akawnt nɔma" : "Account number"}
+            right={
+              openAccount.accountNumber ? (
+                <button onClick={() => copy(openAccount.accountNumber!, isBn ? "Akawnt nɔma" : "Account number")} className={`${plain.link} -my-2 py-2 flex items-center gap-1`}>
+                  <Copy size={14} /> {isBn ? "Kɔpi" : "Copy"}
                 </button>
-              )}
-            </div>
-            {[
-              { k: isBn ? "Bank" : "Bank", v: openAccount.bankName },
-              { k: isBn ? "Tebea" : "Status", v: openAccount.status === "active" ? (isBn ? "Ɛreyɛ adwuma" : "Active") : openAccount.status === "approved" ? (isBn ? "Wɔapene so" : "Approved") : isBn ? "Ɛretwɛn" : "Pending" },
-              { k: "Ghana Card", v: openAccount.nidNumber },
-              { k: isBn ? "RGD nɔma" : "RGD number", v: openAccount.tradeLicense },
-            ].map(r => (
-              <div key={r.k} className="py-3 flex items-center justify-between gap-3 text-sm">
-                <span className="text-ink/60">{r.k}</span>
-                <span className="text-ink font-medium text-right truncate">{r.v}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </BottomSheet>
+              ) : null
+            }
+          >
+            <span className="text-2xl tracking-normal">{openAccount.accountNumber || "—"}</span>
+          </Hero>
+          <Row label="Bank">{openAccount.bankName}</Row>
+          <Row label={isBn ? "Tebea" : "Status"}>{statusText(openAccount.status)}</Row>
+          <Row label="Ghana Card">{openAccount.nidNumber}</Row>
+          <Row label={isBn ? "RGD nɔma" : "RGD number"} end>
+            {openAccount.tradeLicense}
+          </Row>
+        </PlainSheet>
+      ) : null}
 
       {/* SHEET: loan */}
-      <BottomSheet
-        open={!!openLoan}
-        onClose={() => setOpenLoan(null)}
-        title={openLoan?.bankPartner || ""}
-        footer={
-          openLoan && openLoan.status !== "disbursed" ? (
-            <div className="flex gap-2">
-              <button
-                onClick={() => setOpenLoan(null)}
-                className="flex-1 h-12 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer"
-              >
-                {isBn ? "Gyae" : "Cancel"}
-              </button>
-              <button
-                onClick={() => {
-                  applySMELoan(openLoan.id, openLoan.eligibleAmount);
-                  setOpenLoan(null);
-                }}
-                className="flex-[2] h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer"
-              >
-                {isBn ? "Gye" : "Take"} {formatTaka(openLoan.eligibleAmount)}
-              </button>
-            </div>
-          ) : openLoan && instalmentOf(openLoan) ? (
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                value={payFrom}
-                onChange={e => setPayFrom(e.target.value)}
-                aria-label={isBn ? "Tua fi" : "Pay from"}
-                className="h-12 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink cursor-pointer min-w-0"
-              >
-                {accounts.map(a => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                onClick={() => {
-                  const part = instalmentOf(openLoan);
-                  if (!part) return setOpenLoan(null);
-                  askIfShort(payFrom, part.loanPart + part.interest, () => {
-                    repayLoan(openLoan.id, part.loanPart, part.interest, payFrom);
-                    setOpenLoan(null);
-                  });
-                }}
-                className="h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer"
-              >
-                {isBn ? "Tua" : "Pay"} {formatTaka((instalmentOf(openLoan)?.loanPart || 0) + (instalmentOf(openLoan)?.interest || 0))}
-              </button>
-            </div>
-          ) : undefined
-        }
-      >
-        {openLoan && (() => {
-          const total = openLoan.monthlyEMI * openLoan.tenureMonths;
-          const interest = Math.max(0, total - openLoan.eligibleAmount);
-          const share = monthlySales > 0 ? Math.round((openLoan.monthlyEMI / monthlySales) * 100) : null;
-          const left = Math.max(0, (openLoan.totalInstallments || openLoan.tenureMonths) - (openLoan.paidInstallments || 0));
-          return (
-            <div className="space-y-4">
-              <div>
-                <div className="text-xs text-ink/50">{isBn ? "Sika a wobɛnya" : "You get"}</div>
-                <div className="num text-3xl font-bold text-ink">{formatTaka(openLoan.eligibleAmount)}</div>
-              </div>
-              <div className="rounded-xl border border-nv-200 divide-y divide-nv-100">
-                {[
-                  { k: isBn ? "Bosome biara" : "Every month", v: formatTaka(openLoan.monthlyEMI) },
-                  { k: isBn ? "Bere" : "For", v: `${tNum(openLoan.tenureMonths)} ${isBn ? "bosome" : "months"}` },
-                  { k: isBn ? "Mfɛntom" : "Interest rate", v: `${openLoan.interestRate}%` },
-                  { k: isBn ? "Mfɛntom sika" : "Interest you pay", v: formatTaka(interest) },
-                  { k: isBn ? "Nyinaa a wobɛtua" : "Total you repay", v: formatTaka(total), strong: true },
-                  ...(openLoan.status === "disbursed"
-                    ? [{ k: isBn ? "Ka a aka" : "Payments left", v: `${tNum(left)} × ${formatTaka(openLoan.monthlyEMI)}`, strong: true }]
-                    : []),
-                ].map(r => (
-                  <div key={r.k} className="px-3.5 py-2.5 flex items-center justify-between text-sm">
-                    <span className="text-ink/60">{r.k}</span>
-                    <span className={`num text-ink ${"strong" in r && r.strong ? "font-bold" : "font-medium"}`}>{r.v}</span>
-                  </div>
-                ))}
-              </div>
-              {share !== null && openLoan.status !== "disbursed" && (
-                <p className={`text-xs ${share > 30 ? "text-ink" : "text-ink/55"}`}>
-                  {isBn
-                    ? `Ka a wobɛtua bosome biara yɛ wo tɔn ${share}%.`
-                    : `The monthly payment is ${share}% of your last 30 days of sales.`}
-                  {share > 30 ? (isBn ? " Ɛyɛ pii." : " That is a lot.") : ""}
-                </p>
-              )}
-            </div>
-          );
-        })()}
-      </BottomSheet>
+      {openLoan ? loanSheet(openLoan) : null}
 
       {/* SHEET: payment link */}
-      <BottomSheet
-        open={!!openLink}
-        onClose={() => setOpenLink(null)}
-        title={openLink?.customerName || ""}
-      >
-        {openLink && (() => {
-          const phone = customers.find(c => c.name === openLink.customerName)?.phone;
-          const msg = isBn
-            ? `Akwaaba ${openLink.customerName}, tua ${formatTaka(openLink.amount)} wɔ ha: ${openLink.linkUrl} — ${settings.shopName}`
-            : `Hello ${openLink.customerName}, please pay ${formatTaka(openLink.amount)} here: ${openLink.linkUrl} — ${settings.shopName}`;
-          const wa = phone ? `https://wa.me/${toWhatsAppNumber(phone)}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-          return (
-            <div className="space-y-4">
-              <div className="flex items-end justify-between gap-3">
-                <div>
-                  <div className="text-xs text-ink/50">{isBn ? "Sika" : "Amount"}</div>
-                  <div className="num text-3xl font-bold text-ink">{formatTaka(openLink.amount)}</div>
-                </div>
-                <span className={`text-sm font-semibold ${openLink.status === "paid" ? "text-em-700" : "text-ink/50"}`}>
-                  {openLink.status === "paid" ? (isBn ? "Wɔatua" : "Paid") : openLink.status === "expired" ? (isBn ? "Atwam" : "Expired") : isBn ? "Ɛretwɛn" : "Waiting"}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 p-3 rounded-xl bg-nv-50 border border-nv-200">
-                <span className="flex-1 min-w-0 truncate text-xs font-mono text-ink/70">{openLink.linkUrl}</span>
-                <button
-                  onClick={() => copy(openLink.linkUrl, isBn ? "Link" : "Link")}
-                  className="h-8 px-3 rounded-lg bg-white border border-nv-200 text-xs font-semibold text-ink flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Copy size={13} /> {isBn ? "Kɔpi" : "Copy"}
-                </button>
-              </div>
-              {openLink.status === "pending" && (
-                <a
-                  href={wa}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-2"
-                >
-                  {isBn ? "Fa WhatsApp mane" : "Send on WhatsApp"}
-                </a>
-              )}
-            </div>
-          );
-        })()}
-      </BottomSheet>
+      {openLink ? linkSheet(openLink) : null}
 
       {showNewLink && <NewLinkSheet isBn={isBn} onClose={() => setShowNewLink(false)} />}
       {showKyc && <NewBankSheet isBn={isBn} onClose={() => setShowKyc(false)} />}

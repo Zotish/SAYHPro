@@ -1,13 +1,14 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { useApp, cleanProductName, type NewPurchase } from "../context/AppContext";
+import { useState, type ReactNode } from "react";
+import { useApp, cleanProductName } from "../context/AppContext";
 import { useKept } from "../context/Trail";
+import { costOfAdvice as costOf, useBuyAdvice } from "../context/useBuyAdvice";
+import BuyStockSheet from "../components/BuyStockSheet";
 import { daysInRange } from "../components/DateRangeCalendar";
 import PeriodSheet, { lastDays, periodLabel, periodRange, type Period } from "../components/PeriodSheet";
 import PlainPage, { Figure, ListRow, Thumb, UTabs, counted, plain } from "../components/PlainPage";
-import PlainSheet, { AmountInput, Row, TickBox, mainButton } from "../components/SheetKit";
+import { TickBox } from "../components/SheetKit";
 import TitleBar, { BarPeriod } from "../components/TitleBar";
-import { calculateRestockAdvisory, inRange, recordTime, type RestockAdvice, type RestockTier } from "../utils/erpCalculations";
-import { itemKey, usualSuppliers } from "../utils/purchaseHistory";
+import { inRange, recordTime, type RestockAdvice } from "../utils/erpCalculations";
 
 interface BuyAdvisoryProps {
   lang: "en" | "bn";
@@ -16,7 +17,6 @@ interface BuyAdvisoryProps {
 }
 
 const pesewas = (n: number) => Math.round(n * 100) / 100;
-const costOf = (list: RestockAdvice[]) => pesewas(list.reduce((sum, a) => sum + a.budget, 0));
 
 /**
  * "What to buy next" — every stocked item ranked by how soon it runs out at its
@@ -33,15 +33,8 @@ export default function BuyAdvisory({ lang }: BuyAdvisoryProps) {
   const [showPeriod, setShowPeriod] = useState(false);
   const [buying, setBuying] = useState(false);
 
-  const advice = useMemo(
-    () => calculateRestockAdvisory({ products, sales, windowDays: daysInRange(period.from, period.to), referenceDate: new Date(period.to) }),
-    [products, sales, period]
-  );
-  const rank: Record<RestockTier, number> = { urgent: 0, soon: 1, safe: 2, slow: 3 };
-  const soonest = (a: RestockAdvice, b: RestockAdvice) => rank[a.tier] - rank[b.tier] || (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999);
-  const toBuy = advice.filter(a => a.tier === "urgent" || a.tier === "soon").sort(soonest);
-  const shown = filter === "buy" ? toBuy : advice.filter(a => a.tier === filter).sort(soonest);
-  const urgent = toBuy.filter(a => a.tier === "urgent");
+  const { all: advice, toBuy, urgent } = useBuyAdvice(daysInRange(period.from, period.to), period.to);
+  const shown = filter === "buy" ? toBuy : advice.filter(a => a.tier === filter);
   const soon = toBuy.filter(a => a.tier === "soon");
 
   // Only what the owner ticked or unticked is kept: the rest follows the advice
@@ -73,7 +66,7 @@ export default function BuyAdvisory({ lang }: BuyAdvisoryProps) {
         }
         // On a narrow phone a long name takes two lines
         name={<span className="text-sm leading-[18px] whitespace-normal line-clamp-2">{cleanProductName(a.productName)}</span>}
-        sub={a.stock <= 0 ? (isBn ? "Asa" : "Out of stock") : left}
+        sub={a.stock <= 0 ? (isBn ? "Asa" : "Out") : left}
         value={`${isBn ? "Tɔ" : "Buy"} ${tNum(a.suggestedQty)}`}
         valueSub={[packs ? `${tNum(packs)} ${p?.packLabel || "packs"}` : "", formatTaka(a.budget)].filter(Boolean).join(" · ")}
       />
@@ -152,106 +145,5 @@ export default function BuyAdvisory({ lang }: BuyAdvisoryProps) {
       )}
       {buying && <BuyStockSheet advice={ticked} isBn={isBn} onClose={() => setBuying(false)} />}
     </PlainPage>
-  );
-}
-
-/** What was ticked on the page, to set how many and pay. Paid from one account, booked per supplier. */
-function BuyStockSheet({ advice, isBn, onClose }: { advice: RestockAdvice[]; isBn: boolean; onClose: () => void }) {
-  const { products, purchases, accounts, addPurchases, askIfShort, formatTaka, tNum } = useApp();
-  const [lines, setLines] = useState(() =>
-    advice.map(a => ({
-      id: a.productId,
-      name: a.productName,
-      qty: String(a.suggestedQty),
-      cost: products.find(p => p.id === a.productId)?.buyPrice || 0,
-      daysLeft: a.stock > 0 ? a.daysLeft : 0,
-      out: a.stock <= 0,
-      on: true,
-    }))
-  );
-  const [accountId, setAccountId] = useState(accounts[0]?.id || "cash");
-  const [picking, setPicking] = useState(false);
-
-  const account = accounts.find(a => a.id === accountId);
-  const change = (id: number, patch: { qty?: string; on?: boolean }) => setLines(prev => prev.map(l => (l.id === id ? { ...l, ...patch } : l)));
-  const buying = lines.filter(l => l.on && Number(l.qty) > 0);
-  const total = Math.round(buying.reduce((sum, l) => sum + Number(l.qty) * l.cost, 0) * 100) / 100;
-
-  const save = () => {
-    if (buying.length === 0) return;
-    const usual = usualSuppliers(purchases);
-    const orders = new Map<string, NewPurchase>();
-    for (const l of buying) {
-      // Never bought before: better no name at all than the wrong supplier's
-      const supplier = usual.get(itemKey(l.name)) || "Market";
-      const order = orders.get(supplier) || {
-        supplier,
-        date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-        items: [],
-        paid: 0,
-        paymentMethod: accountId,
-      };
-      order.items.push({ product: l.name, qty: Number(l.qty), cost: l.cost });
-      order.paid = Math.round((order.paid + Number(l.qty) * l.cost) * 100) / 100;
-      orders.set(supplier, order);
-    }
-    askIfShort(accountId, total, () => {
-      addPurchases([...orders.values()]);
-      onClose();
-    });
-  };
-
-  return (
-    <PlainSheet
-      isBn={isBn}
-      onClose={onClose}
-      title={isBn ? "Tɔ nneɛma" : "Buy stock"}
-      footer={
-        <button onClick={save} disabled={buying.length === 0} className={mainButton}>
-          {isBn ? `Tɔ nneɛma ${tNum(buying.length)}` : `Buy ${tNum(buying.length)} ${buying.length === 1 ? "item" : "items"}`} · {formatTaka(total)}
-        </button>
-      }
-      list={
-        picking
-          ? {
-              title: isBn ? "Tua fi" : "From",
-              value: accountId,
-              items: accounts.map(a => ({ id: a.id, label: a.name, value: formatTaka(a.balance) })),
-              onPick: id => {
-                setAccountId(id);
-                setPicking(false);
-              },
-            }
-          : null
-      }
-      onPickClose={() => setPicking(false)}
-    >
-      {lines.map(l => (
-        <div key={l.id} className="flex items-center gap-3.5 min-h-[60px] border-b border-nv-100 text-base sm:text-[15px] text-ink">
-          <button type="button" aria-pressed={l.on} aria-label={cleanProductName(l.name)} onClick={() => change(l.id, { on: !l.on })} className="self-stretch flex items-center cursor-pointer">
-            <TickBox on={l.on} />
-          </button>
-          <span className="flex-1 min-w-0">
-            <span onClick={() => change(l.id, { on: !l.on })} className="block truncate leading-5 cursor-pointer">
-              {cleanProductName(l.name)}
-            </span>
-            <span className="num mt-0.5 flex items-baseline gap-1 text-[13px] leading-5 text-ink/55 whitespace-nowrap">
-              <label className="border-b border-nv-300 focus-within:border-em-700 cursor-text">
-                <AmountInput value={l.qty} onChange={qty => change(l.id, { qty, on: true })} unit="" decimals={3} name={`${cleanProductName(l.name)}: ${isBn ? "dodoɔ" : "how many"}`} />
-              </label>
-              × {formatTaka(l.cost)}
-              {l.out ? ` · ${isBn ? "asa" : "out"}` : l.daysLeft === null ? "" : ` · ${isBn ? `nna ${tNum(l.daysLeft)}` : `${tNum(l.daysLeft)} ${l.daysLeft === 1 ? "day" : "days"} left`}`}
-            </span>
-          </span>
-          <span className={`num flex-shrink-0 ${l.on ? "" : "text-ink/55"}`}>{formatTaka(Math.round((Number(l.qty) || 0) * l.cost * 100) / 100)}</span>
-        </div>
-      ))}
-      <Row label={isBn ? "Ne nyinaa" : "Total"} sum>
-        {formatTaka(total)}
-      </Row>
-      <Row label={isBn ? "Tua fi" : "From"} onClick={() => setPicking(true)} end>
-        {account ? `${account.name} · ${formatTaka(account.balance)}` : ""}
-      </Row>
-    </PlainSheet>
   );
 }

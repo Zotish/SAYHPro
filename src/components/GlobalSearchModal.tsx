@@ -1,10 +1,9 @@
-import { useState, useEffect } from "react";
-import { Search, X, Package, Users, Receipt, LayoutDashboard, Scan, ShoppingCart, Truck, CreditCard, Wallet, UserCheck, BarChart2, MapPin, Settings, ArrowRight, Sparkles, MessageSquare, Landmark, Store, Globe2, ShieldAlert, Target, UtensilsCrossed, Scissors, Sprout
-} from "lucide-react";
+import { useState, useEffect, type ReactNode } from "react";
+import { Search, X, Package, Users, Receipt, LayoutDashboard, Scan, Truck, CreditCard, Wallet, UserCheck, BarChart2, MapPin, Settings, MessageSquare, Landmark, Store, ShieldAlert, Target, UtensilsCrossed, Scissors, Sprout } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { useBack } from "../context/Trail";
 import { mayOpen, receiptsFor } from "../utils/rights";
-import ProductThumb from "./ProductThumb";
+import { ListRow, Thumb, plain } from "./PlainPage";
 
 interface GlobalSearchModalProps {
   isOpen: boolean;
@@ -13,7 +12,7 @@ interface GlobalSearchModalProps {
 }
 
 export default function GlobalSearchModal({ isOpen, onClose, setScreen }: GlobalSearchModalProps) {
-  const { lang, products, customers, sales, settings, user, setCurrentInvoice, tNum, formatTaka } = useApp();
+  const { lang, products, customers, sales, user, setCurrentInvoice, tNum, formatTaka } = useApp();
   const rights = user?.rights || [];
   const [query, setQuery] = useState("");
   const isBn = lang === "bn";
@@ -98,172 +97,96 @@ export default function GlobalSearchModal({ isOpen, onClose, setScreen }: Global
     onClose();
   };
 
+  const group = (title: string, rows: ReactNode[]) =>
+    rows.length ? (
+      <section>
+        <h3 className={`${plain.section} pb-1.5`}>{title}</h3>
+        <div className={plain.list}>{rows}</div>
+      </section>
+    ) : null;
+
   return (
-    <div className="fixed inset-0 z-[60] flex items-start justify-center pt-10 sm:pt-20 p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white w-full max-w-xl rounded-2xl shadow-2xl border border-nv-200 overflow-hidden flex flex-col max-h-[85vh]">
-        {/* Search Header */}
-        <div className="p-4 border-b border-nv-200 flex items-center gap-3 bg-nv-50/50">
-          <Search size={20} className="text-ink flex-shrink-0" />
+    <div className="fixed inset-0 z-[60] flex items-start justify-center pt-10 sm:pt-20 p-4 bg-black/50 backdrop-blur-xs" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        onClick={e => e.stopPropagation()}
+        className="bg-white w-full max-w-xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+      >
+        <div className="h-14 px-5 border-b border-nv-200 flex items-center gap-3 flex-shrink-0">
+          <Search size={18} className="text-ink/45 flex-shrink-0" />
           <input
             autoFocus
             type="text"
             value={query}
             onChange={e => setQuery(e.target.value)}
-            placeholder={isBn ? "Hwehwɛ nnoɔma, atɔfoɔ, invois anaa nkratafa..." : "Search products, customers, invoices, or pages..."}
-            className="flex-1 bg-transparent text-ink placeholder:text-ink text-base focus:outline-none"
+            placeholder={isBn ? "Hwehwɛ" : "Search"}
+            className="flex-1 min-w-0 self-stretch bg-transparent text-ink placeholder:text-ink/40 text-[15px] focus:outline-hidden focus:shadow-none!"
           />
-          {query && (
-            <button onClick={() => setQuery("")} className="text-ink hover:text-ink p-1">
-              <X size={16} />
-            </button>
-          )}
-          <button onClick={onClose} className="text-xs bg-nv-200 text-ink px-2 py-1 rounded-md font-mono hidden sm:inline">
-            ESC
-          </button>
-          <button onClick={onClose} className="sm:hidden text-ink hover:text-ink">
-            <X size={20} />
+          <button onClick={() => (query ? setQuery("") : onClose())} aria-label={query ? "Clear" : "Close"} className="w-9 h-9 -mr-2 rounded-full hover:bg-nv-100 flex items-center justify-center text-ink cursor-pointer">
+            <X size={20} strokeWidth={1.6} />
           </button>
         </div>
 
-        {/* Search Results */}
-        <div className="overflow-y-auto p-3 space-y-4 flex-1">
-          {/* Products */}
-          {filteredProducts.length > 0 && (
-            <div>
-              <p className="text-[11px] font-bold tracking-wider text-ink uppercase px-2 mb-1.5">
-                {isBn ? "Nnoɔma" : "Products"}
-              </p>
-              <div className="space-y-1">
-                {filteredProducts.map(p => (
-                  <button
-                    key={p.id}
-                    onClick={() => navigateTo("inventory")}
-                    className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-nv-100 transition-fast text-left group"
-                  >
-                    <div className="flex items-center gap-3">
-                      <ProductThumb
-                        src={p.image}
-                        alt={p.name}
-                        className="w-8 h-8 rounded-lg object-contain bg-nv-50 p-0.5 border border-nv-200/60 flex-shrink-0"
-                        sizeClass="text-base"
-                      />
-                      <div>
-                        <div className="text-sm font-semibold text-ink group-hover:text-ink">
-                          {isBn ? p.nameBn : p.name}
-                        </div>
-                        <div className="text-xs text-ink font-mono">
-                          {p.sku} · {p.category}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="num font-bold text-sm text-ink">{formatTaka(p.sellPrice)}</div>
-                      <div className="text-xs text-ink">{isBn ? "Wɔ akorae" : "In stock"} {tNum(p.stock)}</div>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
+        <div className="overflow-y-auto px-5 py-4 space-y-5 flex-1">
+          {group(
+            isBn ? "Nnoɔma" : "Products",
+            filteredProducts.map(p => (
+              <ListRow
+                key={p.id}
+                tight
+                pic={<Thumb src={p.image} />}
+                name={isBn ? p.nameBn : p.name}
+                sub={`${p.sku} · ${p.category}`}
+                value={formatTaka(p.sellPrice)}
+                valueSub={`${isBn ? "Wɔ akorae" : "In stock"} ${tNum(p.stock)}`}
+                onClick={() => navigateTo("inventory")}
+              />
+            ))
           )}
-
-          {/* Customers */}
-          {filteredCustomers.length > 0 && (
-            <div>
-              <p className="text-[11px] font-bold tracking-wider text-ink uppercase px-2 mb-1.5">
-                {isBn ? "Otɔfoɔ" : "Customers"}
-              </p>
-              <div className="space-y-1">
-                {filteredCustomers.map(c => (
-                  <button
-                    key={c.id}
-                    onClick={() => navigateTo("dues")}
-                    className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-nv-100 transition-fast text-left group"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-lg text-ink font-bold flex items-center justify-center text-sm">
-                        {c.avatar}
-                      </div>
-                      <div>
-                        <div className="text-sm font-semibold text-ink group-hover:text-ink">
-                          {isBn ? c.nameBn : c.name}
-                        </div>
-                        <div className="text-xs text-ink">{c.phone}</div>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className={`num font-bold text-sm ${c.due > 0 ? "text-ink" : "text-ink"}`}>
-                        {c.due > 0 ? `${formatTaka(c.due)} ${isBn ? "Aka" : "Due"}` : (isBn ? "Aka Biara Nni Hɔ" : "No Due")}
-                      </div>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
+          {group(
+            isBn ? "Otɔfoɔ" : "Customers",
+            filteredCustomers.map(c => (
+              <ListRow
+                key={c.id}
+                tight
+                pic={<span className={plain.avatar}>{c.avatar}</span>}
+                name={isBn ? c.nameBn : c.name}
+                sub={c.phone}
+                value={c.due > 0 ? formatTaka(c.due) : undefined}
+                onClick={() => navigateTo("dues")}
+              />
+            ))
           )}
-
-          {/* Sales / Invoices */}
-          {filteredSales.length > 0 && (
-            <div>
-              <p className="text-[11px] font-bold tracking-wider text-ink uppercase px-2 mb-1.5">
-                {isBn ? "Invois" : "Invoices"}
-              </p>
-              <div className="space-y-1">
-                {filteredSales.map(s => (
-                  <button
-                    key={s.id}
-                    onClick={() => {
-                      setCurrentInvoice(s);
-                      navigateTo("invoice");
-                    }}
-                    className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-nv-100 transition-fast text-left group"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-lg text-ink flex items-center justify-center">
-                        <Receipt size={16} />
-                      </div>
-                      <div>
-                        <div className="text-sm font-semibold text-ink group-hover:text-ink">
-                          {tNum(s.invoiceNo)} · {s.customer}
-                        </div>
-                        <div className="text-xs text-ink">{s.date} {tNum(s.time)}</div>
-                      </div>
-                    </div>
-                    <div className="num font-bold text-sm text-ink">{formatTaka(s.grandTotal)}</div>
-                  </button>
-                ))}
-              </div>
-            </div>
+          {group(
+            isBn ? "Invois" : "Invoices",
+            filteredSales.map(s => (
+              <ListRow
+                key={s.id}
+                tight
+                name={s.customer}
+                sub={`${s.invoiceNo} · ${s.date}`}
+                value={formatTaka(s.grandTotal)}
+                onClick={() => {
+                  setCurrentInvoice(s);
+                  navigateTo("invoice");
+                }}
+              />
+            ))
           )}
-
-          {/* Pages & Navigation */}
-          <div>
-            <p className="text-[11px] font-bold tracking-wider text-ink uppercase px-2 mb-1.5">
-              {isBn ? "Kwan & Nkratafa" : "Navigation & Pages"}
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
-              {navigationItems.map(item => (
-                <button
-                  key={item.id}
-                  onClick={() => navigateTo(item.id)}
-                  className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-nv-100 transition-fast text-left group"
-                >
-                  <div className="w-8 h-8 rounded-lg flex items-center justify-center text-ink group-hover:text-ink transition-fast">
-                    <item.icon size={16} />
-                  </div>
-                  <span className="text-sm font-medium text-ink flex-1">
-                    {isBn ? item.labelBn : item.label}
-                  </span>
-                  <ArrowRight size={13} className="text-ink transition-fast" />
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="p-3 bg-nv-50 border-t border-nv-200 text-xs text-ink flex items-center justify-between">
-          <span>{settings.shopName} · {settings.branch}</span>
-          <span className="hidden sm:inline">Use ↑↓ keys to navigate</span>
+          {group(
+            isBn ? "Nkratafa" : "Pages",
+            navigationItems.map(item => (
+              <ListRow
+                key={item.id}
+                tight
+                leads
+                pic={<item.icon size={18} strokeWidth={1.8} className="text-em-700 flex-shrink-0" />}
+                name={isBn ? item.labelBn : item.label.split(" - ")[0]}
+                onClick={() => navigateTo(item.id)}
+              />
+            ))
+          )}
         </div>
       </div>
     </div>

@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
-import { Plus, Minus, X, Send, Check, Trash2, ChevronRight } from "lucide-react";
+import { Plus, X, Send, Trash2 } from "lucide-react";
 import { useApp, MenuItem, OrderLine, RestaurantOrder, KitchenStatus, Sale, cleanProductName } from "../context/AppContext";
 import { useBack, useKept } from "../context/Trail";
 import { recordTime, startOfDay } from "../utils/erpCalculations";
-import BottomSheet from "../components/BottomSheet";
-import { UTabs } from "../components/PlainPage";
-import PlainSheet, { Field, Hero, HeroField, OtherAmount, Pair, Part, Row, Stack, Stepper, Tap, TapHead, Words, canType, greenLink, mainButton, rawAmount } from "../components/SheetKit";
+import PlainPage, { ListRow, UTabs, counted, plain } from "../components/PlainPage";
+import PlainSheet, { BareInput, Field, Hero, HeroField, OtherAmount, Pair, Part, Row, Stack, Stepper, Tap, TapHead, Words, canType, greenLink, mainButton, rawAmount } from "../components/SheetKit";
 
 interface RestaurantProps {
   lang: "en" | "bn";
@@ -19,33 +18,6 @@ const minutesSince = (iso: string) => Math.max(0, Math.round((Date.now() - new D
 const lineTotal = (lines: OrderLine[]) => lines.reduce((s, l) => s + l.price * l.qty, 0);
 const orderLabel = (o: RestaurantOrder) =>
   o.orderType === "dine-in" ? o.tableName || "Dine-in" : `${o.orderType === "takeaway" ? "Takeaway" : "Delivery"} #${o.ticketNo}`;
-
-/** Grey-track segmented control used across the app. */
-function Segmented<T extends string | number>({
-  value,
-  onChange,
-  options,
-}: {
-  value: T;
-  onChange: (v: T) => void;
-  options: Array<{ id: T; label: string }>;
-}) {
-  return (
-    <div className="flex justify-between items-center gap-4 border-b border-nv-200">
-      {options.map(o => (
-        <button
-          key={String(o.id)}
-          onClick={() => onChange(o.id)}
-          className={`pb-2 -mb-px text-xs whitespace-nowrap border-b-2 cursor-pointer ${
-            value === o.id ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
-          }`}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 export default function Restaurant({ lang, setScreen }: RestaurantProps) {
   const { menuItems, restaurantTables, restaurantOrders, kitchenTickets, sales, settings, formatTaka, tNum, openRestaurantOrder, setTicketStatus } = useApp();
@@ -85,43 +57,38 @@ export default function Restaurant({ lang, setScreen }: RestaurantProps) {
   const otherOrders = restaurantOrders.filter(o => o.orderType !== "dine-in");
 
   return (
-    <div className="max-w-6xl mx-auto p-3 sm:p-5 space-y-4 pb-6 lg:pb-8">
+    <PlainPage wide>
       {/* Summary — the cooking count shows on the Kitchen tab */}
-      <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden">
-        <div className="grid grid-cols-3 divide-x divide-nv-100">
-          {[
-            { l: isBn ? "Ɛnnɛ tɔn" : "Today's sales", v: formatTaka(Math.round(todayTotal)) },
-            { l: isBn ? "Order a abue" : "Open orders", v: tNum(restaurantOrders.length) },
-            { l: isBn ? "Pon a nnipa wɔ so" : "Busy tables", v: `${tNum(busyTables)}/${tNum(restaurantTables.length)}` },
-          ].map(c => (
-            <div key={c.l} className="p-3.5 sm:p-5 min-w-0">
-              <div className="text-[13px] font-medium text-ink/60 truncate">{c.l}</div>
-              <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{c.v}</div>
-            </div>
-          ))}
-        </div>
+      <div className="grid grid-cols-3 gap-3">
+        {[
+          { l: isBn ? "Ɛnnɛ tɔn" : "Today's sales", v: formatTaka(Math.round(todayTotal)) },
+          { l: isBn ? "Order a abue" : "Open orders", v: tNum(restaurantOrders.length) },
+          { l: isBn ? "Pon a nnipa wɔ so" : "Busy tables", v: `${tNum(busyTables)}/${tNum(restaurantTables.length)}` },
+        ].map(c => (
+          <div key={c.l} className="min-w-0">
+            <div className={`${plain.label} truncate`}>{c.l}</div>
+            <div className={`${plain.mid} mt-0.5 truncate`}>{c.v}</div>
+          </div>
+        ))}
       </div>
 
-      <Segmented
+      <UTabs
+        fit
         value={tab}
         onChange={setTab}
-        options={[
+        items={[
           { id: "tables", label: isBn ? "Pon" : "Tables" },
-          { id: "kitchen", label: `${isBn ? "Gyaadeɛ" : "Kitchen"}${inKitchen ? ` ${tNum(inKitchen)}` : ""}` },
+          { id: "kitchen", label: inKitchen ? counted(isBn ? "Gyaadeɛ" : "Kitchen", tNum(inKitchen)) : isBn ? "Gyaadeɛ" : "Kitchen" },
           { id: "menu", label: isBn ? "Aduane" : "Menu" },
         ]}
       />
 
       {tab === "tables" && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 sm:flex gap-2">
+        <>
+          <div className="flex gap-2.5">
             {(["takeaway", "delivery"] as const).map(t => (
-              <button
-                key={t}
-                onClick={() => openFor(t)}
-                className="h-11 sm:h-10 sm:px-4 bg-white border border-nv-200 rounded-xl text-sm font-semibold text-ink hover:bg-nv-50 flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Plus size={15} /> {t === "takeaway" ? (isBn ? "Takeaway" : "Takeaway") : isBn ? "Delivery" : "Delivery"}
+              <button key={t} onClick={() => openFor(t)} className={`${plain.side} flex-1 lg:flex-none`}>
+                <Plus size={16} strokeWidth={1.8} className="text-em-700" /> {t === "takeaway" ? "Takeaway" : "Delivery"}
               </button>
             ))}
           </div>
@@ -134,25 +101,23 @@ export default function Restaurant({ lang, setScreen }: RestaurantProps) {
                 <button
                   key={t.id}
                   onClick={() => (order ? setActiveOrderId(order.id) : openFor("dine-in", t.id))}
-                  className={`p-3.5 rounded-2xl border text-left cursor-pointer min-h-24 flex flex-col justify-between transition-colors ${
-                    order ? (ks === "ready" ? "bg-em-50 border-em-300" : "bg-white border-nv-300") : "bg-nv-50/60 border-nv-200 hover:bg-white"
-                  }`}
+                  className={`p-3.5 rounded-xl border bg-white text-left cursor-pointer min-h-[92px] flex flex-col justify-between ${order ? "border-em-700" : "border-nv-200"}`}
                 >
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className={`text-sm font-semibold ${order ? "text-ink" : "text-ink/60"}`}>{t.name}</span>
-                    <span className="text-[11px] text-ink/40">
+                    <span className="text-[15px] text-ink">{t.name}</span>
+                    <span className="num text-[13px] text-ink/55 whitespace-nowrap">
                       {isBn ? "Nnipa" : "Seats"} {tNum(t.seats)}
                     </span>
                   </div>
                   {order ? (
                     <div>
-                      <div className="num text-base font-bold text-ink">{formatTaka(lineTotal(order.lines))}</div>
-                      <div className={`text-[11px] ${ks === "ready" ? "text-em-800 font-semibold" : "text-ink/55"}`}>
+                      <div className="num text-[15px] font-medium text-ink">{formatTaka(lineTotal(order.lines))}</div>
+                      <div className={`num text-[13px] leading-[18px] truncate ${ks === "ready" ? "text-em-700 font-medium" : "text-ink/55"}`}>
                         {tNum(minutesSince(order.createdAt))} min · {stateText(ks)}
                       </div>
                     </div>
                   ) : (
-                    <span className="text-xs text-ink/40">{isBn ? "Ɛda mpan" : "Free"}</span>
+                    <span className="text-[13px] text-ink/55">{isBn ? "Ɛda mpan" : "Free"}</span>
                   )}
                 </button>
               );
@@ -160,30 +125,31 @@ export default function Restaurant({ lang, setScreen }: RestaurantProps) {
           </div>
 
           {otherOrders.length > 0 && (
-            <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-              <div className="px-4 pt-4 pb-2">
-                <h3 className="font-display font-bold text-sm text-ink">{isBn ? "Takeaway & delivery" : "Takeaway & delivery"}</h3>
-              </div>
-              <div className="divide-y divide-nv-100">
+            <section className="flex flex-col gap-1.5">
+              <h2 className={plain.section}>Takeaway & delivery</h2>
+              <div className={plain.list}>
                 {otherOrders.map(o => {
                   const ks = kitchenState(o.id);
+                  const n = o.lines.reduce((sum, l) => sum + l.qty, 0);
                   return (
-                    <button key={o.id} onClick={() => setActiveOrderId(o.id)} className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer">
-                      <div className="flex-1 min-w-0">
-                        <div className="text-sm font-semibold text-ink truncate">{orderLabel(o)}</div>
-                        <div className={`text-xs mt-0.5 ${ks === "ready" ? "text-em-800 font-semibold" : "text-ink/50"}`}>
-                          {isBn ? "Nneɛma" : "Items"} {tNum(o.lines.reduce((s, l) => s + l.qty, 0))} · {tNum(minutesSince(o.createdAt))} min · {stateText(ks)}
-                        </div>
-                      </div>
-                      <span className="num text-sm font-bold text-ink">{formatTaka(lineTotal(o.lines))}</span>
-                      <ChevronRight size={16} className="text-ink/25 flex-shrink-0" />
-                    </button>
+                    <ListRow
+                      key={o.id}
+                      leads
+                      name={orderLabel(o)}
+                      sub={
+                        <span className={ks === "ready" ? "text-em-700 font-medium" : ""}>
+                          {isBn ? `Nneɛma ${tNum(n)}` : `${tNum(n)} ${n === 1 ? "item" : "items"}`} · {tNum(minutesSince(o.createdAt))} min · {stateText(ks)}
+                        </span>
+                      }
+                      value={formatTaka(lineTotal(o.lines))}
+                      onClick={() => setActiveOrderId(o.id)}
+                    />
                   );
                 })}
               </div>
-            </div>
+            </section>
           )}
-        </div>
+        </>
       )}
 
       {tab === "kitchen" && <KitchenBoard isBn={isBn} tNum={tNum} onStatus={setTicketStatus} />}
@@ -205,37 +171,34 @@ export default function Restaurant({ lang, setScreen }: RestaurantProps) {
         />
       )}
 
-      <BottomSheet
-        open={!!paidSale}
-        onClose={() => setPaidSale(null)}
-        title={isBn ? "Wɔatua" : "Paid"}
-        footer={
-          <div className="flex gap-2">
-            <button onClick={() => setPaidSale(null)} className="flex-1 h-12 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
-              {isBn ? "Wie" : "Done"}
-            </button>
-            <button
-              onClick={() => {
-                setPaidSale(null);
-                setScreen("invoice");
-              }}
-              className="flex-1 h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer"
-            >
-              {isBn ? "Hwɛ rasiid" : "Receipt"}
-            </button>
-          </div>
-        }
-      >
-        {paidSale && (
-          <div className="text-center py-2">
-            <div className="w-12 h-12 rounded-full bg-em-50 text-em-700 flex items-center justify-center mx-auto">
-              <Check size={24} />
+      {paidSale ? (
+        <PlainSheet
+          isBn={isBn}
+          onClose={() => setPaidSale(null)}
+          title={isBn ? "Wɔatua" : "Paid"}
+          footer={
+            <div className="flex gap-2.5">
+              <button onClick={() => setPaidSale(null)} className={`${plain.side} flex-1`}>
+                {isBn ? "Wie" : "Done"}
+              </button>
+              <button
+                onClick={() => {
+                  setPaidSale(null);
+                  setScreen("invoice");
+                }}
+                className={`${mainButton} flex-1`}
+              >
+                {isBn ? "Hwɛ rasiid" : "Receipt"}
+              </button>
             </div>
-            <div className="num text-3xl font-bold text-ink mt-3">{formatTaka(paidSale.grandTotal)}</div>
-          </div>
-        )}
-      </BottomSheet>
-    </div>
+          }
+        >
+          <Hero label={tNum(paidSale.invoiceNo)} end>
+            {formatTaka(paidSale.grandTotal)}
+          </Hero>
+        </PlainSheet>
+      ) : null}
+    </PlainPage>
   );
 }
 
@@ -276,8 +239,7 @@ function OrderPanel({
     if (existing) setLines(lines.map(l => (l.lineId === existing.lineId ? { ...l, qty: l.qty + 1 } : l)));
     else setLines([...lines, { lineId: `L-${Date.now()}-${m.id}`, menuItemId: m.id, name: m.name, price: m.price, qty: 1, sent: false }]);
   };
-  const changeQty = (lineId: string, delta: number) =>
-    setLines(lines.map(l => (l.lineId === lineId ? { ...l, qty: Math.max(0, l.qty + delta) } : l)).filter(l => l.qty > 0));
+  const setQty = (lineId: string, qty: number) => setLines(lines.map(l => (l.lineId === lineId ? { ...l, qty } : l)).filter(l => l.qty > 0));
   const setNote = (lineId: string, note: string) => setLines(lines.map(l => (l.lineId === lineId ? { ...l, note } : l)));
 
   const canCancel = !lines.some(l => l.sent);
@@ -286,10 +248,10 @@ function OrderPanel({
     <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-xs flex items-stretch sm:items-center justify-center sm:p-4">
       <div className="bg-white w-full sm:max-w-5xl sm:rounded-2xl shadow-2xl flex flex-col h-[100dvh] sm:h-auto sm:max-h-[92vh] overflow-hidden">
         {/* Header */}
-        <div className="px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] border-b border-nv-100 flex items-center gap-2 flex-shrink-0">
-          <div className="flex-1 min-w-0">
-            <div className="font-display font-bold text-base text-ink truncate">{orderLabel(order)}</div>
-            <div className="text-xs text-ink/50">
+        <div className="px-5 pt-[env(safe-area-inset-top)] flex items-center gap-2 flex-shrink-0">
+          <div className="flex-1 min-w-0 min-h-14 flex flex-col justify-center">
+            <h2 className="font-display font-semibold text-[17px] leading-6 text-ink truncate">{orderLabel(order)}</h2>
+            <div className="num text-[13px] leading-[18px] text-ink/55">
               #{tNum(order.ticketNo)} · {tNum(minutesSince(order.createdAt))} min
             </div>
           </div>
@@ -299,29 +261,29 @@ function OrderPanel({
                 cancelRestaurantOrder(order.id);
                 onClose();
               }}
-              className="px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-nv-100 rounded-lg cursor-pointer"
+              className="h-10 px-2 text-sm text-ink/70 hover:text-ink whitespace-nowrap cursor-pointer"
             >
               {isBn ? "Gyae order" : "Cancel order"}
             </button>
           )}
-          <button onClick={onClose} className="w-9 h-9 rounded-full bg-nv-100 hover:bg-nv-200 flex items-center justify-center text-ink cursor-pointer" aria-label="Close">
-            <X size={17} />
+          <button onClick={onClose} className="w-9 h-9 -mr-2 rounded-full hover:bg-nv-100 flex items-center justify-center text-ink cursor-pointer" aria-label="Close">
+            <X size={22} strokeWidth={1.6} />
           </button>
         </div>
 
         <div className="flex-1 min-h-0 overflow-hidden flex flex-col md:flex-row">
           {/* Menu */}
-          <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-3 md:border-r border-nv-100 bg-nv-50/50">
-            <div className="-mx-3 -mt-3 sm:-mx-4 sm:-mt-4 bg-white overflow-x-auto no-scrollbar">
+          <div className="flex-1 min-h-0 overflow-y-auto md:border-r border-nv-100">
+            <div className="sticky top-0 bg-white overflow-x-auto no-scrollbar z-10">
               <UTabs
                 fit
-                className="min-w-max px-4 pt-3"
+                className="min-w-max px-5 pt-2"
                 items={categories.map(c => ({ id: c, label: c === "All" ? (isBn ? "Nyinaa" : "All") : c }))}
                 value={category}
                 onChange={setCategory}
               />
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 px-5 py-3.5">
               {visible.map(m => {
                 const q = qtyOf(m);
                 return (
@@ -329,14 +291,11 @@ function OrderPanel({
                     key={m.id}
                     disabled={!m.available}
                     onClick={() => addDish(m)}
-                    className={`relative bg-white rounded-xl border p-3 text-left disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
-                      q > 0 ? "border-em-500" : "border-nv-200 hover:border-nv-300"
-                    }`}
+                    className={`relative rounded-xl border px-3 py-2.5 text-left disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${q > 0 ? "border-em-700" : "border-nv-200"}`}
                   >
-                    {q > 0 && <span className="absolute top-2 right-2 num text-[11px] font-bold text-em-800 bg-em-50 rounded-full px-1.5">{tNum(q)}</span>}
-                    <div className="text-xl leading-none mb-1.5">{m.emoji || "🍽️"}</div>
-                    <div className="text-sm font-semibold text-ink line-clamp-2 leading-snug pr-5">{m.name}</div>
-                    <div className="num text-xs text-ink/55 mt-1">{m.available ? formatTaka(m.price) : isBn ? "Asa" : "Sold out"}</div>
+                    {q > 0 && <span className="absolute top-2.5 right-3 num text-[13px] font-medium text-em-700">{tNum(q)}</span>}
+                    <div className="text-[15px] leading-5 text-ink line-clamp-2 pr-5">{m.name}</div>
+                    <div className="num text-[13px] text-ink/55 mt-0.5">{m.available ? formatTaka(m.price) : isBn ? "Asa" : "Sold out"}</div>
                   </button>
                 );
               })}
@@ -344,69 +303,52 @@ function OrderPanel({
           </div>
 
           {/* Ticket */}
-          <div className="md:w-80 flex flex-col max-h-[44dvh] md:max-h-none border-t md:border-t-0 border-nv-200 flex-shrink-0 md:flex-shrink bg-white">
-            <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2 divide-y divide-nv-100">
+          <div className="md:w-80 flex flex-col max-h-[46dvh] md:max-h-none border-t md:border-t-0 border-nv-200 flex-shrink-0 md:flex-shrink bg-white">
+            <div className="flex-1 min-h-0 overflow-y-auto px-5">
               {lines.length === 0 ? (
-                <p className="text-sm text-ink/45 text-center py-6 md:py-10">{isBn ? "Paw aduane fi menu no so" : "Tap dishes to add them"}</p>
+                <p className="text-sm text-ink/55 text-center py-6 md:py-10">{isBn ? "Paw aduane fi menu no so" : "Tap dishes to add them"}</p>
               ) : (
                 lines.map(l => (
-                  <div key={l.lineId} className="py-2.5 space-y-1.5">
-                    <div className="flex items-center gap-2">
-                      <div className="flex-1 min-w-0">
-                        <div className="text-sm font-medium text-ink truncate">{l.name}</div>
-                        <div className="num text-xs text-ink/50">{formatTaka(l.price * l.qty)}</div>
-                      </div>
+                  <div key={l.lineId} className="py-2 border-b border-nv-100 text-[15px] text-ink">
+                    <div className="flex items-center gap-3">
+                      <span className="flex-1 min-w-0 truncate">{l.name}</span>
+                      <span className="num flex-shrink-0">{formatTaka(l.price * l.qty)}</span>
                       {l.sent ? (
-                        <span className="text-xs text-ink/50 whitespace-nowrap">
+                        <span className="num min-w-[78px] text-right text-[13px] text-ink/55 whitespace-nowrap">
                           {tNum(l.qty)} · {isBn ? "wɔ gyaadeɛ" : "sent"}
                         </span>
                       ) : (
-                        <div className="flex items-center h-8 bg-nv-100 rounded-lg">
-                          <button onClick={() => changeQty(l.lineId, -1)} className="w-8 h-full flex items-center justify-center cursor-pointer" aria-label="Less">
-                            <Minus size={13} />
-                          </button>
-                          <span className="num text-sm font-semibold w-6 text-center">{tNum(l.qty)}</span>
-                          <button onClick={() => changeQty(l.lineId, 1)} className="w-8 h-full flex items-center justify-center cursor-pointer" aria-label="More">
-                            <Plus size={13} />
-                          </button>
-                        </div>
+                        <Stepper value={String(l.qty)} onChange={v => setQty(l.lineId, Number(v) || 0)} name={l.name} max={99} />
                       )}
                     </div>
                     {!l.sent ? (
-                      <input
+                      <BareInput
                         value={l.note || ""}
-                        onChange={e => setNote(l.lineId, e.target.value)}
-                        placeholder={isBn ? "Nkyerɛkyerɛmu (sɛ: mako kakra)" : "Add a note (e.g. less pepper)"}
-                        className="w-full h-8 px-2.5 bg-nv-50 border border-nv-200 rounded-lg text-xs text-ink focus:bg-white focus:outline-hidden focus:border-em-600"
+                        onChange={v => setNote(l.lineId, v)}
+                        name={isBn ? "Nkyerɛkyerɛmu" : "Add a note"}
+                        className="block w-full h-7 text-[13px]!"
                       />
                     ) : (
-                      l.note && <div className="text-xs text-ink/50">{l.note}</div>
+                      l.note && <div className="text-[13px] text-ink/55">{l.note}</div>
                     )}
                   </div>
                 ))
               )}
             </div>
-            <div className="border-t border-nv-100 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2.5 flex-shrink-0">
-              <div className="flex justify-between text-sm">
-                <span className="text-ink/60">{isBn ? "Nyinaa" : "Subtotal"}</span>
-                <span className="num font-bold text-ink">{formatTaka(subtotal)}</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  disabled={unsentCount === 0}
-                  onClick={() => sendOrderToKitchen(order.id)}
-                  className="h-11 border border-nv-200 rounded-xl text-sm font-semibold text-ink hover:bg-nv-50 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Send size={15} /> {isBn ? "Kɔ gyaadeɛ" : "Send"}
-                  {unsentCount > 0 && <span className="num text-ink/50">· {tNum(unsentCount)}</span>}
-                </button>
-                <button
-                  disabled={lines.length === 0}
-                  onClick={() => setBilling(true)}
-                  className="h-11 bg-em-700 hover:bg-em-800 text-white rounded-xl text-sm font-bold disabled:opacity-40 cursor-pointer"
-                >
-                  {isBn ? "Bill" : "Bill & pay"}
-                </button>
+            <div data-foot className="px-5 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))] flex-shrink-0">
+              <div>
+                <Row label={isBn ? "Nyinaa" : "Subtotal"} sum end>
+                  {formatTaka(subtotal)}
+                </Row>
+                <div className="flex gap-2.5 pt-1.5">
+                  <button disabled={unsentCount === 0} onClick={() => sendOrderToKitchen(order.id)} className={`${plain.side} flex-1 disabled:opacity-40 disabled:cursor-default`}>
+                    <Send size={16} strokeWidth={1.8} className="text-em-700" /> {isBn ? "Kɔ gyaadeɛ" : "Send"}
+                    {unsentCount > 0 && <span className="num text-ink/55">{tNum(unsentCount)}</span>}
+                  </button>
+                  <button disabled={lines.length === 0} onClick={() => setBilling(true)} className={`${mainButton} flex-1`}>
+                    {isBn ? "Bill" : "Bill & pay"}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -643,54 +585,46 @@ function KitchenBoard({ isBn, tNum, onStatus }: { isBn: boolean; tNum: (v: numbe
     { id: "ready", label: "Ready to serve", labelBn: "Ayɛ krado", next: "served", action: "Served", actionBn: "Wɔde akɔ" },
   ];
 
-  if (kitchenTickets.every(t => t.status === "served")) {
-    return (
-      <div className="bg-white rounded-2xl border border-nv-200 px-6 py-14 text-center">
-        <p className="text-sm font-semibold text-ink">{isBn ? "Tekiti biara nni gyaadeɛ" : "Nothing cooking right now"}</p>
-        <p className="text-xs text-ink/50 mt-1">{isBn ? "Fa order kɔ gyaadeɛ fi Pon no so" : "Orders show up here when you press “Send” on a table or takeaway."}</p>
-      </div>
-    );
-  }
+  if (kitchenTickets.every(t => t.status === "served"))
+    return <p className="py-14 text-center text-[15px] text-ink/55">{isBn ? "Tekiti biara nni gyaadeɛ" : "Nothing cooking right now"}</p>;
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
       {COLS.map(col => {
         const tickets = kitchenTickets.filter(t => t.status === col.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         return (
-          <div key={col.id} className={`space-y-2 ${tickets.length === 0 ? "hidden md:block" : ""}`}>
-            <div className="flex items-baseline justify-between px-1">
-              <span className="text-xs font-semibold text-ink/55">{isBn ? col.labelBn : col.label}</span>
-              <span className="num text-xs text-ink/40">{tNum(tickets.length)}</span>
-            </div>
+          <section key={col.id} className={`flex flex-col gap-2.5 ${tickets.length === 0 ? "hidden md:flex" : ""}`}>
+            <h2 className={plain.section}>
+              {isBn ? col.labelBn : col.label}
+              <span className="num font-normal">{tNum(tickets.length)}</span>
+            </h2>
             {tickets.map(t => {
               const mins = minutesSince(t.createdAt);
               const late = mins >= 20 && col.id !== "ready";
               return (
-                <div key={t.id} className="bg-white rounded-2xl border border-nv-200 p-3.5 space-y-2.5">
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-sm font-semibold text-ink">{t.label}</span>
-                    <span className={`num text-xs ${late ? "text-ink font-semibold" : "text-ink/45"}`}>{tNum(mins)} min</span>
+                <div key={t.id} className="rounded-xl border border-nv-200 p-3.5 flex flex-col gap-3 text-[15px] text-ink">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="font-medium truncate">{t.label}</span>
+                    <span className={`num text-[13px] whitespace-nowrap ${late ? "text-ink font-medium" : "text-ink/55"}`}>{tNum(mins)} min</span>
                   </div>
                   <div className="space-y-1">
                     {t.items.map((i, idx) => (
-                      <div key={idx} className="text-sm text-ink">
-                        <span className="num text-ink/50">{tNum(i.qty)}×</span> {i.name}
-                        {i.note && <div className="text-xs text-ink pl-5">{i.note}</div>}
+                      <div key={idx} className="flex gap-2">
+                        <span className="num text-ink/55 flex-shrink-0">{tNum(i.qty)} ×</span>
+                        <span className="min-w-0">
+                          {i.name}
+                          {i.note && <span className="block text-[13px] text-ink/55">{i.note}</span>}
+                        </span>
                       </div>
                     ))}
                   </div>
-                  <button
-                    onClick={() => onStatus(t.id, col.next)}
-                    className={`w-full h-10 rounded-xl text-sm font-semibold cursor-pointer ${
-                      col.id === "ready" ? "bg-em-700 hover:bg-em-800 text-white" : "border border-nv-200 text-ink hover:bg-nv-50"
-                    }`}
-                  >
+                  <button onClick={() => onStatus(t.id, col.next)} className={`${col.id === "ready" ? mainButton : plain.side} h-11!`}>
                     {isBn ? col.actionBn : col.action}
                   </button>
                 </div>
               );
             })}
-          </div>
+          </section>
         );
       })}
     </div>
@@ -710,16 +644,15 @@ function MenuManager({ isBn }: { isBn: boolean }) {
 
   const plateCost = (m: Pick<MenuItem, "recipe">) => m.recipe.reduce((s, r) => s + r.qty * (products.find(p => p.id === r.productId)?.buyPrice || 0), 0);
   const categories = Array.from(new Set(menuItems.map(m => m.category)));
-  const input = "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 sm:flex gap-2">
+    <>
+      <div className="flex gap-2.5">
         <button
-          onClick={() => setEditing({ name: "", category: categories[0] || "Mains", price: 0, emoji: "🍽️", available: true, recipe: [] })}
-          className="h-11 sm:h-10 sm:px-4 bg-em-700 hover:bg-em-800 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+          onClick={() => setEditing({ name: "", category: categories[0] || "Mains", price: 0, available: true, recipe: [] })}
+          className={`${mainButton} flex-1 lg:flex-none lg:w-auto lg:px-5`}
         >
-          <Plus size={16} /> {isBn ? "Aduane foforɔ" : "Add dish"}
+          {isBn ? "Aduane foforɔ" : "Add dish"}
         </button>
         <button
           onClick={() => {
@@ -727,94 +660,77 @@ function MenuManager({ isBn }: { isBn: boolean }) {
             setService(String(settings.serviceChargePct ?? 0));
             setShowSetup(true);
           }}
-          className="h-11 sm:h-10 sm:px-4 bg-white border border-nv-200 rounded-xl text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer"
+          className={`${plain.side} flex-1 lg:flex-none`}
         >
           {isBn ? "Pon & som ka" : "Tables & service"}
         </button>
       </div>
 
-      <div className="bg-white rounded-2xl border border-nv-200 divide-y divide-nv-100 overflow-hidden">
+      <div className={plain.list}>
         {menuItems.map(m => {
           const cost = plateCost(m);
           const margin = m.price > 0 && m.recipe.length > 0 ? ((m.price - cost) / m.price) * 100 : null;
           return (
-            <div key={m.id} className="px-4 py-3 flex items-center gap-3">
-              <button
-                onClick={() => setEditing(m)}
-                className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer"
-              >
-                <span className="text-xl w-7 text-center flex-shrink-0">{m.emoji || "🍽️"}</span>
-                <span className="min-w-0">
-                  <span className={`block text-sm font-semibold truncate ${m.available ? "text-ink" : "text-ink/40"}`}>{m.name}</span>
-                  <span className="block text-xs text-ink/50 truncate">
-                    {m.category} · <span className="num">{formatTaka(m.price)}</span>
-                    {margin !== null ? ` · ${margin.toFixed(0)}% ${isBn ? "mfasoɔ" : "margin"}` : ""}
-                  </span>
-                </span>
-              </button>
-              <button
-                role="switch"
-                aria-checked={m.available}
-                aria-label={isBn ? "Ɛwɔ hɔ" : "Available"}
-                onClick={() => saveMenuItem({ ...m, available: !m.available })}
-                className={`relative w-11 h-6 rounded-full flex-shrink-0 cursor-pointer transition-colors ${m.available ? "bg-em-600" : "bg-nv-300"}`}
-              >
-                <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${m.available ? "translate-x-5" : ""}`} />
-              </button>
-            </div>
+            <ListRow
+              key={m.id}
+              name={<span className={m.available ? "" : "text-ink/45"}>{m.name}</span>}
+              sub={`${m.category}${margin !== null ? ` · ${margin.toFixed(0)}% ${isBn ? "mfasoɔ" : "margin"}` : ""}`}
+              value={<span className={m.available ? "" : "text-ink/45"}>{formatTaka(m.price)}</span>}
+              valueSub={m.available ? undefined : isBn ? "Asa" : "Sold out"}
+              onClick={() => setEditing(m)}
+              action={
+                <button
+                  role="switch"
+                  aria-checked={m.available}
+                  aria-label={isBn ? "Ɛwɔ hɔ" : "Available"}
+                  onClick={() => saveMenuItem({ ...m, available: !m.available })}
+                  className={`relative w-11 h-6 rounded-full flex-shrink-0 cursor-pointer transition-colors ${m.available ? "bg-em-600" : "bg-nv-300"}`}
+                >
+                  <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${m.available ? "translate-x-5" : ""}`} />
+                </button>
+              }
+            />
           );
         })}
-        {menuItems.length === 0 && <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Aduane biara nni hɔ" : "No dishes yet"}</div>}
       </div>
-      <p className="text-xs text-ink/45 px-1">{isBn ? "Dan switch no gu sɛ aduane bi asa." : "Turn a dish off when it's sold out for the day."}</p>
+      {menuItems.length === 0 && <p className="py-10 text-center text-[15px] text-ink/55">{isBn ? "Aduane biara nni hɔ" : "No dishes yet"}</p>}
 
       {/* Setup */}
-      <BottomSheet
+      <PlainSheet
         open={showSetup}
+        isBn={isBn}
         onClose={() => setShowSetup(false)}
         title={isBn ? "Pon & som ka" : "Tables & service charge"}
         footer={
           <button
             onClick={() => {
-              const n = Math.max(1, Math.min(40, Number(tables) || 1));
+              const n = Math.max(1, Math.min(40, Math.round(Number(tables)) || 1));
               if (n !== restaurantTables.length) setTableCount(n);
               const pct = Math.max(0, Math.min(30, Number(service) || 0));
               if (pct !== (settings.serviceChargePct ?? 0)) updateSettings({ serviceChargePct: pct });
               setShowSetup(false);
             }}
-            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
+            className={mainButton}
           >
-            <Check size={18} /> {isBn ? "Kora" : "Save"}
+            {isBn ? "Kora" : "Save"}
           </button>
         }
       >
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-semibold text-ink/70 mb-1.5">{isBn ? "Pon dodoɔ" : "Tables"}</label>
-            <input type="number" min="1" max="40" value={tables} onChange={e => setTables(e.target.value)} className={`${input} num`} />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-ink/70 mb-1.5">{isBn ? "Som ka (%)" : "Service charge (%)"}</label>
-            <input type="number" min="0" max="30" value={service} onChange={e => setService(e.target.value)} className={`${input} num`} />
-          </div>
-        </div>
-      </BottomSheet>
+        <Field label={isBn ? "Pon dodoɔ" : "Tables"} count value={tables} onChange={setTables} />
+        <Field label={isBn ? "Som ka (%)" : "Service charge (%)"} count value={service} onChange={setService} end />
+      </PlainSheet>
 
       {editing && <DishSheet dish={editing} categories={categories} isBn={isBn} onClose={() => setEditing(null)} />}
-    </div>
+    </>
   );
 }
 
 type Dish = Omit<MenuItem, "id"> & { id?: number };
 
-/** Emoji fields take one at a time: the one typed last. */
-const lastEmoji = (text: string) => text.match(/\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|\p{Emoji_Modifier})*/gu)?.at(-1) || "";
-
 /** A dish: what it sells for, and how much of that is cost and how much profit. */
 function DishSheet({ dish, categories, isBn, onClose }: { dish: Dish; categories: string[]; isBn: boolean; onClose: () => void }) {
   const { products, saveMenuItem, deleteMenuItem, formatTaka, tNum } = useApp();
   const [name, setName] = useState(dish.name);
-  const [emoji, setEmoji] = useState(dish.emoji || "🍽️");
   const [category, setCategory] = useState(dish.category);
   const [price, setPrice] = useState(rawAmount(dish.price));
   const [recipe, setRecipe] = useState(() => dish.recipe.map(r => ({ productId: r.productId, qty: String(r.qty) })));
@@ -833,7 +749,7 @@ function DishSheet({ dish, categories, isBn, onClose }: { dish: Dish; categories
 
   const save = () => {
     if (!canSave) return;
-    saveMenuItem({ ...dish, name: name.trim(), emoji: emoji || "🍽️", category, price: sells, recipe: used.map(r => ({ productId: r.productId, qty: Number(r.qty) })) });
+    saveMenuItem({ ...dish, name: name.trim(), category, price: sells, recipe: used.map(r => ({ productId: r.productId, qty: Number(r.qty) })) });
     onClose();
   };
   const setQty = (productId: number, qty: string) => setRecipe(prev => prev.map(r => (r.productId === productId ? { ...r, qty } : r)));
@@ -926,7 +842,7 @@ function DishSheet({ dish, categories, isBn, onClose }: { dish: Dish; categories
       footer={
         deleting ? (
           <div className="grid grid-cols-2 gap-2">
-            <button onClick={() => setDeleting(false)} className="h-12 rounded-xl border border-nv-200 text-ink text-[15px] font-medium cursor-pointer">
+            <button onClick={() => setDeleting(false)} className={plain.side}>
               {isBn ? "Gyae" : "Keep"}
             </button>
             <button
@@ -961,17 +877,6 @@ function DishSheet({ dish, categories, isBn, onClose }: { dish: Dish; categories
         onChange={setName}
         placeholder="Jollof Rice & Chicken"
         autoFocus={isNew && canType()}
-        after={
-          <input
-            aria-label="Icon"
-            autoComplete="off"
-            value={emoji}
-            onFocus={e => e.target.select()}
-            onChange={e => setEmoji(lastEmoji(e.target.value))}
-            onBlur={() => setEmoji(emoji || dish.emoji || "🍽️")}
-            className="w-8 p-0 border-0 bg-transparent text-center text-xl leading-none focus:outline-hidden focus:shadow-none!"
-          />
-        }
       />
       <Row label={isBn ? "Nkyekyɛmu" : "Category"} onClick={() => setPicking("category")}>
         {category}

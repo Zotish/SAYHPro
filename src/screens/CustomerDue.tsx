@@ -1,13 +1,17 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Search, Phone, MessageCircle, MessageSquare, Check, X, UserPlus } from "lucide-react";
+import { Search, Check, X, UserPlus } from "lucide-react";
 import { useApp, Customer } from "../context/AppContext";
 import { useKept } from "../context/Trail";
-import BottomSheet from "../components/BottomSheet";
+import { useWhen } from "../context/useWhen";
+import ContactRow from "../components/ContactRow";
+import { isPhoneNumber } from "../utils/auth";
 import PlainPage, { BarRow, plain } from "../components/PlainPage";
-import PlainSheet, { Field, Hero, Row, Stack, canType, greenLink, mainButton } from "../components/SheetKit";
+import PlainSheet, { Field, Hero, Part, Row, Stack, canType, greenLink, mainButton, rawAmount } from "../components/SheetKit";
+import useAccountPick from "../components/useAccountPick";
 import { initialsOf } from "../utils/avatar";
-import { toWhatsAppNumber } from "../utils/receiptPdf";
+import { dayWithoutYear } from "../utils/erpCalculations";
+import { phoneFits } from "../utils/phoneCheck";
 
 interface CustomerDueProps {
   lang: "en" | "bn";
@@ -18,14 +22,11 @@ interface CustomerDueProps {
   focusId?: number;
 }
 
-const field =
-  "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
 /** Debts drawn as bars before the rest fold behind "See all". */
 const BAR_ROWS = 8;
-const todayShort = () => new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
-  const { customers, recordCustomerPayment, accounts, settings, tNum, formatTaka } = useApp();
+  const { customers, recordCustomerPayment, settings, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [search, setSearch] = useKept("dues.search", "");
@@ -53,15 +54,8 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
   // Bars compare each debt with the largest one
   const largest = owing[0]?.due || 1;
   const shown = showAll || q ? filtered : filtered.slice(0, BAR_ROWS);
-  // The two debts that have waited longest ("Nov 15" has no year: a date ahead of today is last year's)
-  const sinceTime = (c: Customer) => {
-    if (!c.dueSince) return NaN;
-    const now = new Date();
-    const d = new Date(`${c.dueSince} ${now.getFullYear()}`);
-    if (isNaN(d.getTime())) return NaN;
-    if (d.getTime() > now.getTime() + 86400000) d.setFullYear(now.getFullYear() - 1);
-    return d.getTime();
-  };
+  // The two debts that have waited longest
+  const sinceTime = (c: Customer) => (c.dueSince ? dayWithoutYear(c.dueSince, Date.now(), true) : NaN);
   const longest = owing
     .filter(c => !isNaN(sinceTime(c)))
     .sort((x, y) => sinceTime(x) - sinceTime(y))
@@ -122,7 +116,7 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
               <span className={plain.mid}>{formatTaka(totalDue)}</span>
             </div>
             {shown.map(c => (
-              <BarRow key={c.id} label={isBn ? c.nameBn : c.name} value={formatTaka(c.due)} share={(c.due / largest) * 100} onClick={() => setOpenId(c.id)} />
+              <BarRow light key={c.id} label={isBn ? c.nameBn : c.name} value={formatTaka(c.due)} share={(c.due / largest) * 100} onClick={() => setOpenId(c.id)} />
             ))}
             {filtered.length === 0 && <p className="py-4 text-center text-sm text-ink/55">{isBn ? "Biribiara nni hɔ" : "No match"}</p>}
             {!q && !showAll && filtered.length > BAR_ROWS && (
@@ -162,7 +156,6 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
           key={`${open.id}-${open.due}`}
           customer={open}
           message={reminder(open)}
-          accounts={accounts}
           isBn={isBn}
           onClose={() => setOpenId(null)}
           onCollect={(amount, account, note) => {
@@ -183,7 +176,8 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
 function NewDueSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void }) {
   const { customers, addCustomer, updateCustomer, formatTaka } = useApp();
   const [isNew, setIsNew] = useState(customers.length === 0);
-  const [pickId, setPickId] = useState<number | null>(customers[0]?.id ?? null);
+  // Nobody is chosen for them: a due written down in a hurry must not land on the wrong person
+  const [pickId, setPickId] = useState<number | null>(null);
   const [picking, setPicking] = useState(false);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -192,7 +186,7 @@ function NewDueSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void }) 
   const customer = isNew ? undefined : customers.find(c => c.id === pickId);
   const owesNow = customer?.due ?? 0;
   const added = Number(amount) || 0;
-  const canSave = added > 0 && (isNew ? name.trim().length > 1 && phone.replace(/\D/g, "").length >= 9 : !!customer);
+  const canSave = added > 0 && (isNew ? name.trim().length > 1 : !!customer);
 
   const save = () => {
     if (!canSave) return;
@@ -201,9 +195,9 @@ function NewDueSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void }) 
         due: customer.due + added,
         totalPurchases: customer.totalPurchases + added,
         status: customer.status === "vip" ? "vip" : "due",
-        dueSince: customer.due > 0 ? customer.dueSince : todayShort(),
       });
     } else {
+      if (!phoneFits(phone, isBn, true)) return;
       addCustomer({
         name: name.trim(),
         nameBn: name.trim(),
@@ -212,7 +206,6 @@ function NewDueSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void }) 
         totalPurchases: added,
         due: added,
         status: "due",
-        dueSince: todayShort(),
       });
     }
     onClose();
@@ -262,7 +255,7 @@ function NewDueSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void }) 
             </>
           ) : (
             <Row label={isBn ? "Otɔfoɔ" : "Customer"} onClick={() => setPicking(true)} end>
-              {customer ? (isBn ? customer.nameBn : customer.name) : "—"}
+              {customer ? (isBn ? customer.nameBn : customer.name) : <span className="text-ink/55">{isBn ? "Paw" : "Choose"}</span>}
             </Row>
           )}
           <Hero label={isBn ? "Ɛbɛka" : "Will owe"}>{formatTaka(owesNow + added)}</Hero>
@@ -398,110 +391,78 @@ function CustomerPicker({
   );
 }
 
-/** One customer's due: remind them, or collect a payment. */
-function DueSheet({
-  customer,
-  message,
-  accounts,
-  isBn,
-  onClose,
-  onCollect,
-  formatTaka,
-}: {
+interface DueSheetProps {
   customer: Customer;
   message: string;
-  accounts: Array<{ id: string; name: string }>;
   isBn: boolean;
   onClose: () => void;
   onCollect: (amount: number, accountId: string, note?: string) => void;
   formatTaka: (n: number) => string;
-}) {
-  const [amount, setAmount] = useState(String(customer.due));
-  const [account, setAccount] = useState(accounts[0]?.id || "cash");
-  const pay = Math.min(customer.due, Math.max(0, Number(amount) || 0));
-  const wa = toWhatsAppNumber(customer.phone);
-  const tel = customer.phone.replace(/\s/g, "");
-  const action = "flex-1 h-11 rounded-xl border border-nv-200 bg-white hover:bg-nv-50 text-sm font-semibold text-ink flex items-center justify-center gap-1.5 cursor-pointer";
+}
+
+/** One customer's due: remind them, or collect a payment. */
+function DueSheet({ customer, message, isBn, onClose, onCollect, formatTaka }: DueSheetProps) {
+  const [amount, setAmount] = useState(rawAmount(customer.due));
+  const into = useAccountPick(isBn ? "Kɔ" : "Into");
+  const lastPayment = useWhen(isBn).lastPayment(customer);
+  const pay = Math.min(customer.due, Number(amount) || 0);
 
   return (
-    <BottomSheet
-      open
+    <PlainSheet
+      isBn={isBn}
       onClose={onClose}
       title={isBn ? customer.nameBn : customer.name}
       footer={
-        <button
-          onClick={() => pay > 0 && onCollect(pay, account)}
-          disabled={pay <= 0}
-          className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-        >
-          <Check size={18} /> {isBn ? "Gye" : "Collect"} <span className="num">{formatTaka(pay)}</span>
+        <button onClick={() => onCollect(pay, into.accountId)} disabled={pay <= 0} className={mainButton}>
+          {isBn ? "Gye" : "Collect"} · {formatTaka(pay)}
         </button>
       }
+      list={into.list}
+      onPickClose={into.close}
     >
-      <div className="space-y-5">
-        <div>
-          <div className="text-xs text-ink/55">{isBn ? "Ɔde wo ka" : "Owes you"}</div>
-          <div className="num text-3xl font-bold text-ink mt-0.5">{formatTaka(customer.due)}</div>
-          {customer.dueSince && (
-            <div className="text-xs text-ink/50 mt-0.5">
-              {isBn ? "Efi" : "Since"} {customer.dueSince}
-              {customer.lastPayment ? ` · ${isBn ? "Tuaa a etwa to" : "last paid"} ${customer.lastPayment}` : ""}
-            </div>
-          )}
-        </div>
+      <Hero
+        end
+        label={isBn ? "Ɔde wo ka" : "Owes you"}
+        right={
+          <span className="num">
+            {[
+              customer.dueSince ? `${isBn ? "Efi" : "Since"} ${customer.dueSince}` : "",
+              lastPayment ? `${isBn ? "Tuaa a etwa to" : "last paid"} ${lastPayment}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        }
+      >
+        {formatTaka(customer.due)}
+      </Hero>
 
-        {/* Remind */}
-        <div className="space-y-2">
-          <div className="text-xs font-semibold text-ink/70">{isBn ? "Kae no" : "Send a reminder"}</div>
-          <div className="flex gap-2">
-            {wa && (
-              <a href={`https://wa.me/${wa}?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer" className={action}>
-                <MessageCircle size={16} /> WhatsApp
-              </a>
-            )}
-            <a href={`sms:${tel}?body=${encodeURIComponent(message)}`} className={action}>
-              <MessageSquare size={16} /> SMS
-            </a>
-            <a href={`tel:${tel}`} className={action}>
-              <Phone size={16} /> {isBn ? "Frɛ" : "Call"}
-            </a>
-          </div>
-          <p className="text-xs text-ink/50 leading-relaxed rounded-xl bg-nv-50 border border-nv-200 px-3 py-2.5">{message}</p>
-        </div>
+      {isPhoneNumber(customer.phone) ? (
+        <>
+          <Part>{isBn ? "Kae no" : "Send a reminder"}</Part>
+          <ContactRow isBn={isBn} phone={customer.phone} message={message} ways={["whatsapp", "sms", "call"]} />
+          <p className="num pt-3 text-[13px] leading-5 text-ink/55">{message}</p>
+        </>
+      ) : null}
 
-        {/* Collect */}
-        <div className="space-y-2">
-          <div className="flex items-baseline justify-between">
-            <span className="text-xs font-semibold text-ink/70">{isBn ? "Gye sika" : "Collect payment"}</span>
-            <div className="flex gap-3 text-xs font-semibold text-em-700">
-              <button onClick={() => setAmount(String(Math.round(customer.due / 2)))} className="cursor-pointer">
-                {isBn ? "Fa" : "Half"}
-              </button>
-              <button onClick={() => setAmount(String(customer.due))} className="cursor-pointer">
-                {isBn ? "Nyinaa" : "Full"}
-              </button>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="relative min-w-0">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
-              <input type="number" min="0" step="any" value={amount} onChange={e => setAmount(e.target.value)} className={`${field} num pl-7 font-bold`} />
-            </div>
-            <select value={account} onChange={e => setAccount(e.target.value)} className={`${field} min-w-0 cursor-pointer`}>
-              {accounts.map(a => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          {pay > 0 && pay < customer.due && (
-            <p className="text-xs text-ink/50">
-              {isBn ? "Ɛbɛka" : "Will still owe"} <span className="num font-semibold text-ink">{formatTaka(customer.due - pay)}</span>
-            </p>
-          )}
-        </div>
+      <div className="flex items-end justify-between">
+        <Part>{isBn ? "Gye sika" : "Collect payment"}</Part>
+        <span className="flex">
+          <button type="button" onClick={() => setAmount(rawAmount(Math.round(customer.due / 2)))} className={`${greenLink} px-3 pt-3 pb-1`}>
+            {isBn ? "Fa" : "Half"}
+          </button>
+          <button type="button" onClick={() => setAmount(rawAmount(customer.due))} className={`${greenLink} pl-3 pt-3 pb-1`}>
+            {isBn ? "Nyinaa" : "Full"}
+          </button>
+        </span>
       </div>
-    </BottomSheet>
+      <Field label={isBn ? "Sika dodoɔ" : "Amount"} money value={amount} onChange={setAmount} />
+      {into.accountLine(pay === 0 || pay >= customer.due)}
+      {pay > 0 && pay < customer.due ? (
+        <Row label={isBn ? "Ɛbɛka" : "Will still owe"} end>
+          {formatTaka(customer.due - pay)}
+        </Row>
+      ) : null}
+    </PlainSheet>
   );
 }

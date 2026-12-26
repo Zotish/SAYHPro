@@ -1,11 +1,14 @@
 import { useState } from "react";
-import { Phone, Check, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useApp, isReturn, CourierParcel } from "../context/AppContext";
 import { returnMarks } from "../utils/returns";
 import { useKept } from "../context/Trail";
-import BottomSheet from "../components/BottomSheet";
+import { usePaidNow } from "../context/usePaidNow";
+import { useWhen } from "../context/useWhen";
+import ContactRow from "../components/ContactRow";
 import PlainPage, { Seg, plain } from "../components/PlainPage";
 import PlainSheet, { BareInput, Field, PersonLine, Row, Words, mainButton, rawAmount } from "../components/SheetKit";
+import { phoneFits } from "../utils/phoneCheck";
 
 interface DeliveryAggregatorProps {
   lang: "en" | "bn";
@@ -49,6 +52,7 @@ const NEXT_ACTION: Partial<Record<Status, { en: string; bn: string }>> = {
 export default function DeliveryAggregator({ lang }: DeliveryAggregatorProps) {
   const { courierParcels, updateParcelStatus, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
+  const when = useWhen(isBn);
 
   const [filter, setFilter] = useKept<"active" | "delivered" | "returned" | "all">("delivery.filter", "active");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -136,81 +140,49 @@ export default function DeliveryAggregator({ lang }: DeliveryAggregatorProps) {
       )}
 
       {/* ---------------- One parcel ---------------- */}
-      <BottomSheet
-        open={!!open}
-        onClose={() => setOpenId(null)}
-        title={open?.customerName || ""}
-        footer={
-          open && NEXT_ACTION[open.status] ? (
-            <div className="flex gap-2">
-              <button
-                onClick={() => updateParcelStatus(open.id, "returned")}
-                className="h-12 px-4 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer"
-              >
-                {isBn ? "Asan aba" : "Returned"}
-              </button>
-              <button
-                onClick={() => updateParcelStatus(open.id, STEPS[STEPS.indexOf(open.status) + 1])}
-                className="flex-1 h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Check size={18} /> {isBn ? NEXT_ACTION[open.status]!.bn : NEXT_ACTION[open.status]!.en}
-              </button>
-            </div>
+      {open ? (
+        <PlainSheet
+          isBn={isBn}
+          onClose={() => setOpenId(null)}
+          title={open.customerName}
+          footer={
+            NEXT_ACTION[open.status] ? (
+              <div className="flex gap-2">
+                <button onClick={() => updateParcelStatus(open.id, "returned")} className={plain.side}>
+                  {isBn ? "Asan aba" : "Returned"}
+                </button>
+                <button onClick={() => updateParcelStatus(open.id, STEPS[STEPS.indexOf(open.status) + 1])} className={`${mainButton} flex-1`}>
+                  {isBn ? NEXT_ACTION[open.status]!.bn : NEXT_ACTION[open.status]!.en}
+                </button>
+              </div>
+            ) : undefined
+          }
+        >
+          {/* How far it is */}
+          {open.status === "returned" ? (
+            <p className="pt-1 pb-2 text-[15px] text-ink">{isBn ? "Parcel no asan aba. Sika biara mmaeɛ." : "This parcel came back — no cash was collected."}</p>
           ) : (
-            <button onClick={() => setOpenId(null)} className="w-full h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
-              {isBn ? "To mu" : "Close"}
-            </button>
-          )
-        }
-      >
-        {open && (
-          <div className="space-y-5">
-            {/* Progress */}
-            {open.status === "returned" ? (
-              <div className="rounded-xl bg-em-50 border border-em-100 px-3.5 py-3 text-sm text-ink">
-                {isBn ? "Parcel no asan aba. Sika biara mmaeɛ." : "This parcel came back — no cash was collected."}
-              </div>
-            ) : (
-              <div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {STEPS.map((st, i) => (
-                    <div key={st} className={`h-1.5 rounded-full ${i <= STEPS.indexOf(open.status) ? "bg-em-600" : "bg-nv-200"}`} />
-                  ))}
-                </div>
-                <div className="grid grid-cols-4 gap-1.5 mt-1.5">
-                  {STEPS.map((st, i) => (
-                    <span key={st} className={`text-[11px] ${i <= STEPS.indexOf(open.status) ? "text-ink font-medium" : "text-ink/40"}`}>
-                      {isBn ? STATUS_LABEL[st].bn : STATUS_LABEL[st].en}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="divide-y divide-nv-100 border-y border-nv-100">
-              {[
-                [isBn ? "Kɔ" : "Deliver to", open.destination],
-                [isBn ? "Sika a wɔbɛgye (COD)" : "Cash to collect", open.codAmount > 0 ? formatTaka(open.codAmount) : isBn ? "Wɔatua dada" : "Prepaid"],
-                [isBn ? "Delivery ka" : "Delivery fee", formatTaka(open.deliveryFee)],
-                [isBn ? "Invois" : "Invoice", open.invoiceNo],
-                [isBn ? "Da" : "Booked", open.date],
-              ].map(([k, v]) => (
-                <div key={k} className="py-2.5 flex items-baseline justify-between gap-3">
-                  <span className="text-sm text-ink/55">{k}</span>
-                  <span className="text-sm font-medium text-ink text-right">{v}</span>
+            <div className="grid grid-cols-4 gap-1.5 pt-1 pb-2">
+              {STEPS.map((st, i) => (
+                <div key={st}>
+                  <div className={`h-1.5 rounded-full ${i <= STEPS.indexOf(open.status) ? "bg-em-700" : "bg-nv-100"}`} />
+                  <div className={`mt-1.5 text-xs text-center ${st === open.status ? "font-medium text-ink" : "text-ink/55"}`}>{isBn ? STATUS_LABEL[st].bn : STATUS_LABEL[st].en}</div>
                 </div>
               ))}
             </div>
+          )}
 
-            <a
-              href={`tel:${open.customerPhone.replace(/\s/g, "")}`}
-              className="w-full h-11 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 flex items-center justify-center gap-1.5"
-            >
-              <Phone size={16} /> {isBn ? "Frɛ" : "Call"} {open.customerPhone}
-            </a>
-          </div>
-        )}
-      </BottomSheet>
+          <Row label={isBn ? "Kɔ" : "Deliver to"}>{open.destination}</Row>
+          <Row label={isBn ? "Sika a wɔbɛgye" : "Cash to collect"}>
+            <span className="font-medium">{open.codAmount > 0 ? formatTaka(open.codAmount) : isBn ? "Wɔatua dada" : "Prepaid"}</span>
+          </Row>
+          <Row label={isBn ? "Delivery ka" : "Delivery fee"}>{formatTaka(open.deliveryFee)}</Row>
+          <Row label={isBn ? "Invois" : "Invoice"}>{open.invoiceNo}</Row>
+          <Row label={isBn ? "Da" : "Booked"}>{when.words(open.date, open.id)}</Row>
+          <Row label={isBn ? "Fon" : "Phone"}>{open.customerPhone}</Row>
+          <ContactRow end isBn={isBn} phone={open.customerPhone} ways={["call"]} />
+        </PlainSheet>
+      ) : null}
 
       {showBook && (
         <BookParcelSheet
@@ -230,6 +202,7 @@ export default function DeliveryAggregator({ lang }: DeliveryAggregatorProps) {
 function BookParcelSheet({ isBn, onClose, onBooked }: { isBn: boolean; onClose: () => void; onBooked: () => void }) {
   const { bookCourierParcel, sales, customers, settings, formatTaka } = useApp();
   const marks = returnMarks(sales);
+  const paidNow = usePaidNow();
   const [saleId, setSaleId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -241,7 +214,7 @@ function BookParcelSheet({ isBn, onClose, onBooked }: { isBn: boolean; onClose: 
 
   const sale = sales.find(x => x.id === saleId) || null;
   const zone = ZONES.find(z => z.id === zoneId) || ZONES[0];
-  const canBook = name.trim().length > 1 && phone.replace(/\D/g, "").length >= 9 && destination.trim().length > 1;
+  const canBook = name.trim().length > 1 && !!phone.trim() && destination.trim().length > 1;
 
   /** A sale brings its customer along, with the address when it is on file, and what is still to be paid. */
   const pickSale = (id: string) => {
@@ -253,11 +226,11 @@ function BookParcelSheet({ isBn, onClose, onBooked }: { isBn: boolean; onClose: 
     setName(s.customer);
     setPhone(s.customerPhone || known?.phone || phone);
     if (known?.address && !destination.trim()) setDestination(known.address);
-    setCash(rawAmount(s.due));
+    setCash(rawAmount(paidNow(s).due));
   };
 
   const book = () => {
-    if (!canBook) return;
+    if (!canBook || !phoneFits(phone, isBn)) return;
     bookCourierParcel({
       customerName: name.trim(),
       customerPhone: phone.trim(),

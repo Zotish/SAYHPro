@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Camera, ChevronDown, ScanBarcode } from "lucide-react";
 import { useApp, type NewProduct, type Product } from "../context/AppContext";
+import { samePrice } from "../utils/averageCost";
 import { newId } from "../utils/ids";
 import { kindName, makeSku } from "../utils/itemImport";
 import { smallPhoto } from "../utils/photo";
@@ -89,7 +90,7 @@ export default function ItemSheet({ isBn, item, start = {}, bought = false, dept
   const [packSize, setPackSize] = useState(item?.packSize ? String(item.packSize) : "");
   const [sku, setSku] = useState(item?.sku || "");
   /** What is changed here is changed on every size and colour. */
-  const [all, setAll] = useState(() => family.every(p => p.sellPrice === item?.sellPrice && p.buyPrice === item?.buyPrice));
+  const [all, setAll] = useState(() => family.every(p => p.sellPrice === item!.sellPrice && samePrice(p.buyPrice, item!.buyPrice)));
 
   const [sizes, setSizes] = useState<string[]>([]);
   const [colours, setColours] = useState<string[]>([]);
@@ -103,6 +104,8 @@ export default function ItemSheet({ isBn, item, start = {}, bought = false, dept
   const [more, setMore] = useState(false);
   const [removing, setRemoving] = useState(false);
 
+  // The box shows pesewas. An untouched cost keeps its own decimals: it is worked out over all that was bought
+  const cost = item && samePrice(Number(buy) || 0, item.buyPrice) ? item.buyPrice : Number(buy) || 0;
   const service = type === "service";
   const base = name.trim();
   const owned = new Set(products.filter(p => p.id !== item?.id).map(p => same(p.name)));
@@ -125,7 +128,7 @@ export default function ItemSheet({ isBn, item, start = {}, bought = false, dept
     ? Object.fromEntries(
         Object.entries({
           sellPrice: Number(sell) || 0,
-          buyPrice: Number(buy) || 0,
+          buyPrice: cost,
           unit,
           min: min === "" ? lowAt : Number(min),
           packSize: Number(packSize) > 1 ? Number(packSize) : undefined,
@@ -152,7 +155,7 @@ export default function ItemSheet({ isBn, item, start = {}, bought = false, dept
     const facts = {
       category: category || (service ? "Services" : "General"),
       sellPrice: Number(sell),
-      buyPrice: Number(buy) || 0,
+      buyPrice: cost,
       min: service ? 0 : min === "" ? lowAt : Number(min),
       unit: service ? (item && item.type === "service" ? item.unit : "job") : unit,
       type,

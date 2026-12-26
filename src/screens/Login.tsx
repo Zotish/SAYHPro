@@ -16,7 +16,7 @@ import {
   sendCode,
   verifyCode,
 } from "../utils/auth";
-import { hasAccount, inCloud, join, problemOf, recover, signIn, signUp } from "../sync/cloud";
+import { hasAccount, inCloud, isOwnersPhone, join, problemOf, recover, resetPassword, signIn, signUp } from "../sync/cloud";
 import { cloudWords } from "../utils/cloudWords";
 import { firstIsFree } from "../utils/shops";
 import { useBack } from "../context/Trail";
@@ -61,7 +61,7 @@ function useVisibleHeight(): number | null {
 /**
  * Sign up: phone → SMS code → password → fingerprint (optional) → shop setup.
  * Log in:  phone → password, or fingerprint. Forgot password goes through an SMS code,
- *          or the recovery code of an account in the cloud.
+ *          or, on a phone that is not the owner's yet, the recovery code of the account.
  * Join:    a code from the owner, and this phone opens that shop.
  */
 export default function Login({ lang, isKnown, initialPhone, joinCode, onVerified }: LoginProps) {
@@ -205,12 +205,12 @@ export default function Login({ lang, isKnown, initialPhone, joinCode, onVerifie
     }
   };
 
-  const forgot = () => {
-    if (hasPassword(p) && !inCloud(p)) return startCode("reset");
+  const askRecovery = () => {
     setTyped("");
     setCodeFor("recover");
     go("recover");
   };
+  const forgot = () => (isOwnersPhone(p) || (hasPassword(p) && !inCloud(p)) ? startCode("reset") : askRecovery());
 
   const submitJoin = async () => {
     if (typed.length < 8 || busy) return;
@@ -238,6 +238,7 @@ export default function Login({ lang, isKnown, initialPhone, joinCode, onVerifie
     setTrouble("");
     try {
       if (codeFor === "recover") await recover(p, typed, password, firstIsFree());
+      if (codeFor === "reset" && isOwnersPhone(p)) await resetPassword(p, password);
       if (codeFor === "signup") {
         // Without a server or a connection the shop starts on this phone; the cloud can be turned on later
         await signUp(p, password).catch(e => {
@@ -254,6 +255,9 @@ export default function Login({ lang, isKnown, initialPhone, joinCode, onVerifie
       } else if (problem === "code") {
         go("recover");
         setTrouble(isBn ? "Koodu no nyɛ" : "Wrong code");
+      } else if (codeFor === "reset" && (problem === "signin" || problem === "removed")) {
+        // The owner took this phone off the account, so it is like any other phone now
+        askRecovery();
       } else setTrouble(cloudWords(e, isBn));
       return;
     } finally {
@@ -617,7 +621,7 @@ export default function Login({ lang, isKnown, initialPhone, joinCode, onVerifie
               placeholder={step === "join" ? "ABCD EFGH" : "ABCD EFGH JKMN"}
               className={`num w-full h-9 mt-[60px] pb-3.5 box-content text-2xl! tracking-[2px] border-b-2 border-ink focus:border-ink! placeholder:text-ink/20 ${bare}`}
             />
-            {step === "recover" && <p className="text-[13px] text-ink/55 mt-5">{isBn ? "Woyɛɛ no wɔ Settings › Cloud" : "Made in Settings › Cloud"}</p>}
+            {step === "recover" && <p className="text-[13px] text-ink/55 mt-5">{isBn ? "Wo fon foforɔ no so: Settings › Cloud" : "On your other phone: Settings › Cloud"}</p>}
             {trouble && <p className="text-[13px] font-medium text-ink mt-2">{trouble}</p>}
             <div className="flex-1 min-h-5" />
             <button

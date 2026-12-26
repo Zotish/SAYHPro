@@ -198,6 +198,38 @@ export function Field({ label, value, onChange, placeholder, money, count, type 
   );
 }
 
+/** One line for a number that is kept as a number. What is typed stays as it is typed ("9."), and the number goes up. */
+export function NumberLine({ value, onChange, min = 0, ...line }: { label: string; value: number; onChange: (n: number) => void; min?: number; money?: boolean; count?: boolean; end?: boolean }) {
+  const [text, setText] = useState(rawAmount(value));
+  const typed = Math.max(min, Number(text) || 0);
+  // Set from outside (another item, prices put back): show that
+  const known = useRef(value);
+  useEffect(() => {
+    if (value !== known.current && value !== typed) setText(rawAmount(value));
+    known.current = value;
+  }, [value, typed]);
+  return (
+    <Field
+      {...line}
+      value={text}
+      onChange={raw => {
+        setText(raw);
+        onChange(Math.max(min, Number(raw) || 0));
+      }}
+    />
+  );
+}
+
+/** One line with something other than a word on its right: a stepper, a few choices. */
+export function Line({ label, children, end }: { label: ReactNode; children: ReactNode; end?: boolean }) {
+  return (
+    <div className={`${LINE} ${hair(end)}`}>
+      <span className="min-w-0 truncate text-ink/55">{label}</span>
+      {children}
+    </div>
+  );
+}
+
 /** A field with nothing around it, for places that draw their own line. */
 export function BareInput({ value, onChange, name, placeholder = name, className = "" }: { value: string; onChange: (v: string) => void; name: string; placeholder?: string; className?: string }) {
   return (
@@ -385,9 +417,9 @@ export function OtherAmount({ label, value, onChange, on, onOpen, result, end }:
 }
 
 /** − 10 +, with the number itself open to typing. */
-export function Stepper({ value, onChange, name, decimals = 0, by = 1, min = 0 }: { value: string; onChange: (raw: string) => void; name: string; decimals?: number; by?: number; min?: number }) {
+export function Stepper({ value, onChange, name, decimals = 0, by = 1, min = 0, max = Infinity, autoFocus }: { value: string; onChange: (raw: string) => void; name: string; decimals?: number; by?: number; min?: number; max?: number; autoFocus?: boolean }) {
   const n = Number(value) || 0;
-  const move = (to: number) => onChange(String(Math.max(min, Math.round(to * 1000) / 1000)));
+  const move = (to: number) => onChange(String(Math.min(max, Math.max(min, Math.round(to * 1000) / 1000))));
   const key = "h-9 flex items-center text-em-700 cursor-pointer flex-shrink-0 disabled:text-ink/20 disabled:cursor-default";
   return (
     <span className="flex items-center flex-shrink-0">
@@ -395,9 +427,9 @@ export function Stepper({ value, onChange, name, decimals = 0, by = 1, min = 0 }
         <Minus size={18} strokeWidth={1.8} />
       </button>
       <span className="min-w-[30px] text-center border-b border-transparent focus-within:border-em-700">
-        <AmountInput value={value === "0" ? "" : value} onChange={raw => onChange(raw || "0")} unit="" decimals={decimals} name={name} />
+        <AmountInput value={value === "0" ? "" : value} onChange={raw => onChange(Number(raw) > max ? String(max) : raw || "0")} unit="" decimals={decimals} name={name} autoFocus={autoFocus} />
       </span>
-      <button type="button" aria-label={`${name}: more`} onClick={() => move(n + by)} className={`${key} w-9 -mr-2 justify-center`}>
+      <button type="button" aria-label={`${name}: more`} disabled={n >= max} onClick={() => move(n + by)} className={`${key} w-9 -mr-2 justify-center`}>
         <Plus size={18} strokeWidth={1.8} />
       </button>
     </span>
@@ -485,7 +517,7 @@ export function Bars({ rows, format, onPick }: { rows: Bar[]; format: (n: number
   const top = Math.max(1, ...rows.map(total));
   const wide = Math.max(6, ...rows.map(r => format(total(r)).length));
   // The names get the room the longest one needs, up to a third of a phone
-  const names = Math.min(124, Math.max(76, ...rows.map(r => r.label.length * 8)));
+  const names = Math.min(132, Math.max(76, ...rows.map(r => r.label.length * 8.8)));
   const columns = { gridTemplateColumns: `${names}px 1fr ${wide}ch${onPick ? " 16px" : ""}` };
   return (
     <div>
@@ -691,6 +723,25 @@ export interface PickDay {
 const SEARCH_FROM = 9;
 const FAR = new Date(2100, 0, 1).getTime();
 
+/** The search line on top of a list in a sheet; it stays in sight while the list moves. */
+export function SearchLine({ value, onChange, isBn, placeholder = isBn ? "Hwehwɛ" : "Search" }: { value: string; onChange: (text: string) => void; isBn: boolean; placeholder?: string }) {
+  return (
+    <div className={`${LINE} border-nv-100 ${TYPING} gap-3! sticky top-0 bg-white z-10`}>
+      <Search size={17} className="text-ink/40 flex-shrink-0" aria-hidden />
+      <input
+        autoComplete="off"
+        autoFocus={canType()}
+        aria-label={isBn ? "Hwehwɛ" : "Search"}
+        placeholder={placeholder}
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        style={SAME_TEXT}
+        className={`${BARE} flex-1 min-w-0 self-stretch`}
+      />
+    </div>
+  );
+}
+
 function ListPage({ pick, isBn }: { pick: PickList; isBn: boolean }) {
   const [text, setText] = useState("");
   const q = text.trim().toLowerCase();
@@ -699,19 +750,7 @@ function ListPage({ pick, isBn }: { pick: PickList; isBn: boolean }) {
   return (
     <>
       {pick.items.length >= SEARCH_FROM || pick.onNew ? (
-        <div className={`${LINE} border-nv-100 ${TYPING} gap-3! sticky top-0 bg-white z-10`}>
-          <Search size={17} className="text-ink/40 flex-shrink-0" aria-hidden />
-          <input
-            autoComplete="off"
-            autoFocus={canType()}
-            aria-label={isBn ? "Hwehwɛ" : "Search"}
-            placeholder={pick.onNew ? (isBn ? "Hwehwɛ anaa kyerɛw" : "Search or type a new one") : isBn ? "Hwehwɛ" : "Search"}
-            value={text}
-            onChange={e => setText(e.target.value)}
-            style={SAME_TEXT}
-            className={`${BARE} flex-1 min-w-0 self-stretch`}
-          />
-        </div>
+        <SearchLine isBn={isBn} value={text} onChange={setText} placeholder={pick.onNew ? (isBn ? "Hwehwɛ anaa kyerɛw" : "Search or type a new one") : undefined} />
       ) : null}
       {pick.onNew && q && !known ? <Tap label={`+ ${text.trim()}`} go onClick={() => pick.onNew!(text.trim())} /> : null}
       {found.map((i, n) => (
@@ -736,14 +775,16 @@ interface PlainSheetProps {
   list?: PickList | null;
   calendar?: PickDay | null;
   onPickClose?: () => void;
+  /** Which of its pages the sheet is showing. Each one keeps its own scroll place. */
+  page?: string;
   isBn: boolean;
 }
 
-export default function PlainSheet({ open = true, onClose, title, footer, children, onBack, depth = onBack ? 2 : 1, list, calendar, onPickClose, isBn }: PlainSheetProps) {
+export default function PlainSheet({ open = true, onClose, title, footer, children, onBack, depth = onBack ? 2 : 1, list, calendar, onPickClose, page, isBn }: PlainSheetProps) {
   const pick = list || calendar;
   if (open && pick) {
     return (
-      <BottomSheet plain open onClose={onPickClose || onClose} depth={depth + 1} title={pick.title} page={pick.title}>
+      <BottomSheet open onClose={onPickClose || onClose} depth={depth + 1} title={pick.title} page={pick.title}>
         {list ? <ListPage key={list.title} pick={list} isBn={isBn} /> : null}
         {!list && calendar ? (
           <>
@@ -759,7 +800,7 @@ export default function PlainSheet({ open = true, onClose, title, footer, childr
     );
   }
   return (
-    <BottomSheet plain open={open} onClose={onClose} title={title} footer={footer} onBack={onBack} depth={depth}>
+    <BottomSheet open={open} onClose={onClose} title={title} footer={footer} onBack={onBack} depth={depth} page={page}>
       {children}
     </BottomSheet>
   );

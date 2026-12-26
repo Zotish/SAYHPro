@@ -1,12 +1,11 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Check, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, Check } from "lucide-react";
 import { useApp, Product, cleanProductName } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import { toast } from "../components/Toast";
-import BottomSheet from "../components/BottomSheet";
-import PlainPage, { BarRow, Seg, plain } from "../components/PlainPage";
-import ProductThumb from "../components/ProductThumb";
-import PlainSheet, { OtherAmount, Steps, Tap, TapHead, mainButton } from "../components/SheetKit";
+import PlainPage, { BarRow, ListRow, Seg, Thumb, plain } from "../components/PlainPage";
+import PlainSheet, { Field, Hero, NumberLine, OtherAmount, Row, SearchLine, Steps, Tap, TapHead, mainButton, rawAmount } from "../components/SheetKit";
+import { lastCost, samePrice } from "../utils/averageCost";
 import { productMarginHistory, priceForMargin, MarginHistory } from "../utils/erpCalculations";
 
 interface WholesaleQuoterProps {
@@ -21,16 +20,12 @@ type Basis = "lowest" | "average" | "current" | "custom";
 const roundUpHalf = (n: number) => Math.ceil(n * 2 - 1e-9) / 2;
 const marginOf = (cost: number, price: number) => (price > 0 ? ((price - cost) / price) * 100 : 0);
 
-const BASES: Array<{ id: Basis; label: string; labelBn: string; hint: string; hintBn: string }> = [
-  { id: "lowest", label: "Lowest past profit", labelBn: "Mfasoɔ a ɛba fam dada", hint: "Safest. Never earn less than before", hintBn: "Ɛyɛ dwoodwoo. Mfa nnya kakra sen kan no" },
-  { id: "average", label: "Usual profit", labelBn: "Mfasoɔ a ɛtaa ba", hint: "What you normally earn on this item", hintBn: "Deɛ wotaa nya" },
-  { id: "current", label: "Today's profit", labelBn: "Seesei mfasoɔ", hint: "What today's price earns at the old cost", hintBn: "Seesei boɔ ne tɔ boɔ dada" },
-  { id: "custom", label: "My own %", labelBn: "Me ankasa %", hint: "One profit % for every item", hintBn: "Mfasoɔ % baako ma nneɛma nyinaa" },
+const BASES: Array<{ id: Basis; label: string; labelBn: string }> = [
+  { id: "lowest", label: "Lowest past profit", labelBn: "Mfasoɔ a ɛba fam dada" },
+  { id: "average", label: "Usual profit", labelBn: "Mfasoɔ a ɛtaa ba" },
+  { id: "current", label: "Today's profit", labelBn: "Seesei mfasoɔ" },
+  { id: "custom", label: "My own %", labelBn: "Me ankasa %" },
 ];
-
-const field =
-  "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
-const label = "block text-xs font-semibold text-ink/70 mb-1.5";
 
 /**
  * Feature 6 — when buying costs move, what should each item sell for so you keep
@@ -38,7 +33,7 @@ const label = "block text-xs font-semibold text-ink/70 mb-1.5";
  * before the current cost.
  */
 export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
-  const { products, sales, updateProduct, formatTaka, tNum } = useApp();
+  const { products, sales, purchases, updateProduct, formatTaka, tNum } = useApp();
   const isBn = lang === "bn";
   const stocked = useMemo(() => products.filter(p => p.type !== "service"), [products]);
 
@@ -52,6 +47,10 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
     stocked.forEach(p => map.set(p.id, productMarginHistory(p, sales, { excludeCost: p.buyPrice })));
     return map;
   }, [stocked, sales]);
+
+  /** What each item cost the last time it was bought. The next ones will cost that, whatever the ones on the shelf did on average. */
+  const lastCosts = useMemo(() => new Map(stocked.map(p => [p.id, Number(lastCost(p, p.buyPrice, purchases).toFixed(2))])), [stocked, purchases]);
+  const costNow = (p: Product) => lastCosts.get(p.id) ?? p.buyPrice;
 
   /** The margin to protect for a product under the chosen basis. */
   const marginFor = (p: Product): number => {
@@ -82,7 +81,7 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
   const [productId, setProductId] = useKept<number>("prices.item", () => stocked[0]?.id ?? 0);
   const product = stocked.find(p => p.id === productId) || stocked[0];
   const [newCostInput, setNewCostInput] = useKept<string>("prices.cost", "");
-  const newCost = newCostInput !== "" ? Math.max(0, Number(newCostInput) || 0) : product?.buyPrice ?? 0;
+  const newCost = newCostInput !== "" ? Math.max(0, Number(newCostInput) || 0) : product ? costNow(product) : 0;
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState("");
 
@@ -94,7 +93,7 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
   const [repricing, setRepricing] = useState<PriceRow[] | null>(null);
 
   const costFor = (p: Product) =>
-    batchCosts[p.id] !== undefined && batchCosts[p.id] !== "" ? Math.max(0, Number(batchCosts[p.id]) || 0) : p.buyPrice;
+    batchCosts[p.id] !== undefined && batchCosts[p.id] !== "" ? Math.max(0, Number(batchCosts[p.id]) || 0) : costNow(p);
   const batchRows = stocked.map(p => ({ p, cost: costFor(p), ...calc(p, costFor(p)) }));
   const flagged = batchRows.filter(r => r.below);
   const shownRows = onlyFlagged ? flagged : batchRows;
@@ -106,7 +105,8 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
   const basisText = basis === "custom" ? `${customMargin}%` : isBn ? basisInfo.labelBn : basisInfo.label;
 
   const apply = (p: Product, cost: number, price: number, quiet = false) => {
-    updateProduct(p.id, { buyPrice: cost, sellPrice: price });
+    // Only a cost that was typed here is saved on the item
+    updateProduct(p.id, { sellPrice: price, ...(samePrice(cost, costNow(p)) ? {} : { buyPrice: cost }) });
     if (!quiet)
       toast({ type: "success", lead: cleanProductName(p.name), title: `${isBn ? "boɔ foforɔ" : "now"} ${formatTaka(price)}` });
   };
@@ -125,49 +125,6 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
 
   const pct = (n: number) => `${tNum(Number(n.toFixed(1)))}%`;
 
-  /** Three quick facts in one row: price now · profit now · profit per item. */
-  const facts = (p: Product, cost: number) => {
-    const c = calc(p, cost);
-    const cells = [
-      { k: isBn ? "Seesei boɔ" : "Selling now", v: formatTaka(p.sellPrice) },
-      { k: isBn ? "Mfasoɔ seesei" : "Profit now", v: pct(c.marginNow) },
-      { k: isBn ? "Mfasoɔ baako" : "Per item", v: formatTaka(Math.round(c.profit * 100) / 100) },
-    ];
-    return (
-      <div className="grid grid-cols-3 divide-x divide-nv-100 rounded-xl border border-nv-200">
-        {cells.map(x => (
-          <div key={x.k} className="px-3 py-2.5 min-w-0">
-            <div className="text-[11px] text-ink/50 truncate">{x.k}</div>
-            <div className="num text-sm font-bold text-ink mt-0.5 truncate">{x.v}</div>
-          </div>
-        ))}
-      </div>
-    );
-  };
-
-  /** The answer: the price to sell at, big, with one plain status line. */
-  const answer = (p: Product, cost: number) => {
-    const c = calc(p, cost);
-    return (
-      <div className="rounded-2xl bg-em-50 border border-em-100 p-4 sm:p-5">
-        <div className="text-xs font-medium text-ink/60">{isBn ? "Tɔn no" : "Sell it for"}</div>
-        <div className="num text-4xl font-bold text-ink mt-1.5 leading-none">{formatTaka(c.suggested)}</div>
-        <div className="text-xs text-ink/60 mt-2">
-          {isBn ? "Mfasoɔ a ɛkora" : "Profit kept"} <span className="num font-semibold text-ink">{pct(c.keep)}</span>
-        </div>
-        <div className={`mt-3 pt-3 border-t border-em-100 text-sm font-semibold ${c.below ? "text-ink" : "text-em-700"}`}>
-          {c.below
-            ? isBn
-              ? `Wo boɔ ${formatTaka(p.sellPrice)} ba fam dodo`
-              : `Your price ${formatTaka(p.sellPrice)} is too low`
-            : isBn
-              ? "Wo boɔ no yɛ"
-              : "Your price is fine"}
-        </div>
-      </div>
-    );
-  };
-
   /** Main action: raise the price when it's too low, otherwise just save a changed cost. */
   const actionButton = (p: Product, cost: number, onDone: () => void) => {
     const c = calc(p, cost);
@@ -183,7 +140,7 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
           {isBn ? "Fa" : "Use"} {formatTaka(c.suggested)}
         </button>
       );
-    if (Math.abs(cost - p.buyPrice) >= 0.005)
+    if (!samePrice(cost, costNow(p)))
       return (
         <button
           onClick={() => {
@@ -198,27 +155,36 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
     return null;
   };
 
-  const costInput = (value: string | number, onChange: (v: string) => void, id: string) => (
-    <div>
-      <label htmlFor={id} className={label}>
-        {isBn ? "Tɔ boɔ foforɔ" : "New buying cost"}
-      </label>
-      <div className="relative">
-        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink/45 text-lg">₵</span>
-        <input
-          id={id}
-          type="number"
-          inputMode="decimal"
-          min="0"
-          step="any"
-          value={value}
-          onChange={e => onChange(e.target.value)}
-          className="num w-full h-14 pl-8 pr-3 bg-nv-50 border border-nv-200 rounded-xl font-bold text-ink focus:bg-white focus:border-em-600 focus:outline-hidden"
-          style={{ fontSize: 24 }}
+  /** One item of the list: what it costs now, the price that keeps the profit, and what today's price earns. */
+  const rowFacts = (p: Product) => {
+    const c = calc(p, costFor(p));
+    return (
+      <>
+        <Hero
+          label={isBn ? "Tɔn no" : "Sell it for"}
+          right={
+            <span className={c.below ? "text-ink" : "text-em-700"}>
+              {c.below ? (isBn ? "Wo boɔ ba fam dodo" : "Price is too low") : isBn ? "Wo boɔ no yɛ" : "Price is fine"}
+            </span>
+          }
+        >
+          {formatTaka(c.suggested)}
+        </Hero>
+        <Field
+          label={isBn ? "Tɔ boɔ foforɔ" : "New buying cost"}
+          money
+          value={batchCosts[p.id] ?? rawAmount(costNow(p))}
+          onChange={v => setBatchCosts(prev => ({ ...prev, [p.id]: v }))}
         />
-      </div>
-    </div>
-  );
+        <Row label={isBn ? "Mfasoɔ a ɛkora" : "Profit kept"}>{pct(c.keep)}</Row>
+        <Row label={isBn ? "Seesei boɔ" : "Selling now"}>{formatTaka(p.sellPrice)}</Row>
+        <Row label={isBn ? "Mfasoɔ seesei" : "Profit now"}>{pct(c.marginNow)}</Row>
+        <Row label={isBn ? "Mfasoɔ baako" : "Per item"} end>
+          {formatTaka(Math.round(c.profit * 100) / 100)}
+        </Row>
+      </>
+    );
+  };
 
   const pickerList = stocked.filter(p => cleanProductName(p.name).toLowerCase().includes(pickerQuery.trim().toLowerCase()));
 
@@ -291,6 +257,8 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
         onChange={setView}
       />
 
+      {stocked.length === 0 && <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Nneɛma biara nni hɔ" : "No items yet"}</p>}
+
       {view === "one" && product && (
         <>
           <button
@@ -303,7 +271,7 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
             <span className="min-w-0">
               <span className="block text-[15px] text-ink truncate">{cleanProductName(product.name)}</span>
               <span className="block num text-[13px] text-ink/55 truncate">
-                {isBn ? "Tɔ" : "Cost"} {formatTaka(product.buyPrice)} · {isBn ? "Tɔn" : "Sells"} {formatTaka(product.sellPrice)}
+                {isBn ? "Tɔ" : "Cost"} {formatTaka(costNow(product))} · {isBn ? "Tɔn" : "Sells"} {formatTaka(product.sellPrice)}
               </span>
             </span>
             <ChevronDown size={18} className="text-ink/40 flex-shrink-0" />
@@ -321,7 +289,7 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
                 inputMode="decimal"
                 min="0"
                 step="any"
-                value={newCostInput === "" ? product.buyPrice : newCostInput}
+                value={newCostInput === "" ? costNow(product) : newCostInput}
                 onChange={e => setNewCostInput(e.target.value)}
                 className="num flex-1 min-w-0 h-full bg-transparent text-[15px] font-medium text-ink focus:outline-hidden focus:shadow-none!"
               />
@@ -349,7 +317,7 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
         </>
       )}
 
-      {view === "all" && (
+      {view === "all" && stocked.length > 0 && (
         <>
           <div className={plain.section}>
             <span>
@@ -409,121 +377,67 @@ export default function WholesaleQuoter({ lang }: WholesaleQuoterProps) {
       )}
 
       {/* Which profit to keep */}
-      <BottomSheet
-        open={basisOpen}
-        onClose={() => setBasisOpen(false)}
-        title={isBn ? "Mfasoɔ bɛn na wobɛkora?" : "Which profit to keep?"}
-        footer={
-          <button
-            onClick={() => setBasisOpen(false)}
-            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer"
-          >
-            {isBn ? "Wie" : "Done"}
-          </button>
-        }
-      >
-        <div className="divide-y divide-nv-100 -my-2">
-          {BASES.map(b => (
-            <button
-              key={b.id}
-              onClick={() => setBasis(b.id)}
-              className="w-full py-3 flex items-center gap-3 text-left cursor-pointer"
-            >
-              <div className="flex-1 min-w-0">
-                <div className={`text-sm ${basis === b.id ? "font-semibold text-ink" : "font-medium text-ink"}`}>{isBn ? b.labelBn : b.label}</div>
-                <div className="text-xs text-ink/50">{isBn ? b.hintBn : b.hint}</div>
-              </div>
-              <span
-                className={`w-5 h-5 rounded-full border flex items-center justify-center flex-shrink-0 ${
-                  basis === b.id ? "bg-em-700 border-em-700 text-white" : "border-nv-300"
-                }`}
-              >
-                {basis === b.id && <Check size={12} strokeWidth={3} />}
-              </span>
+      {basisOpen ? (
+        <PlainSheet
+          isBn={isBn}
+          onClose={() => setBasisOpen(false)}
+          title={isBn ? "Mfasoɔ bɛn na wobɛkora?" : "Which profit to keep?"}
+          footer={
+            <button onClick={() => setBasisOpen(false)} className={mainButton}>
+              {isBn ? "Wie" : "Done"}
             </button>
+          }
+        >
+          {BASES.map(b => (
+            <Tap key={b.id} label={isBn ? b.labelBn : b.label} on={basis === b.id} onClick={() => setBasis(b.id)} />
           ))}
-        </div>
-        {basis === "custom" && (
-          <div className="mt-4">
-            <label htmlFor="pa-custom" className={label}>
-              {isBn ? "Mfasoɔ a wopɛ (%)" : "Profit to keep (%)"}
-            </label>
-            <input
-              id="pa-custom"
-              type="number"
-              inputMode="numeric"
-              min="1"
-              max="95"
-              value={customMargin}
-              onChange={e => setCustomMargin(Math.max(1, Math.min(95, Number(e.target.value) || 1)))}
-              className={`${field} num font-bold`}
-            />
-          </div>
-        )}
-      </BottomSheet>
+          {basis === "custom" ? (
+            <NumberLine label={isBn ? "Mfasoɔ a wopɛ (%)" : "Profit to keep (%)"} count min={1} value={customMargin} onChange={n => setCustomMargin(Math.min(95, n))} />
+          ) : null}
+        </PlainSheet>
+      ) : null}
 
       {/* Pick an item */}
-      <BottomSheet open={pickerOpen} onClose={() => setPickerOpen(false)} title={isBn ? "Yi nnoɔma" : "Choose an item"}>
-        <div className="relative mb-2">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink/40" />
-          <input
-            value={pickerQuery}
-            onChange={e => setPickerQuery(e.target.value)}
-            placeholder={isBn ? "Hwehwɛ..." : "Search items"}
-            className={`${field} pl-9`}
-          />
-        </div>
-        <div className="divide-y divide-nv-100">
+      {pickerOpen ? (
+        <PlainSheet isBn={isBn} onClose={() => setPickerOpen(false)} title={isBn ? "Yi nnoɔma" : "Choose an item"}>
+          <SearchLine isBn={isBn} value={pickerQuery} onChange={setPickerQuery} />
           {pickerList.map(p => (
-            <button
+            <ListRow
               key={p.id}
+              tight
+              pic={<Thumb src={p.image} size={40} />}
+              name={cleanProductName(p.name)}
+              sub={`${isBn ? "Tɔ" : "Cost"} ${formatTaka(costNow(p))} · ${isBn ? "Tɔn" : "Sells"} ${formatTaka(p.sellPrice)}`}
+              action={p.id === product?.id ? <Check size={18} className="text-em-700 flex-shrink-0" aria-hidden /> : null}
               onClick={() => {
                 setProductId(p.id);
                 setNewCostInput("");
                 setPickerOpen(false);
               }}
-              className="w-full py-2.5 flex items-center gap-3 text-left cursor-pointer"
-            >
-              <ProductThumb src={p.image} alt={p.name} className="w-10 h-10 rounded-lg object-contain bg-white p-1 border border-nv-200/70 flex-shrink-0" />
-              <div className="flex-1 min-w-0">
-                <div className={`text-sm truncate ${p.id === product?.id ? "font-semibold text-em-700" : "font-medium text-ink"}`}>{cleanProductName(p.name)}</div>
-                <div className="num text-xs text-ink/50">
-                  {isBn ? "Tɔ" : "Cost"} {formatTaka(p.buyPrice)} · {isBn ? "Tɔn" : "Sells"} {formatTaka(p.sellPrice)}
-                </div>
-              </div>
-              {p.id === product?.id && <Check size={16} className="text-em-700 flex-shrink-0" />}
-            </button>
+            />
           ))}
-          {pickerList.length === 0 && <div className="py-8 text-center text-sm text-ink/55">{isBn ? "Biribiara nni hɔ" : "No items found"}</div>}
-        </div>
-      </BottomSheet>
+          {pickerList.length === 0 ? <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Biribiara nni hɔ" : "No items found"}</p> : null}
+        </PlainSheet>
+      ) : null}
 
       {/* One row from the All items list */}
-      <BottomSheet
-        open={!!rowProduct}
-        onClose={() => setRowId(null)}
-        title={rowProduct ? cleanProductName(rowProduct.name) : ""}
-        footer={
-          rowProduct
-            ? actionButton(rowProduct, costFor(rowProduct), () => {
-                setBatchCosts(prev => {
-                  const next = { ...prev };
-                  delete next[rowProduct.id];
-                  return next;
-                });
-                setRowId(null);
-              })
-            : undefined
-        }
-      >
-        {rowProduct && (
-          <div className="space-y-4">
-            {costInput(batchCosts[rowProduct.id] ?? rowProduct.buyPrice, v => setBatchCosts(prev => ({ ...prev, [rowProduct.id]: v })), "pa-row-cost")}
-            {answer(rowProduct, costFor(rowProduct))}
-            {facts(rowProduct, costFor(rowProduct))}
-          </div>
-        )}
-      </BottomSheet>
+      {rowProduct ? (
+        <PlainSheet
+          isBn={isBn}
+          onClose={() => setRowId(null)}
+          title={cleanProductName(rowProduct.name)}
+          footer={actionButton(rowProduct, costFor(rowProduct), () => {
+            setBatchCosts(prev => {
+              const next = { ...prev };
+              delete next[rowProduct.id];
+              return next;
+            });
+            setRowId(null);
+          })}
+        >
+          {rowFacts(rowProduct)}
+        </PlainSheet>
+      ) : null}
 
       {repricing && <PriceSheet rows={repricing} isBn={isBn} onChange={r => apply(r.p, r.cost, r.price, true)} onClose={finishRepricing} />}
     </PlainPage>

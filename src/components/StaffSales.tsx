@@ -1,30 +1,25 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { isReturn, useApp } from "../context/AppContext";
 import { useKept } from "../context/Trail";
-import CustomPeriodSheet, { daysText } from "./CustomPeriodSheet";
-import { BarRow, UTabs, plain } from "./PlainPage";
-import { lastDays, periodRange, type Period } from "./PeriodSheet";
+import { BarRow } from "./PlainPage";
 import PlainSheet from "./SheetKit";
+import SpanTabs, { spanRange, type SpanChoice } from "./SpanTabs";
 import { returnMarks, returnWord } from "../utils/returns";
 import { salesBySeller } from "../utils/staffSales";
 
 interface StaffSalesProps {
   isBn: boolean;
   setScreen: (s: string) => void;
+  choice: SpanChoice;
+  onChoice: (choice: SpanChoice) => void;
 }
 
-type Span = "day" | "week" | "month" | "custom";
-
 /** Reports > Staff: what each person sold, and their sales behind each bar. */
-export default function StaffSales({ isBn, setScreen }: StaffSalesProps) {
+export default function StaffSales({ isBn, setScreen, choice, onChoice }: StaffSalesProps) {
   const { sales, settings, employees, setCurrentInvoice, tNum, formatTaka } = useApp();
-  const [span, setSpan] = useKept<Span>("staff.span", "week");
-  const [custom, setCustom] = useKept<Period>("staff.days", () => lastDays(7));
-  const [picking, setPicking] = useState(false);
   const [openId, setOpenId] = useKept<string | null>("staff.person", null);
 
-  const days = span === "custom" ? custom : lastDays(span === "day" ? 1 : span === "week" ? 7 : 30);
-  const people = useMemo(() => salesBySeller(sales, periodRange(days)), [sales, days.from, days.to]);
+  const people = useMemo(() => salesBySeller(sales, spanRange(choice)), [sales, choice]);
   const marks = useMemo(() => returnMarks(sales), [sales]);
   const top = Math.max(1, ...people.map(p => p.total));
 
@@ -37,18 +32,7 @@ export default function StaffSales({ isBn, setScreen }: StaffSalesProps) {
 
   return (
     <div className="flex flex-col gap-5">
-      <UTabs
-        fit
-        className={plain.edge}
-        items={[
-          { id: "day", label: isBn ? "Ɛnnɛ" : "Today" },
-          { id: "week", label: isBn ? "Dapɛn" : "Week" },
-          { id: "month", label: isBn ? "Bosome" : "Month" },
-          { id: "custom", label: span === "custom" ? daysText(custom, isBn) : "Custom" },
-        ]}
-        value={span}
-        onChange={id => (id === "custom" ? setPicking(true) : setSpan(id))}
-      />
+      <SpanTabs isBn={isBn} value={choice} onChange={onChoice} />
       {people.length === 0 ? (
         <p className="py-6 text-center text-sm text-ink/55">{isBn ? "Obiara ntɔnee hwee" : "No sales in these days"}</p>
       ) : (
@@ -95,18 +79,6 @@ export default function StaffSales({ isBn, setScreen }: StaffSalesProps) {
             </button>
           ))}
         </PlainSheet>
-      )}
-      {picking && (
-        <CustomPeriodSheet
-          isBn={isBn}
-          value={custom}
-          onShow={p => {
-            setCustom(p);
-            setSpan("custom");
-            setPicking(false);
-          }}
-          onClose={() => setPicking(false)}
-        />
       )}
     </div>
   );

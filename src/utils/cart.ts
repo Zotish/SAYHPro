@@ -5,6 +5,7 @@
 
 import type { CartItem, Customer, Product, Sale } from "../context/AppContext";
 import { shopStore } from "./shopStore.ts";
+import { wholeLeft } from "./stock.ts";
 
 const KEY = "dukan_cart";
 
@@ -24,7 +25,7 @@ export interface OpenCart {
 export function linesNow(lines: CartItem[], products: Product[]): CartItem[] {
   return lines.flatMap(line => {
     const p = products.find(x => x.id === line.id);
-    const room = !p ? 0 : p.type === "service" ? Infinity : p.stock;
+    const room = p ? wholeLeft(p) : 0;
     const qty = Math.min(line.qty, room);
     if (!p || qty <= 0) return [];
     // A price agreed with the customer stays; the list price is today's

@@ -1,13 +1,13 @@
 import { useState, type ReactNode } from "react";
-import { ChevronDown, Download, FileUp, X, Plus, Minus, PackagePlus } from "lucide-react";
+import { ChevronDown, Download, FileUp, Plus, PackagePlus } from "lucide-react";
 import { useApp, Product } from "../context/AppContext";
-import { useBack, useKept } from "../context/Trail";
+import { useKept } from "../context/Trail";
 import AddStockSheet from "../components/AddStockSheet";
-import { NO_BATCH, batchFits, batchOf, batchText } from "../components/BatchFields";
+import AdjustSheet from "../components/AdjustSheet";
+import { batchText } from "../components/BatchFields";
 import ImportItemsSheet from "../components/ImportItemsSheet";
 import ItemSheet from "../components/ItemSheet";
 import RestockSheet from "../components/RestockSheet";
-import ProductThumb from "../components/ProductThumb";
 import usePageSearch from "../components/PageSearch";
 import PlainPage, { Figure, ListRow, Thumb, UTabs, counted, plain } from "../components/PlainPage";
 import RingList from "../components/RingList";
@@ -15,7 +15,7 @@ import TitleBar, { BarAdd, BarIcon } from "../components/TitleBar";
 import { toast } from "../components/Toast";
 import { exportItems } from "../utils/itemImport";
 import { downloadBlob } from "../utils/pdf";
-import { daysToExpiry, inSellingOrder, r3, typeExpiry } from "../utils/stock";
+import { daysToExpiry, r3 } from "../utils/stock";
 
 /** Batches with a date this near are listed apart. */
 const SOON_DAYS = 60;
@@ -25,6 +25,8 @@ const FIRST_LINES = 5;
 interface InventoryProps {
   lang: "en" | "bn";
   onBack?: () => void;
+  /** Opens on the sheet for a new product. */
+  adding?: boolean;
 }
 
 /** The first lines of a list; the word beside its heading opens the rest. */
@@ -45,16 +47,14 @@ function ShortList({ isBn, title, lines }: { isBn: boolean; title: string; lines
   );
 }
 
-export default function Inventory({ lang, onBack }: InventoryProps) {
+export default function Inventory({ lang, adding = false }: InventoryProps) {
   const { products, batches, adjustStock, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [search, setSearch] = useKept("stock.search", "");
   const { searchIcon, searchBelow, searchField } = usePageSearch({ isBn, value: search, onChange: setSearch, placeholder: isBn ? "Hwehwɛ akorae mu" : "Search item or SKU" });
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
-  const [adjustType, setAdjustType] = useState<"in" | "damage" | "return">("in");
-  const [adjustQty, setAdjustQty] = useState("");
-  const [adjustReason, setAdjustReason] = useState("");
+  /** The item whose count is being put right. */
+  const [adjusting, setAdjusting] = useState<Product | null>(null);
 
   // Restock — add quantity to an existing product (AddStockSheet).
   // Reuses adjustStock rather than duplicating the adjustment logic.
@@ -65,21 +65,9 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
   const [restockOpen, setRestockOpen] = useState(false);
 
   /** The item being changed, or what is known of a new one. */
-  const [itemSheet, setItemSheet] = useState<{ id?: number; start?: { name?: string; barcode?: string; image?: string } } | null>(null);
+  const [itemSheet, setItemSheet] = useState<{ id?: number; start?: { name?: string; barcode?: string; image?: string } } | null>(adding ? {} : null);
   const [importing, setImporting] = useState(false);
   const openItem = products.find(p => p.id === itemSheet?.id);
-  useBack(selectedProduct ? 1 : 0, () => setSelectedProduct(null));
-
-  // More goods may come in with a batch number and date; those that go out come from one
-  const [adjustBatch, setAdjustBatch] = useState(NO_BATCH);
-  const [fromBatch, setFromBatch] = useState("");
-  const openAdjust = (p: Product) => {
-    setSelectedProduct(p);
-    setAdjustType("in");
-    setAdjustQty("10");
-    setAdjustBatch(NO_BATCH);
-    setFromBatch("");
-  };
 
   const totalValue = products.reduce((s, i) => s + i.sellPrice * i.stock, 0);
   const goods = products.filter(p => p.type !== "service");
@@ -107,22 +95,6 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
   /** A tab or a search asks for some of the items: then the page is only their list. */
   const narrowed = !!search.trim() || statusFilter !== "all";
 
-  const handleAdjustStockSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedProduct || !adjustQty || Number(adjustQty) <= 0) return;
-
-    const delta = adjustType === "in" ? Number(adjustQty) : -Number(adjustQty);
-    const reasonText = adjustReason || (adjustType === "in" ? "Manual Stock Addition" : "Damage / Wastage Write-off");
-
-    if (adjustType === "in" && !batchFits(adjustBatch)) return;
-    const { batchNo, expiry } = batchOf(adjustBatch);
-
-    adjustStock(selectedProduct.id, delta, reasonText, adjustType === "in" ? { no: batchNo, expiry } : { id: fromBatch || undefined });
-    setSelectedProduct(null);
-    setAdjustQty("");
-    setAdjustReason("");
-  };
-
   const handleExportCSV = () => {
     downloadBlob(new Blob([exportItems(products)], { type: "text/csv;charset=utf-8" }), `HAID_Stock_${new Date().toISOString().slice(0, 10)}.csv`);
     toast({ type: "success", title: isBn ? "Wɔde CSV akɔ" : "CSV downloaded" });
@@ -137,7 +109,6 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
       return item ? [{ ...b, item, days: daysToExpiry(b.expiry, now) }] : [];
     })
     .sort((a, b) => a.days - b.days);
-  const itemBatches = selectedProduct ? inSellingOrder(batches.filter(b => b.productId === selectedProduct.id && b.qty > 0), now) : [];
 
   // The sizes and colours of one item stand under one line, opened with a tap
   const [openGroups, setOpenGroups] = useKept<string[]>("stock.groups", []);
@@ -217,7 +188,7 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
       <td className={`${cell} font-medium`}>{p.type === "service" ? "" : formatTaka(p.sellPrice * p.stock)}</td>
       <td className="pl-4 text-right">
         {p.type === "service" ? null : (
-          <button onClick={() => openAdjust(p)} aria-label={`${isBn ? "Siesie" : "Adjust"}: ${nameOf(p)}`} className={plain.link}>
+          <button onClick={() => setAdjusting(p)} aria-label={`${isBn ? "Siesie" : "Adjust"}: ${nameOf(p)}`} className={plain.link}>
             {isBn ? "Siesie" : "Adjust"}
           </button>
         )}
@@ -284,9 +255,7 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
                   <span className={`num font-medium text-ink ${units.length > 7 ? "text-base leading-5" : "text-xl leading-6"}`}>{units}</span>
                   <span className="text-xs text-ink/55">{isBn ? "dodoɔ" : "units"}</span>
                 </RingList>
-              ) : (
-                <p className="py-6 text-center text-sm text-ink/55">{isBn ? "Akorae biara nni hɔ" : "No stock yet"}</p>
-              )}
+              ) : null}
             </div>
             {lowItems.length ? <ShortList isBn={isBn} title={isBn ? "Akorae a ɛso aba fam" : "Running low"} lines={lowItems.map(lowRow)} /> : null}
           </div>
@@ -325,7 +294,9 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
       <section>
         {narrowed ? null : <h2 className={plain.section}>{isBn ? "Nnoɔma nyinaa" : "All items"}</h2>}
         {filtered.length === 0 ? (
-          <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Biribiara nni hɔ" : "No items found"}</p>
+          <p className="py-8 text-center text-sm text-ink/55">
+            {products.length === 0 ? (isBn ? "Akorae biara nni hɔ" : "No stock yet") : isBn ? "Biribiara nni hɔ" : "No items found"}
+          </p>
         ) : (
           <>
             <div className={`${narrowed ? "" : `${plain.list} mt-2.5`} lg:hidden`}>
@@ -402,133 +373,7 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
         )}
       </section>
 
-      {/* Adjust Stock Modal */}
-      {selectedProduct && (
-        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl w-full max-w-sm shadow-2xl border border-nv-200 p-5 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-2 border-b border-nv-100">
-              <h3 className="font-bold text-ink text-base">{isBn ? "Siesie Akorae Nnoɔma" : "Adjust Inventory"}</h3>
-              <button onClick={() => setSelectedProduct(null)} className="text-ink hover:text-ink">
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleAdjustStockSubmit} className="space-y-3 text-xs sm:text-sm">
-              <div className="p-3 bg-nv-50 rounded-xl flex items-center gap-3">
-                <ProductThumb
-                  src={selectedProduct.image}
-                  alt={selectedProduct.name}
-                  className="w-10 h-10 rounded-lg object-contain bg-white p-0.5 border border-nv-200 flex-shrink-0"
-                  sizeClass="text-xl"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="font-bold text-ink truncate">{isBn ? selectedProduct.nameBn : selectedProduct.name}</div>
-                  <div className="text-xs text-ink">Current Stock: <span className="num font-bold text-ink">{tNum(selectedProduct.stock)}</span></div>
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-medium text-ink mb-1">{isBn ? "Nsesaeɛ Ahosuo" : "Adjustment Type"}</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setAdjustType("in")}
-                    className={`py-2 rounded-xl text-xs font-bold border transition-fast flex items-center justify-center gap-1
-                      ${adjustType === "in" ? "bg-em-700 text-white border-transparent" : "border-nv-200 text-ink bg-white"}`}
-                  >
-                    <Plus size={14} /> {isBn ? "Akorae Ka ho (In)" : "Add Stock"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAdjustType("damage")}
-                    className={`py-2 rounded-xl text-xs font-bold border transition-fast flex items-center justify-center gap-1
-                      ${adjustType === "damage" ? "bg-ink text-white border-transparent" : "border-nv-200 text-ink bg-white"}`}
-                  >
-                    <Minus size={14} /> {isBn ? "Sɛee / Afiri Mu" : "Damage / Out"}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-medium text-ink mb-1">{isBn ? "Dodoɔ (Pcs)" : "Quantity"} *</label>
-                <input
-                  type="number"
-                  required
-                  min="1"
-                  value={adjustQty}
-                  onChange={e => setAdjustQty(e.target.value)}
-                  placeholder="e.g. 10"
-                  className="num w-full border border-nv-200 rounded-xl px-3 py-2 text-base font-bold text-ink focus:border-em-500"
-                />
-              </div>
-
-              {adjustType === "in" ? (
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="block">
-                    <span className="block font-medium text-ink mb-1">{isBn ? "Batch nɔma" : "Batch no."}</span>
-                    <input
-                      value={adjustBatch.no}
-                      onChange={e => setAdjustBatch(b => ({ ...b, no: e.target.value }))}
-                      placeholder="A12"
-                      className="w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="block font-medium text-ink mb-1">{isBn ? "Ɛbɛsɛe" : "Expires"}</span>
-                    <input
-                      inputMode="tel"
-                      value={adjustBatch.expiry}
-                      onChange={e => setAdjustBatch(b => ({ ...b, expiry: typeExpiry(e.target.value) }))}
-                      placeholder="06/27"
-                      aria-invalid={!batchFits(adjustBatch)}
-                      className="num w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500"
-                    />
-                  </label>
-                </div>
-              ) : itemBatches.length > 0 ? (
-                <label className="block">
-                  <span className="block font-medium text-ink mb-1">Batch</span>
-                  <select value={fromBatch} onChange={e => setFromBatch(e.target.value)} className="w-full border border-nv-200 rounded-xl px-3 py-2 bg-white focus:border-em-500 cursor-pointer">
-                    <option value="">{isBn ? "Biara" : "Any"}</option>
-                    {itemBatches.map(b => (
-                      <option key={b.id} value={b.id}>
-                        {batchText(b)} ({qty(b.qty)})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : null}
-
-              <div>
-                <label className="block font-medium text-ink mb-1">{isBn ? "Nteaseɛ / Nsɛm" : "Reason / Note"}</label>
-                <input
-                  type="text"
-                  value={adjustReason}
-                  onChange={e => setAdjustReason(e.target.value)}
-                  placeholder={isBn ? "e.g. Nnoɔma foforɔ bae" : "e.g. Received new shipment"}
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2 focus:border-em-500"
-                />
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setSelectedProduct(null)}
-                  className="flex-1 py-2.5 border border-nv-200 rounded-xl font-semibold text-ink hover:bg-nv-50"
-                >
-                  {isBn ? "Gyae (Cancel)" : "Cancel"}
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 bg-em-700 hover:bg-em-800 text-white rounded-xl font-bold shadow-md"
-                >
-                  {isBn ? "Kora Nsesaeɛ So" : "Save Adjustment"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {adjusting ? <AdjustSheet item={adjusting} isBn={isBn} onClose={() => setAdjusting(null)} /> : null}
 
       {itemSheet && (!itemSheet.id || openItem) ? (
         <ItemSheet
@@ -539,7 +384,7 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
           onClose={() => setItemSheet(null)}
           onAdjust={p => {
             setItemSheet(null);
-            openAdjust(p);
+            setAdjusting(p);
           }}
         />
       ) : null}

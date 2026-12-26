@@ -5,13 +5,20 @@
 
 import { sha256Hex } from "./sha256.ts";
 
-export type Right = "sell" | "returns" | "drawer" | "customers" | "stock" | "buying" | "money" | "reports" | "settings";
+export type Right =
+  | "sell" | "prices" | "returns" | "drawer" | "customers" | "restaurant" | "jobs" | "delivery" | "marketing"
+  | "stock" | "buying" | "money" | "reports" | "settings";
 
 export const RIGHTS: ReadonlyArray<{ id: Right; label: string; labelBn: string }> = [
   { id: "sell", label: "Sell", labelBn: "Tɔn" },
+  { id: "prices", label: "Sell below cost", labelBn: "Tɔn wɔ tɔ boɔ ase" },
   { id: "returns", label: "Take returns", labelBn: "Gye nneɛma san" },
   { id: "drawer", label: "Count the drawer", labelBn: "Kan sika adaka no" },
   { id: "customers", label: "Customers & dues", labelBn: "Atɔfoɔ ne aka" },
+  { id: "restaurant", label: "Restaurant", labelBn: "Adidibea" },
+  { id: "jobs", label: "Job orders", labelBn: "Adwuma" },
+  { id: "delivery", label: "Delivery", labelBn: "Kɔmafoɔ" },
+  { id: "marketing", label: "Marketing", labelBn: "Dawubɔ" },
   { id: "stock", label: "Stock", labelBn: "Akorae" },
   { id: "buying", label: "Purchases & suppliers", labelBn: "Nnoɔma a wɔatɔ" },
   { id: "money", label: "Money & expenses", labelBn: "Sika ne ka" },
@@ -29,12 +36,13 @@ export function rightsOfRole(role: string): Right[] {
   return ["sell", "customers"];
 }
 
-/** Any one of these opens the page. A page that is not here is open to everyone. */
+/** Any one of these opens the page: only what the owner has read on the list and ticked. A page that is not here is open to everyone. */
 const PAGES: Record<string, Right[]> = {
-  pos: ["sell"], "mobile-pos": ["sell"], sales: ["sell"], invoice: ["sell"], restaurant: ["sell"], jobs: ["sell"], delivery: ["sell"],
+  pos: ["sell"], "mobile-pos": ["sell"], sales: ["sell"], invoice: ["sell"],
+  restaurant: ["restaurant"], jobs: ["jobs"], delivery: ["delivery"], marketing: ["marketing"],
   products: ["stock"], addproduct: ["stock"], inventory: ["stock"], farm: ["stock"], reselling: ["stock"], advisory: ["stock", "buying"],
   purchases: ["buying"], suppliers: ["buying"],
-  customers: ["customers"], customerdetail: ["customers"], dues: ["customers"], messages: ["customers"], marketing: ["customers"],
+  customers: ["customers"], customerdetail: ["customers"], dues: ["customers"], messages: ["customers"],
   cash: ["money"], expenses: ["money"], fintech: ["money"],
   reports: ["reports"], profitloss: ["reports"], tax: ["reports"], analytics: ["reports"], stockvelocity: ["reports"], priceshock: ["reports"],
   volumesimulator: ["reports"], targetprofit: ["reports"], alerts: ["reports"], notifications: ["reports"],

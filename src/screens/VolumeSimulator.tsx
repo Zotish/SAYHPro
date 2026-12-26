@@ -1,13 +1,14 @@
 import { useMemo, useState } from "react";
-import { Plus, Minus, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useApp, Product, cleanProductName } from "../context/AppContext";
 import { predictVolumeScenario, productSalesRate, VolumeScenarioResult } from "../utils/erpCalculations";
+import { lastCost } from "../utils/averageCost";
 import { useKept } from "../context/Trail";
-import BottomSheet from "../components/BottomSheet";
 import CustomPeriodSheet, { daysText } from "../components/CustomPeriodSheet";
 import { dayStart, daysInRange } from "../components/DateRangeCalendar";
 import type { Period } from "../components/PeriodSheet";
 import PlainPage, { UTabs, plain } from "../components/PlainPage";
+import PlainSheet, { NumberLine, Row, Stepper, greenLink, mainButton } from "../components/SheetKit";
 
 interface VolumeSimulatorProps {
   lang: "en" | "bn";
@@ -24,9 +25,10 @@ interface ScenarioRow {
   sellPrice: number;
 }
 
-const rowFor = (p: Product, packs: number, key: number): ScenarioRow => {
+/** `cost`: what one of them costs at the wholesaler now. */
+const rowOf = (p: Product, packs: number, key: number, cost: number): ScenarioRow => {
   const unitsPerPack = Math.max(1, p.packSize || 1);
-  return { key, productId: p.id, packs, unitsPerPack, costPerPack: Math.round(p.buyPrice * unitsPerPack * 100) / 100, sellPrice: p.sellPrice };
+  return { key, productId: p.id, packs, unitsPerPack, costPerPack: Math.round(cost * unitsPerPack * 100) / 100, sellPrice: p.sellPrice };
 };
 
 /** `days` days from today on. */
@@ -44,17 +46,16 @@ const RISK_TONE: Record<VolumeScenarioResult["risk"], string> = {
   unknown: "text-ink/45",
 };
 
-const field = "num w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm font-medium text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
-const label = "block text-xs font-semibold text-ink/70 mb-1.5";
-
 /**
  * Feature 2 — "what happens to my business if I buy X cartons of this at the
  * wholesaler?" Compare quantities of one item, or different items side by side.
  */
 export default function VolumeSimulator({ lang }: VolumeSimulatorProps) {
-  const { products, sales, accounts, tNum, formatTaka } = useApp();
+  const { products, sales, purchases, accounts, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
   const stocked = useMemo(() => products.filter(p => p.type !== "service"), [products]);
+
+  const rowFor = (p: Product, packs: number, key: number) => rowOf(p, packs, key, lastCost(p, p.buyPrice, purchases));
 
   // Start with the best-selling item, in three quantities
   const starter = useMemo(() => {
@@ -74,6 +75,7 @@ export default function VolumeSimulator({ lang }: VolumeSimulatorProps) {
   const [editKey, setEditKey] = useState<number | null>(null);
   /** The open sheet changes the item and prices of every scenario, not only one. */
   const [editAll, setEditAll] = useState(false);
+  const [pickingItem, setPickingItem] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
 
   const cashOnHand = accounts.reduce((s, a) => s + a.balance, 0);
@@ -115,7 +117,6 @@ export default function VolumeSimulator({ lang }: VolumeSimulatorProps) {
     if (base) setRows(prev => [...prev, rowFor(base, 2, Date.now())]);
   };
 
-  const num = (v: string) => Math.max(0, Number(v) || 0);
   const letter = (i: number) => String.fromCharCode(65 + i);
   const riskLabel = (r: VolumeScenarioResult["risk"]) =>
     r === "low" ? (isBn ? "Bɛtɔn ntɛm" : "Sells in time") : r === "medium" ? (isBn ? "Ɛbɛkyɛ kakra" : "Slower") : r === "high" ? (isBn ? "Sika bɛkyere" : "Cash locked") : isBn ? "Tɔn nsɛm nni hɔ" : "No sales history";
@@ -124,13 +125,6 @@ export default function VolumeSimulator({ lang }: VolumeSimulatorProps) {
 
   const editing = results.find(x => x.row.key === editKey) || null;
   const editIdx = results.findIndex(x => x.row.key === editKey);
-
-  const line = (l: string, v: string, tone = "text-ink") => (
-    <div className="flex justify-between items-baseline gap-3 py-2.5 text-sm">
-      <span className="text-ink/55">{l}</span>
-      <span className={`num text-right font-medium ${tone}`}>{v}</span>
-    </div>
-  );
 
   // The item being compared: scenario A's. "Edit" on it changes the item and prices of every scenario.
   const first = results[0] || null;
@@ -219,9 +213,9 @@ export default function VolumeSimulator({ lang }: VolumeSimulatorProps) {
                   {letter(idx)} · <span className="num">{tNum(row.packs)}</span> {packWordOf(product, row.packs)}
                   {first && row.productId !== first.row.productId && product ? ` · ${cleanProductName(product.name)}` : ""}
                 </span>
-                <span className={`block truncate num ${plain.sub}`}>
+                <span className={`block num ${plain.sub}`}>
                   {isBn ? "Sika" : "Cash"} {formatTaka(result.totalInvestment)}
-                  {result.risk !== "unknown" ? ` · ${isBn ? "bɛtɔn nyinaa" : "sells out"} ~${tNum(result.sellOutDays)} ${daysWord}` : ""}
+                  {result.risk !== "unknown" ? ` · ${isBn ? "bɛtɔn nyinaa" : "sells out"} ~${tNum(result.sellOutDays)} ${result.sellOutDays === 1 && !isBn ? "day" : daysWord}` : ""}
                 </span>
               </span>
               <span className="flex items-center gap-1 flex-shrink-0">
@@ -238,169 +232,103 @@ export default function VolumeSimulator({ lang }: VolumeSimulatorProps) {
         </div>
       </div>
 
-      {rows.length < 4 && (
+      {!stocked.length ? (
+        <p className="pt-2 text-center text-sm text-ink/55">{isBn ? "Nneɛma biara nni hɔ" : "No items yet"}</p>
+      ) : rows.length < 4 ? (
         <button onClick={addRow} className={plain.btn}>
           {isBn ? "Fa kwan foforɔ ka ho" : "Add scenario"}
         </button>
-      )}
+      ) : null}
 
       {/* ---------------- One scenario, or the item every scenario shares ---------------- */}
-      <BottomSheet
-        open={!!editing}
-        onClose={() => setEditKey(null)}
-        title={editAll ? (isBn ? "Adeɛ & boɔ" : "Item & prices") : `${isBn ? "Kwan" : "Scenario"} ${editIdx >= 0 ? letter(editIdx) : ""}`}
-        footer={
-          <div className="flex gap-2">
-            {!editAll && rows.length > 1 && editing && (
-              <button
-                onClick={() => {
-                  setRows(prev => prev.filter(r => r.key !== editing.row.key));
-                  setEditKey(null);
-                }}
-                className="h-12 px-4 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer"
-              >
-                {isBn ? "Yi fi hɔ" : "Remove"}
+      {editing ? (
+        <PlainSheet
+          isBn={isBn}
+          onClose={() => setEditKey(null)}
+          title={editAll ? (isBn ? "Adeɛ & boɔ" : "Item & prices") : `${isBn ? "Kwan" : "Scenario"} ${editIdx >= 0 ? letter(editIdx) : ""}`}
+          footer={
+            <div className="flex gap-2">
+              {!editAll && rows.length > 1 ? (
+                <button
+                  onClick={() => {
+                    setRows(prev => prev.filter(r => r.key !== editing.row.key));
+                    setEditKey(null);
+                  }}
+                  className={plain.side}
+                >
+                  {isBn ? "Yi fi hɔ" : "Remove"}
+                </button>
+              ) : null}
+              <button onClick={() => setEditKey(null)} className={`${mainButton} flex-1`}>
+                {isBn ? "Wie" : "Done"}
               </button>
-            )}
-            <button onClick={() => setEditKey(null)} className="flex-1 h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer">
-              {isBn ? "Wie" : "Done"}
-            </button>
-          </div>
-        }
-      >
-        {editing && (
-          <div className="space-y-4">
-            <div>
-              <label htmlFor="vp-item" className={label}>
-                {isBn ? "Adeɛ" : "Item"}
-              </label>
-              <select
-                id="vp-item"
-                value={editing.row.productId}
-                onChange={e => itemForEdited(Number(e.target.value))}
-                className="w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden cursor-pointer"
-              >
-                {stocked.map(p => (
-                  <option key={p.id} value={p.id}>
-                    {cleanProductName(p.name)}
-                  </option>
-                ))}
-              </select>
             </div>
-
-            {!editAll && (
-              <div>
-                <span className={label}>{isBn ? "Dodoɔ" : "How many"}</span>
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center h-11 bg-nv-50 border border-nv-200 rounded-xl overflow-hidden w-36 flex-shrink-0">
-                    <button
-                      onClick={() => update(editing.row.key, { packs: Math.max(0, editing.row.packs - 1) })}
-                      className="w-10 h-full flex items-center justify-center text-ink active:bg-nv-200 cursor-pointer flex-shrink-0"
-                      aria-label={isBn ? "Te so" : "Less"}
-                    >
-                      <Minus size={15} />
-                    </button>
-                    <input
-                      type="number"
-                      min="0"
-                      value={editing.row.packs}
-                      onChange={e => update(editing.row.key, { packs: num(e.target.value) })}
-                      aria-label={isBn ? "Dodoɔ" : "How many"}
-                      className="num w-full min-w-0 bg-transparent text-center font-medium text-ink outline-none"
-                    />
-                    <button
-                      onClick={() => update(editing.row.key, { packs: editing.row.packs + 1 })}
-                      className="w-10 h-full flex items-center justify-center text-ink active:bg-nv-200 cursor-pointer flex-shrink-0"
-                      aria-label={isBn ? "Fa ka ho" : "More"}
-                    >
-                      <Plus size={15} />
-                    </button>
-                  </div>
-                  <div className="min-w-0 text-[13px] leading-snug">
-                    <div className="text-ink truncate">{packWordOf(editing.product, editing.row.packs)}</div>
-                    <div className="num text-ink/55 truncate">
-                      {tNum(editing.result.units)} {unitsWord}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div>
-              <span className={label}>{isBn ? "Mu nneɛma (bɔkiso biara)" : "Units in each pack"}</span>
-              <input
-                type="number"
-                min="1"
-                inputMode="numeric"
-                value={editing.row.unitsPerPack}
-                onChange={e => patchEdited({ unitsPerPack: Math.max(1, num(e.target.value)) })}
-                className={field}
-              />
+          }
+          list={
+            pickingItem
+              ? {
+                  title: isBn ? "Adeɛ" : "Item",
+                  value: String(editing.row.productId),
+                  items: stocked.map(p => ({ id: String(p.id), label: cleanProductName(p.name) })),
+                  onPick: id => {
+                    itemForEdited(Number(id));
+                    setPickingItem(false);
+                  },
+                }
+              : null
+          }
+          onPickClose={() => setPickingItem(false)}
+        >
+          <Row label={isBn ? "Adeɛ" : "Item"} onClick={() => setPickingItem(true)}>
+            {editing.product ? cleanProductName(editing.product.name) : "—"}
+          </Row>
+          {editAll ? null : (
+            <div className="flex items-center justify-between gap-4 min-h-[47px] border-b border-nv-100 text-base sm:text-[15px]">
+              <span className="min-w-0 truncate text-ink/55">
+                {packWordOf(editing.product, editing.row.packs)} · <span className="num">{tNum(editing.result.units)}</span> {unitsWord}
+              </span>
+              <Stepper value={String(editing.row.packs)} onChange={v => update(editing.row.key, { packs: Number(v) || 0 })} name={isBn ? "Dodoɔ" : "How many"} />
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <span className={label}>{isBn ? "Tɔ boɔ / bɔkiso" : "Buy price / pack"}</span>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    inputMode="decimal"
-                    value={editing.row.costPerPack}
-                    onChange={e => patchEdited({ costPerPack: num(e.target.value) })}
-                    className={`${field} pl-7`}
-                  />
-                </div>
-              </div>
-              <div>
-                <span className={label}>{isBn ? "Tɔn boɔ / baako" : "Sell price / unit"}</span>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    inputMode="decimal"
-                    value={editing.row.sellPrice}
-                    onChange={e => patchEdited({ sellPrice: num(e.target.value) })}
-                    className={`${field} pl-7`}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="divide-y divide-nv-100 border-y border-nv-100">
-              {!editAll && (
+          )}
+          <NumberLine label={isBn ? "Mu nneɛma" : "Units in each pack"} count min={1} value={editing.row.unitsPerPack} onChange={n => patchEdited({ unitsPerPack: n })} />
+          <NumberLine label={isBn ? "Tɔ boɔ / bɔkiso" : "Buy price / pack"} money value={editing.row.costPerPack} onChange={n => patchEdited({ costPerPack: n })} />
+          <NumberLine label={isBn ? "Tɔn boɔ / baako" : "Sell price / unit"} money value={editing.row.sellPrice} onChange={n => patchEdited({ sellPrice: n })} />
+          <div className="h-3" />
+          {editAll ? null : (
+            <>
+              <Row label={isBn ? "Sika a ɛbɛfi adi" : "Cash out today"}>
+                {`${formatTaka(editing.result.totalInvestment)}${editing.result.cashSharePct !== null ? ` · ${tNum(editing.result.cashSharePct)}%` : ""}`}
+              </Row>
+              {editing.result.risk === "unknown" ? (
+                <Row label={isBn ? "Tɔn nsɛm nni hɔ nna 30 mu" : "No sales in the last 30 days"} />
+              ) : (
                 <>
-                  {line(
-                    isBn ? "Sika a ɛbɛfi adi" : "Cash out today",
-                    `${formatTaka(editing.result.totalInvestment)}${editing.result.cashSharePct !== null ? ` · ${tNum(editing.result.cashSharePct)}%` : ""}`
-                  )}
-                  {editing.result.risk === "unknown" ? (
-                    <p className="py-2.5 text-sm text-ink/55">{isBn ? "Tɔn nsɛm nni hɔ nna 30 mu" : "No sales in the last 30 days"}</p>
-                  ) : (
-                    <>
-                      {line(profitIn, formatTaka(editing.result.profitInHorizon), "text-em-700")}
-                      {line(isBn ? "Bɛtɔn" : "Expected to sell", `${tNum(editing.result.unitsSoldInHorizon)} ${unitsWord}`)}
-                      {line(isBn ? "Deɛ ɛbɛka" : "Left on the shelf", `${tNum(editing.result.leftoverUnits)} · ${formatTaka(editing.result.capitalTiedAtHorizon)}`)}
-                      {line(isBn ? "Bɛtɔn nyinaa wɔ" : "Sells out in", `~${tNum(editing.result.sellOutDays)} ${daysWord}`)}
-                    </>
-                  )}
-                  {line(isBn ? "Mfasoɔ sɛ wɔtɔn nyinaa" : "Profit if all sold", `${formatTaka(editing.result.expectedGrossProfit)} · ${tNum(editing.result.marginPct)}%`)}
+                  <Row label={profitIn}>
+                    <span className="font-medium text-em-700">{formatTaka(editing.result.profitInHorizon)}</span>
+                  </Row>
+                  <Row label={isBn ? "Bɛtɔn" : "Expected to sell"}>{`${tNum(editing.result.unitsSoldInHorizon)} ${unitsWord}`}</Row>
+                  <Row label={isBn ? "Deɛ ɛbɛka" : "Left on the shelf"}>{`${tNum(editing.result.leftoverUnits)} · ${formatTaka(editing.result.capitalTiedAtHorizon)}`}</Row>
+                  <Row label={isBn ? "Bɛtɔn nyinaa wɔ" : "Sells out in"}>{`~${tNum(editing.result.sellOutDays)} ${daysWord}`}</Row>
                 </>
               )}
-              {line(isBn ? "Ka baako" : "Cost per unit", formatTaka(Math.round((editing.row.costPerPack / Math.max(1, editing.row.unitsPerPack)) * 100) / 100))}
-              {editAll && line(isBn ? "Mfasoɔ" : "Margin", `${tNum(editing.result.marginPct)}%`, editing.result.marginPct > 0 ? "text-em-700" : "text-ink")}
-            </div>
-            {editing.product && (
-              <button onClick={() => editing.product && itemForEdited(editing.product.id)} className="text-xs font-semibold text-ink/55 hover:text-ink cursor-pointer">
-                {isBn ? "San fa stock boɔ no" : "Reset to stock prices"}
-              </button>
-            )}
-          </div>
-        )}
-      </BottomSheet>
+              <Row label={isBn ? "Mfasoɔ sɛ wɔtɔn nyinaa" : "Profit if all sold"}>{`${formatTaka(editing.result.expectedGrossProfit)} · ${tNum(editing.result.marginPct)}%`}</Row>
+            </>
+          )}
+          <Row label={isBn ? "Ka baako" : "Cost per unit"} end={!editAll && !editing.product}>
+            {formatTaka(Math.round((editing.row.costPerPack / Math.max(1, editing.row.unitsPerPack)) * 100) / 100)}
+          </Row>
+          {editAll ? (
+            <Row label={isBn ? "Mfasoɔ" : "Margin"}>
+              <span className={editing.result.marginPct > 0 ? "font-medium text-em-700" : ""}>{tNum(editing.result.marginPct)}%</span>
+            </Row>
+          ) : null}
+          {editing.product ? (
+            <button onClick={() => itemForEdited(editing.product!.id)} className={`${greenLink} block mt-2 py-2`}>
+              {isBn ? "San fa stock boɔ no" : "Reset to stock prices"}
+            </button>
+          ) : null}
+        </PlainSheet>
+      ) : null}
 
       {/* ---------------- Custom: the days ahead, up to half a year ---------------- */}
       {customOpen && (

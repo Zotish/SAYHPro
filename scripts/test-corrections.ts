@@ -5,7 +5,8 @@
  * balance after every step.
  */
 
-import { fixPurchase, itemOf, purchaseMoney, supplierNamed } from "../src/utils/purchaseFix.ts";
+import { fixPurchase, purchaseMoney, supplierNamed } from "../src/utils/purchaseFix.ts";
+import { lastCost, mixIn, takeDelivery, typedPrice } from "../src/utils/averageCost.ts";
 import { intoBatch, moveBatches, r3, readExpiry, takeFromBatches, typedExpiry, type Batch } from "../src/utils/stock.ts";
 import { buildBalanceSheet, buildCashFlow, buildProfitAndLoss, computeOpeningCapital, type BooksData, type LedgerEntry } from "../src/utils/financialStatements.ts";
 import type { CashAccount, NewPurchase, Product, Purchase, PurchaseItem, Sale, Supplier } from "../src/context/AppContext.tsx";
@@ -23,6 +24,7 @@ function assert(condition: boolean, testName: string, details?: unknown) {
 }
 const near = (a: number | undefined, b: number, by = 0.006) => Math.abs((a ?? NaN) - b) < by;
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+const r6 = (n: number) => Math.round(n * 1e6) / 1e6;
 
 const DAY = "Nov 10, 2026";
 const HOUR = 60 * 60 * 1000;
@@ -46,6 +48,7 @@ class Shop {
   batches: Batch[] = [];
   ledger: LedgerEntry[] = [];
   n = 0;
+  made = 0;
   opening: number;
   cashAtStart = 1500;
   constructor() {
@@ -77,31 +80,14 @@ class Shop {
   buy(p: NewPurchase): Purchase {
     this.tick();
     const total = p.items.reduce((s, i) => s + i.qty * i.cost, 0);
-    const id = `PUR-${1001 + this.purchases.length + ++this.n}`;
-    const got = new Map<number, { qty: number; cost: number }>();
-    let stocked = 0;
-    for (const i of p.items) {
-      const item = itemOf(i, this.products);
-      if (!item) continue;
-      got.set(item.id, { qty: (got.get(item.id)?.qty || 0) + i.qty, cost: i.cost });
-      stocked += i.qty * i.cost;
-      if (i.batchNo || i.expiry) this.batches = intoBatch(this.batches, item.id, i.qty, i.batchNo, i.expiry);
-    }
-    const items = p.items.map(i => {
-      const item = itemOf(i, this.products);
-      return item ? { ...i, productId: item.id, was: item.buyPrice } : i;
-    });
-    let value = 0;
-    this.products = this.products.map(x => {
-      const g = got.get(x.id);
-      if (!g) return x;
-      const stock = r3(x.stock + g.qty);
-      const buyPrice = g.cost > 0 ? g.cost : x.buyPrice;
-      value += stock * buyPrice - Math.max(0, x.stock) * x.buyPrice;
-      return { ...x, stock, buyPrice };
-    });
-    this.post({ kind: "stock_adjust", amount: value - stocked, ref: id });
-    this.post({ kind: "purchase_expensed", amount: total - stocked, ref: id });
+    const id = `PUR-${1001 + ++this.made}`;
+    const came = takeDelivery(p.items, this.products);
+    const items = came.lines;
+    this.products = this.products.map(x => ({ ...x, ...came.shelf.get(x.id) }));
+    for (const l of items) if (l.productId !== undefined && (l.batchNo || l.expiry)) this.batches = intoBatch(this.batches, l.productId, l.qty, l.batchNo, l.expiry);
+    this.post({ kind: "capital_kind", amount: came.gift, ref: id });
+    this.post({ kind: "stock_adjust", amount: came.adjust, ref: id });
+    this.post({ kind: "purchase_expensed", amount: total - came.stocked, ref: id });
     const due = Math.max(0, total - p.paid);
     const record: Purchase = {
       id, supplier: p.supplier, date: p.date, items, itemCount: items.length, total, paid: p.paid, due,
@@ -169,7 +155,7 @@ class Shop {
     this.batches = fix.batches;
     this.suppliers = fix.suppliers;
     this.accounts = fix.accounts;
-    this.purchases = this.purchases.flatMap(p => (p.id !== id ? [p] : fix.record ? [fix.record] : []));
+    this.purchases = this.purchases.flatMap(p => (p.id !== id ? [fix.later.find(x => x.id === p.id) ?? p] : fix.record ? [fix.record] : []));
     fix.posts.forEach(p => this.post(p));
     return fix;
   }
@@ -223,11 +209,11 @@ const buying = (items: PurchaseItem[], paid: number | "all" = "all", more: Parti
 /** Everything the owner sees that a correction has to get right. */
 const seen = (s: Shop) => ({
   stock: s.products.map(p => p.stock),
-  price: s.products.map(p => p.buyPrice),
+  price: s.products.map(p => r6(p.buyPrice)),
   cash: s.accounts.map(a => r2(a.balance)),
   suppliers: s.suppliers.map(x => [x.name, r2(x.totalPurchases), r2(x.paid), r2(x.due)]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
   batches: s.batches.filter(b => b.qty > 0).map(b => [b.productId, b.no, b.expiry || "", b.qty]).sort((a, b) => String(a).localeCompare(String(b))),
-  orders: s.purchases.map(p => [p.supplier, r2(p.total), r2(p.paid), r2(p.due), p.status, p.items.map(i => [i.product, i.qty, i.cost, i.was])]),
+  orders: s.purchases.map(p => [p.supplier, r2(p.total), r2(p.paid), r2(p.due), p.status, p.items.map(i => [i.product, i.qty, i.cost, i.had, r6(i.was ?? -1)])]),
   profit: s.profit(),
   capital: r2(buildBalanceSheet(s.books(), s.now).capital),
   toSuppliers: s.flow().toSuppliers,
@@ -287,8 +273,8 @@ console.log("\n3. Things happened in between");
   const b = new Shop();
   b.buy(right);
   b.sell(2, 6);
-  assert(Math.abs(before - b.profit()) > 1000 && near(a.profit(), b.profit()), "Sold in between at the wrong cost: the profit comes right", [before, a.profit(), b.profit()]);
-  assert(a.item(2).buyPrice === 31 && a.item(2).stock === 24 && a.faults().length === 0, "…and so do stock and price", a.faults());
+  assert(Math.abs(before - b.profit()) > 500 && near(a.profit(), b.profit()), "Sold in between at the wrong cost: the profit comes right", [before, a.profit(), b.profit()]);
+  assert(near(a.item(2).buyPrice, (20 * 30 + 10 * 31) / 30) && a.item(2).stock === 24 && a.faults().length === 0, "…and so do stock and price", [a.item(2), a.faults()]);
 }
 {
   // 10 written down, 4 really came, and more than that is sold
@@ -310,23 +296,71 @@ console.log("\n3. Things happened in between");
   assert(s.purchases[0].paid === 80 && s.purchases[0].paidUpfront === 0 && s.cash() === 1070 && s.faults().length === 0, "Less than was paid later: the rest comes back", [s.purchases[0], s.cash(), s.faults()]);
 }
 {
-  // The same item bought again: the newest purchase decides the price
+  // The same item bought again: the one before it counts in the average too
   const s = new Shop();
   const first = s.buy(buying([{ product: "Rice 5kg", qty: 1, cost: 90 }])).id;
   const second = s.buy(buying([{ product: "Rice 5kg", qty: 1, cost: 95 }])).id;
+  assert(near(s.item(1).buyPrice, 985 / 12) && s.profit() === 0, "10 at 80, 1 at 90, 1 at 95: 82.08 each, and no profit from buying", [s.item(1).buyPrice, s.profit()]);
   s.fix(first, buying([{ product: "Rice 5kg", qty: 1, cost: 88 }]));
-  assert(s.item(1).buyPrice === 95, "An older purchase does not change the price of a newer one", s.item(1).buyPrice);
+  assert(near(s.item(1).buyPrice, 983 / 12, 1e-9) && s.profit() === 0, "The older one put right moves the average as if it had been right at once", s.item(1).buyPrice);
   s.fix(second, null);
-  assert(s.item(1).buyPrice === 90 && s.faults().length === 0, "Deleting the newest one puts the price before it back", [s.item(1).buyPrice, s.faults()]);
+  assert(near(s.item(1).buyPrice, 888 / 11, 1e-9) && s.faults().length === 0 && s.profit() === 0, "The newest one deleted: the average before it is back", [s.item(1).buyPrice, s.faults()]);
+  s.fix(first, null);
+  assert(s.item(1).buyPrice === 80 && s.item(1).stock === 10 && s.profit() === 0 && s.faults().length === 0, "Both gone: all as it was", [s.item(1), s.faults()]);
+}
+for (const [what, right] of [["quantity", { product: "Milo 400g", qty: 10, cost: 32 }], ["cost", { product: "Milo 400g", qty: 100, cost: 23 }]] as const) {
+  // Wrong at first, then bought and sold on for a while
+  const run = (line: PurchaseItem) => {
+    const s = new Shop();
+    const id = s.buy(buying([line], 0)).id;
+    s.sell(2, 4);
+    s.buy(buying([{ product: "Milo 400g", qty: 12, cost: 36 }, { product: "Rice 5kg", qty: 2, cost: 85 }], 0));
+    s.sell(2, 5);
+    s.buy(buying([{ product: "Milo 400g", qty: 6, cost: 34 }], 0));
+    return { s, id };
+  };
+  const a = run({ product: "Milo 400g", qty: 100, cost: 32 });
+  a.s.fix(a.id, buying([right], 0));
+  const b = run(right);
+  assert(same(seen(a.s), seen(b.s)) && a.s.faults().length === 0, `Bought twice more and sold in between: the wrong ${what} leaves no trace`, [seen(a.s), seen(b.s), a.s.faults()]);
+}
+{
+  // A line that was forgotten, with a later purchase of the same item
+  const run = (lines: PurchaseItem[]) => {
+    const s = new Shop();
+    const id = s.buy(buying(lines, 0)).id;
+    s.buy(buying([{ product: "Milo 400g", qty: 12, cost: 36 }], 0));
+    return { s, id };
+  };
+  const both: PurchaseItem[] = [{ product: "Rice 5kg", qty: 1, cost: 85 }, { product: "Milo 400g", qty: 5, cost: 28 }];
+  const a = run(both.slice(0, 1));
+  a.s.fix(a.id, buying(both, 0));
+  assert(same(seen(a.s), seen(run(both).s)) && a.s.faults().length === 0, "An item forgotten, and bought again since", [seen(a.s), seen(run(both).s)]);
+}
+{
+  // Goods came back in between: the average moved a little, and still follows
+  const s = new Shop();
+  s.sell(2, 3);
+  const id = s.buy(buying([{ product: "Milo 400g", qty: 100, cost: 36 }], 0)).id;
+  s.products = s.products.map(p => (p.id === 2 ? { ...p, ...mixIn(p, 3, 30) } : p));
+  s.sales = s.sales.slice(1);
+  s.accounts = s.accounts.map(a => (a.id === "cash" ? { ...a, balance: 1000 } : a));
+  assert(s.faults().length === 0 && near(s.profit(), 0), "Three sold at 30 and brought back after the price went up: no profit from it", [s.faults(), s.profit()]);
+  s.fix(id, buying([{ product: "Milo 400g", qty: 10, cost: 36 }], 0));
+  assert(near(s.item(2).buyPrice, 960 / 30, 0.2) && Math.abs(s.profit()) < 5 && s.faults().length === 0, "…and the purchase can still be put right", [s.item(2), s.profit(), s.faults()]);
 }
 {
   // The price was changed by hand since
   const s = new Shop();
   const id = s.buy(buying([{ product: "Rice 5kg", qty: 1, cost: 90 }])).id;
-  s.post({ kind: "stock_adjust", amount: s.item(1).stock * 3 });
+  s.post({ kind: "opening_adjust", amount: s.item(1).stock * (93 - s.item(1).buyPrice), ref: "1", note: "Buying price changed: Rice 5kg" });
   s.products = s.products.map(p => (p.id === 1 ? { ...p, buyPrice: 93 } : p));
   s.fix(id, buying([{ product: "Rice 5kg", qty: 1, cost: 85 }]));
   assert(s.item(1).buyPrice === 93 && s.faults().length === 0, "A price set by hand since then is kept", [s.item(1).buyPrice, s.faults()]);
+  s.post({ kind: "opening_adjust", amount: s.item(1).stock * (81 - 93), ref: "1", note: "Buying price changed: Rice 5kg" });
+  s.products = s.products.map(p => (p.id === 1 ? { ...p, buyPrice: 81 } : p));
+  s.fix(id, buying([{ product: "Rice 5kg", qty: 1, cost: 95 }]));
+  assert(s.item(1).buyPrice === 81 && s.faults().length === 0, "…also when it is close to the average", [s.item(1).buyPrice, s.faults()]);
 }
 {
   // The item got another name, or is gone
@@ -377,6 +411,30 @@ console.log("\n4. The price check after a correction");
   assert(up.length === 1 && up[0].oldCost === 30 && up[0].newCost === 36, "Compares with the price before the purchase", up);
   assert(s.fix(id, buying([{ product: "Milo 400g", qty: 2, cost: 36 }])).changes.length === 0, "Says nothing when only the quantity changed");
   assert(s.fix(id, buying([{ product: "Milo 400g", qty: 2, cost: 30 }])).changes.length === 0, "…or when the old price is back");
+}
+
+console.log("\n4b. The average cost");
+{
+  const milo = { stock: 10, buyPrice: 30 };
+  assert(near(mixIn(milo, 10, 32).buyPrice, 31, 1e-9) && mixIn(milo, 10, 32).stock === 20 && mixIn(milo, 10, 32).gift === 0, "10 at 30 and 10 at 32 are 20 at 31");
+  assert(mixIn(milo, 7, 30).buyPrice === 30, "At the same price nothing changes");
+  assert(mixIn({ stock: 0, buyPrice: 30 }, 5, 32).buyPrice === 32, "An empty shelf takes the new price");
+  const unknown = mixIn({ stock: 10, buyPrice: 0 }, 5, 32);
+  assert(unknown.buyPrice === 32 && unknown.gift === 320, "Units whose cost nobody knew get it now, and that is not a profit", unknown);
+  const free = mixIn(milo, 2, 0);
+  assert(free.buyPrice === 30 && free.gift === 60, "Goods without a cost keep the price", free);
+  const two = takeDelivery([{ product: "Milo 400g", qty: 10, cost: 32 }, { product: "Milo 400g", qty: 20, cost: 35, batchNo: "B" }], new Shop().products);
+  assert(near(two.shelf.get(2)!.buyPrice, (600 + 320 + 700) / 50, 1e-9) && two.lines[1].had === 30 && near(two.adjust, 0, 1e-9), "Two lines of one item, one after the other", two);
+
+  const s = new Shop();
+  assert(lastCost(s.item(2), s.item(2).buyPrice, s.purchases) === 30, "Never bought: the buying price is the last one");
+  s.buy(buying([{ product: "Milo 400g", qty: 10, cost: 32 }]));
+  assert(near(s.item(2).buyPrice, 920 / 30) && lastCost(s.item(2), s.item(2).buyPrice, s.purchases) === 32, "The next one will cost 32, whatever the average is");
+  assert(lastCost(s.item(2), 33, s.purchases) === 33, "A price typed by hand since counts instead");
+  assert(lastCost({ id: 2, name: "Milo 400g" }, 34, [{ items: [{ product: "milo 400g ", qty: 1, cost: 34, was: 30 }] }]) === 34, "An older record is found by its name");
+  assert(typedPrice(920 / 30) === "30.67" && typedPrice(30) === "30" && typedPrice(0) === "0", "In a form it has two decimals at most", typedPrice(920 / 30));
+  const [again] = [s.buy(buying([{ product: "Milo 400g", qty: 5, cost: 32 }]))];
+  assert(s.fix(again.id, buying([{ product: "Milo 400g", qty: 5, cost: 36 }])).changes[0]?.oldCost === 32, "The price check compares with what it cost the last time, not with the average");
 }
 
 console.log("\n5. What is asked of the account");

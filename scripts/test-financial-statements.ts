@@ -166,16 +166,21 @@ console.log("\n=== 3. VAT ===");
 console.log("\n=== 4. PURCHASES, SUPPLIERS AND STOCK ===");
 {
   const d = openShop();
-  // Buy 20 oil at ₵66 (cost was 60): pay 1,000 now, 320 on credit. The 10 on the shelf are re-priced: +60.
+  // Buy 20 oil at ₵66 (cost was 60): pay 1,000 now, 320 on credit. With the 10 on the shelf that is ₵64 each.
   d.purchases.push({ date: "Dec 9, 2026", paid: 1000, paidUpfront: 1000 });
-  d.products[0] = { stock: 30, buyPrice: 66 };
+  d.products[0] = { stock: 30, buyPrice: 64 };
   acct(d, "cash").balance -= 1000;
   d.suppliers[0].due += 320;
-  d.ledger.push(entry("stock_adjust", 60, dec(9), { note: "Buying price changed" }));
   let bs = checkBalanced(d, "Purchase at a new cost");
-  assert(bs.stock === 30 * 66 + 200 && bs.payables === 520 && bs.cash === 500, "Stock 2,180, payables 520, cash 500");
+  assert(bs.stock === 30 * 64 + 200 && bs.payables === 520 && bs.cash === 500, "Stock 2,120, payables 520, cash 500");
   let pl = buildProfitAndLoss(d, null, NOW);
-  assert(pl.stockLosses === -60 && pl.netProfit === 60, "Re-pricing stock in hand is a ₵60 gain in cost of sales");
+  assert(pl.stockLosses === 0 && pl.netProfit === 0, "Buying at another price is no profit and no loss");
+
+  // The owner sees that it was ₵66 all along and types it on the item
+  d.products[0].buyPrice = 66;
+  d.ledger.push(entry("opening_adjust", 60, dec(9), { note: "Buying price changed" }));
+  bs = checkBalanced(d, "Buying price typed by hand");
+  assert(buildProfitAndLoss(d, null, NOW).netProfit === 0 && bs.capitalIn === 60, "A price typed by hand is no profit either");
 
   // Pay the supplier ₵300 later
   d.suppliers[0].due -= 300;
@@ -190,13 +195,13 @@ console.log("\n=== 4. PURCHASES, SUPPLIERS AND STOCK ===");
   d.ledger.push(entry("stock_adjust", -15, dec(14), { note: "Damaged" }));
   bs = checkBalanced(d, "Stock written off");
   pl = buildProfitAndLoss(d, null, NOW);
-  assert(pl.stockLosses === -45 && pl.costOfSales === -45, "Net stock adjustments: +60 − 15 = 45 gain");
+  assert(pl.stockLosses === 15 && pl.costOfSales === 15, "Damaged goods are a cost of ₵15");
 
   // Owner adds 5 salt without a purchase: capital in kind, not profit
   d.products[1].stock += 5;
   d.ledger.push(entry("capital_kind", 25, dec(14), { note: "Stock added without a purchase" }));
   bs = checkBalanced(d, "Stock added without a purchase");
-  assert(bs.capitalIn === 25 && buildProfitAndLoss(d, null, NOW).netProfit === 45, "Added stock raises capital, not profit");
+  assert(bs.capitalIn === 85 && buildProfitAndLoss(d, null, NOW).netProfit === -15, "Added stock raises capital, not profit");
 
   // Goods bought that are not on the stock list are a cost straight away
   d.purchases.push({ date: "Dec 15, 2026", paid: 40, paidUpfront: 40 });
@@ -209,7 +214,7 @@ console.log("\n=== 4. PURCHASES, SUPPLIERS AND STOCK ===");
   d.suppliers.push({ due: 150 });
   d.ledger.push(entry("opening_adjust", -150, dec(15), { note: "Old supplier debt" }));
   bs = checkBalanced(d, "Old supplier debt brought in");
-  assert(bs.capitalIn === 25 - 150, "Old debt counts against capital, not profit");
+  assert(bs.capitalIn === 85 - 150, "Old debt counts against capital, not profit");
 }
 
 console.log("\n=== 5. EXPENSES: PAID, UNPAID, PERSONAL ===");

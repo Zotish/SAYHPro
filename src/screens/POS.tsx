@@ -1,15 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  Search, Plus, Minus, Trash2, CheckCircle, X, Barcode,
-  User, CreditCard, Banknote, Smartphone, Receipt, ChevronDown, RefreshCw, ShoppingCart, ArrowRight, ArrowLeft,
-  Tag, Calculator, Edit3, Wallet
+  ArrowLeft, Banknote, Barcode, ChevronRight, CreditCard, Plus, Printer, Receipt, Search, Smartphone, Tag, Wallet, X,
 } from "lucide-react";
-import { useApp, Product, CartItem, cleanProductName, cleanProductNameBn } from "../context/AppContext";
-import { toast } from "../components/Toast";
-import ProductThumb from "../components/ProductThumb";
+import { useApp, type CartItem, type Product, type Sale, cleanProductName, cleanProductNameBn } from "../context/AppContext";
+import { clearToast, toast } from "../components/Toast";
 import BarcodeScanner from "../components/BarcodeScanner";
-import { matchBarcode } from "../utils/productRecognition";
+import { ListRow, Thumb, plain } from "../components/PlainPage";
+import PlainSheet, {
+  AmountInput, Field, Hero, Icons, Line, NumberLine, Part, Row, Stepper, Tap, canType, greenLink, mainButton, rawAmount, withCommas,
+} from "../components/SheetKit";
 import { WALK_IN, keepCart, readCart } from "../utils/cart";
+import { priceCuts } from "../utils/erpCalculations";
+import { phoneFits } from "../utils/phoneCheck";
+import { matchBarcode } from "../utils/productRecognition";
+import { itemsToSell } from "../utils/resell";
+import { wholeLeft } from "../utils/stock";
 
 interface POSProps {
   lang: "en" | "bn";
@@ -18,16 +23,159 @@ interface POSProps {
 }
 
 const paymentMethods = [
-  { id: "cash" as const, label: "Cash", labelBn: "Sika Pɔtee", icon: Banknote, color: "bg-em-50 text-ink border-em-300" },
-  { id: "bkash" as const, label: "MTN MoMo", labelBn: "MTN MoMo", icon: Smartphone, color: "bg-amber-50 text-amber-900 border-amber-300" },
-  { id: "nagad" as const, label: "Telecel Cash", labelBn: "Telecel Cash", icon: Smartphone, color: "bg-red-50 text-red-800 border-red-300" },
-  { id: "card" as const, label: "Card / GhQR", labelBn: "Card / GhQR", icon: CreditCard, color: "bg-nv-50 text-ink border-nv-300" },
-  { id: "due" as const, label: "Credit / Due", labelBn: "Aka (Credit)", icon: Receipt, color: "bg-red-50 text-ink border-red-300" },
+  { id: "cash" as const, label: "Cash", labelBn: "Sika Pɔtee", icon: Banknote },
+  { id: "bkash" as const, label: "MTN MoMo", labelBn: "MTN MoMo", icon: Smartphone },
+  { id: "nagad" as const, label: "Telecel Cash", labelBn: "Telecel Cash", icon: Smartphone },
+  { id: "card" as const, label: "Card / GhQR", labelBn: "Card / GhQR", icon: CreditCard },
+  { id: "due" as const, label: "Credit / Due", labelBn: "Aka (Credit)", icon: Receipt },
 ];
 
+const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+interface TillItemProps {
+  item: Product;
+  /** Its line in the cart, if it is there already. */
+  line?: CartItem;
+  isBn: boolean;
+  /** Back to the cart it was opened from. */
+  onBack?: () => void;
+  onClose: () => void;
+  onSave: (line: CartItem) => void;
+  onRemove: () => void;
+}
+
+/** One item on its way into the cart, or changed there: the price agreed, how many, and what is given free with it. */
+function TillItem({ item, line, isBn, onBack, onClose, onSave, onRemove }: TillItemProps) {
+  const { can, tNum, formatTaka } = useApp();
+  const list = item.sellPrice;
+  const [price, setPrice] = useState(line?.price === 0 ? "0" : rawAmount(line?.price ?? list));
+  const [qty, setQty] = useState(String(line?.qty ?? 1));
+  const [free, setFree] = useState(String(line?.freeQty || 0));
+
+  const service = item.type === "service";
+  const left = wholeLeft(item);
+  // Left empty, the list price stands there in grey, and that is what it is sold for
+  const agreed = price === "" ? list : Number(price);
+  const n = Number(qty) || 0;
+  const extra = service ? 0 : Math.max(0, Math.min(Number(free) || 0, left - n));
+  const full = cents(list * n);
+  const total = cents(agreed * n);
+  const under = priceCuts({ items: [{ name: item.name, qty: n, price: agreed, originalPrice: list, buyPrice: item.buyPrice, freeQty: extra }] }).underCost;
+  const blocked = under > 0.004 && !can("prices");
+
+  const save = () =>
+    onSave({
+      id: item.id,
+      name: cleanProductName(item.name),
+      nameBn: cleanProductNameBn(item.nameBn),
+      originalPrice: list,
+      price: agreed,
+      buyPrice: item.buyPrice,
+      qty: n,
+      discount: Math.max(0, cents(full - total)),
+      freeQty: extra,
+      freeItemValue: list,
+      image: item.image,
+    });
+
+  const cell = "min-w-0 pt-1 pb-2.5 border-b border-nv-100";
+  return (
+    <PlainSheet
+      isBn={isBn}
+      page={`item-${item.id}`}
+      onClose={onClose}
+      onBack={onBack}
+      title={
+        <span className="flex items-center gap-3">
+          <Thumb src={item.image} />
+          <span className="min-w-0">
+            <span className="block truncate text-base leading-5">{isBn ? cleanProductNameBn(item.nameBn) : cleanProductName(item.name)}</span>
+            <span className="num block text-[13px] leading-[18px] font-normal text-ink/55">
+              {service ? (isBn ? "Adwuma" : "Service") : `${tNum(left)} ${isBn ? "aka" : "left"}`}
+            </span>
+          </span>
+        </span>
+      }
+      footer={
+        <div className="flex gap-2.5">
+          {line ? (
+            <button type="button" onClick={onRemove} className={plain.side}>
+              {isBn ? "Yi fi hɔ" : "Remove"}
+            </button>
+          ) : null}
+          <button type="button" onClick={save} disabled={n < 1 || blocked} className={`${mainButton} flex-1`}>
+            {line ? (isBn ? "Sesa" : "Update") : isBn ? "Fa gu kɛntɛn mu" : "Add to cart"} · {formatTaka(total)}
+          </button>
+        </div>
+      }
+    >
+      <div className="grid grid-cols-2 gap-5">
+        <div className={cell}>
+          <div className="text-[13px] text-ink/55 truncate">{isBn ? "Boɔ Pɔtee" : "Original price"}</div>
+          <div className="num mt-1 text-lg leading-6 text-ink truncate">{formatTaka(list)}</div>
+        </div>
+        <label className={`${cell} block cursor-text focus-within:border-em-700 focus-within:shadow-[0_1px_0_0_var(--color-em-700)]`}>
+          <span className="block text-[13px] text-ink/55 truncate">{isBn ? "Nkitahodie Boɔ" : "Bargaining price"}</span>
+          <span className="block mt-1 text-lg leading-6 font-medium">
+            <AmountInput value={price} onChange={setPrice} name={isBn ? "Nkitahodie Boɔ" : "Bargaining price"} placeholder={rawAmount(list) || "0"} autoFocus={canType()} />
+          </span>
+        </label>
+      </div>
+      {under > 0.004 ? (
+        <p role="alert" className="num pt-2.5 text-[13px] font-medium text-ink">
+          {blocked
+            ? isBn ? "Ɛba tɔ boɔ ase. Bisa owura no." : "Below cost. Ask the owner."
+            : isBn ? `${formatTaka(under)} wɔ tɔ boɔ ase` : `${formatTaka(under)} below cost`}
+        </p>
+      ) : null}
+
+      <Line label={isBn ? "Dodow" : "Amount"}>
+        <span className="flex items-center flex-shrink-0">
+          <button type="button" onClick={() => setQty("1")} className={`${greenLink} h-9 px-2`}>
+            Min
+          </button>
+          <Stepper value={qty} onChange={setQty} name={isBn ? "Dodow" : "Amount"} min={1} max={left} autoFocus={false} />
+          {service ? null : (
+            <button type="button" onClick={() => setQty(String(left))} className={`${greenLink} num h-9 pl-4`}>
+              Max {tNum(left)}
+            </button>
+          )}
+        </span>
+      </Line>
+      {service ? null : (
+        <Line
+          label={
+            <>
+              {isBn ? "Nnoɔma Kwa" : "Bonus units"}
+              {extra > 0 ? <span className="num"> · {formatTaka(cents(extra * list))}</span> : null}
+            </>
+          }
+          end={full === total}
+        >
+          <Stepper value={String(extra)} onChange={setFree} name={isBn ? "Nnoɔma Kwa" : "Bonus units"} max={Math.max(0, left - n)} />
+        </Line>
+      )}
+      {full === total ? null : (
+        <>
+          <Row label={isBn ? "Boɔ Pɔtee Nyinaa" : "Original total"}>{formatTaka(full)}</Row>
+          <Row label={full > total ? (isBn ? "Wɔate so" : "Haggled off") : isBn ? "Wɔde aka ho" : "Over the price"}>
+            {full > total ? "−" : "+"}
+            {formatTaka(cents(Math.abs(full - total)))}
+          </Row>
+          <Row label={isBn ? "Nea Ɛbɛka Nyinaa" : "Final total"} sum end>
+            {formatTaka(total)}
+          </Row>
+        </>
+      )}
+    </PlainSheet>
+  );
+}
+
 export default function POS({ lang, setScreen, onBack }: POSProps) {
-  const { products, customers, completeSale, setCurrentInvoice, addCustomer, tNum, formatTaka } = useApp();
+  const { products: shelf, resellProducts, customers, completeSale, setCurrentInvoice, addCustomer, can, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
+  // The shop's own goods, and the wholesale ones it put in "My store"
+  const products = useMemo(() => itemsToSell(shelf, resellProducts), [shelf, resellProducts]);
 
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
@@ -44,30 +192,28 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
     [cart, selectedCustomer, customerPhone, discount, paymentMethod, cashGiven]
   );
 
-  // Modals
-  const [showAddCustomerModal, setShowAddCustomerModal] = useState(false);
+  // Popups
+  const [adding, setAdding] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [showBarcodeScanner, setShowBarcodeScanner] = useState(false);
-  const [showSaleCompletedModal, setShowSaleCompletedModal] = useState(false);
-  const [completedSaleData, setCompletedSaleData] = useState<any>(null);
+  const [done, setDone] = useState<Sale | null>(null);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  /** The item its price and amount are asked of. */
+  const [itemId, setItemId] = useState<number | null>(null);
+  const item = products.find(p => p.id === itemId);
 
-  // Bargaining & Quantity Flow Structure State (photoclick -> price -> amount/quantity -> predicted vs barg total -> income)
-  const [bargainModalOpen, setBargainModalOpen] = useState(false);
-  const [bargainingProduct, setBargainingProduct] = useState<Product | null>(null);
-  const [bargainOriginalPrice, setBargainOriginalPrice] = useState<number>(0);
-  const [bargainPriceInput, setBargainPriceInput] = useState<string>("");
-  const [bargainQty, setBargainQty] = useState<number>(1);
-  const [bargainFreeQty, setBargainFreeQty] = useState<number>(0);
-  const [isEditingExistingCart, setIsEditingExistingCart] = useState<boolean>(false);
-
-  // New Customer Form
+  // New customer
   const [newCustName, setNewCustName] = useState("");
   const [newCustPhone, setNewCustPhone] = useState("");
 
+  // Nothing left in it: the cart closes, and does not open by itself with the next item
+  useEffect(() => {
+    if (!cart.length) setMobileCartOpen(false);
+  }, [cart.length]);
+
   const categories = ["All", ...Array.from(new Set(products.map(p => p.category)))];
 
-  const filteredProducts = products.filter(p => {
-    const matchesCat = selectedCategory === "All" || p.category === selectedCategory;
+  const found = products.filter(p => {
     const cleanName = cleanProductName(p.name).toLowerCase();
     const cleanNameBn = cleanProductNameBn(p.nameBn);
     const searchLower = search.toLowerCase();
@@ -77,8 +223,9 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
       p.nameBn.includes(search) ||
       cleanNameBn.includes(search) ||
       p.sku.toLowerCase().includes(searchLower);
-    return matchesCat && matchesSearch;
+    return matchesSearch;
   });
+  const filteredProducts = found.filter(p => selectedCategory === "All" || p.category === selectedCategory);
 
   // Barcode scan → find the item by barcode or SKU and add one to the cart
   const handleScan = (code: string): { ok: boolean; text: string } => {
@@ -86,225 +233,120 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
     if (!match) return { ok: false, text: `${isBn ? "Yɛanhu" : "Not found"} ${code}` };
     const p = match.product;
     const name = isBn ? cleanProductNameBn(p.nameBn) : cleanProductName(p.name);
-    if (p.type !== "service" && p.stock <= 0) return { ok: false, text: `${isBn ? "Akorae asa" : "Out of stock"}: ${name}` };
+    if (wholeLeft(p) <= 0) return { ok: false, text: `${isBn ? "Akorae asa" : "Out of stock"}: ${name}` };
     const inCart = cart.find(i => i.id === p.id);
-    if (inCart && p.type !== "service" && inCart.qty + (inCart.freeQty || 0) >= p.stock)
+    if (inCart && inCart.qty + (inCart.freeQty || 0) >= wholeLeft(p))
       return { ok: false, text: `${isBn ? "Akorae nyinaa" : "Stock limit"}: ${name}` };
     addToCart(p);
     return { ok: true, text: inCart ? `${name} × ${inCart.qty + 1}` : name };
   };
 
-  // Flow structure: photoclick -> open modal with original price & bargaining price & quantity
-  const openBargainModal = (product: Product, existingItem?: CartItem) => {
-    if (product.type !== "service" && product.stock <= 0) {
-      toast({
-        type: "error",
-        title: isBn ? "Akorae Asa!" : "Out of Stock!",
-        message: `${cleanProductName(product.name)} is currently out of stock.`,
-      });
+  // Tapping an item asks its price and amount
+  const openItem = (product: Product) => {
+    if (wholeLeft(product) <= 0) {
+      toast({ type: "error", lead: cleanProductName(product.name), title: isBn ? "asa" : "is out of stock" });
       return;
     }
-
-    setBargainingProduct(product);
-    setBargainOriginalPrice(product.sellPrice);
-
-    if (existingItem) {
-      setBargainPriceInput(existingItem.price.toString());
-      setBargainQty(existingItem.qty);
-      setBargainFreeQty(existingItem.freeQty || 0);
-      setIsEditingExistingCart(true);
-    } else {
-      const inCart = cart.find(c => c.id === product.id);
-      if (inCart) {
-        setBargainPriceInput(inCart.price.toString());
-        setBargainQty(inCart.qty);
-        setBargainFreeQty(inCart.freeQty || 0);
-        setIsEditingExistingCart(true);
-      } else {
-        setBargainPriceInput(product.sellPrice.toString());
-        setBargainQty(1);
-        setBargainFreeQty(0);
-        setIsEditingExistingCart(false);
-      }
-    }
-    setBargainModalOpen(true);
+    setItemId(product.id);
   };
 
-  const handleConfirmBargain = () => {
-    if (!bargainingProduct) return;
-    const isService = bargainingProduct.type === "service";
-    const qty = Math.max(1, isService ? bargainQty : Math.min(bargainingProduct.stock, bargainQty));
-    const freeQty = isService ? 0 : Math.max(0, Math.min(bargainFreeQty, bargainingProduct.stock - qty));
-    const parsedPrice = bargainPriceInput === "" ? 0 : parseFloat(bargainPriceInput);
-    const unitPrice = isNaN(parsedPrice) || parsedPrice < 0 ? bargainingProduct.sellPrice : parsedPrice;
+  const saveLine = (line: CartItem) => {
+    const known = cart.some(i => i.id === line.id);
+    setCart(prev => (prev.some(i => i.id === line.id) ? prev.map(i => (i.id === line.id ? line : i)) : [...prev, line]));
+    setItemId(null);
+    toast({ type: "success", lead: isBn ? line.nameBn : line.name, title: known ? (isBn ? "asesa" : "updated") : isBn ? "wɔ kɛntɛn no mu" : "added" });
+  };
 
-    setCart(prev => {
-      const existingIdx = prev.findIndex(item => item.id === bargainingProduct.id);
-      const updatedItem: CartItem = {
-        id: bargainingProduct.id,
-        name: cleanProductName(bargainingProduct.name),
-        nameBn: cleanProductNameBn(bargainingProduct.nameBn),
-        originalPrice: bargainingProduct.sellPrice,
-        price: unitPrice,
-        buyPrice: bargainingProduct.buyPrice,
-        qty,
-        discount: Math.max(0, bargainingProduct.sellPrice - unitPrice) * qty,
-        freeQty,
-        freeItemValue: bargainingProduct.sellPrice,
-        image: bargainingProduct.image,
-      };
-
-      if (existingIdx >= 0) {
-        const nextCart = [...prev];
-        nextCart[existingIdx] = updatedItem;
-        return nextCart;
-      }
-      return [...prev, updatedItem];
-    });
-
-    setBargainModalOpen(false);
+  const removeLine = (line: CartItem) => {
+    const before = cart;
+    setCart(before.filter(i => i.id !== line.id));
+    setItemId(null);
     toast({
-      type: "success",
-      title: isBn ? "Wɔde Nnoɔma Gu Kɛntɛn Mu" : "Cart Updated",
-      message: `${cleanProductName(bargainingProduct.name)}: ${qty} pcs @ ₵${unitPrice}`,
+      type: "info",
+      lead: isBn ? line.nameBn : line.name,
+      title: isBn ? "afi hɔ" : "removed",
+      undo: () => setCart(before),
+      undone: "Put back",
     });
   };
 
-  const addToCart = (product: Product) => {
-    if (product.type !== "service" && product.stock <= 0) {
-      toast({
-        type: "error",
-        title: isBn ? "Akorae Asa!" : "Out of Stock!",
-        message: `${cleanProductName(product.name)} is currently out of stock.`,
-      });
-      return;
-    }
-
-    setCart(prev => {
-      const existing = prev.find(item => item.id === product.id);
-      if (existing) {
-        if (product.type !== "service" && existing.qty + (existing.freeQty || 0) >= product.stock) {
-          toast({
-            type: "warning",
-            title: isBn ? "Akorae Boro So" : "Stock Limit Reached",
-            message: `Only ${product.stock} pcs available.`,
-          });
-          return prev;
-        }
-        return prev.map(item =>
-          item.id === product.id ? { ...item, qty: item.qty + 1 } : item
-        );
-      }
-      return [
-        ...prev,
-        {
-          id: product.id,
-          name: cleanProductName(product.name),
-          nameBn: cleanProductNameBn(product.nameBn),
-          originalPrice: product.sellPrice,
-          price: product.sellPrice,
-          buyPrice: product.buyPrice,
-          qty: 1,
-          discount: 0,
-          image: product.image,
-        },
-      ];
-    });
-  };
-
-  const updateQuantity = (id: number, delta: number) => {
-    const prod = products.find(p => p.id === id);
+  /** One more of a scanned item. */
+  const addToCart = (product: Product) =>
     setCart(prev =>
-      prev
-        .map(item => {
-          if (item.id === id) {
-            const newQty = item.qty + delta;
-            if (prod && prod.type !== "service" && newQty + (item.freeQty || 0) > prod.stock) {
-              toast({
-                type: "warning",
-                title: isBn ? "Akorae Gyinabea" : "Stock Limit",
-                message: `Max ${prod.stock} pcs in stock`,
-              });
-              return item;
-            }
-            if (newQty <= 0) return null;
-            const orig = item.originalPrice ?? item.price;
-            return {
-              ...item,
-              qty: newQty,
-              discount: Math.max(0, orig - item.price) * newQty,
-            };
-          }
-          return item;
-        })
-        .filter((item): item is CartItem => item !== null)
+      prev.some(i => i.id === product.id)
+        ? prev.map(i => (i.id === product.id ? { ...i, qty: i.qty + 1, discount: cents(Math.max(0, (i.originalPrice ?? i.price) - i.price) * (i.qty + 1)) } : i))
+        : [
+            ...prev,
+            {
+              id: product.id,
+              name: cleanProductName(product.name),
+              nameBn: cleanProductNameBn(product.nameBn),
+              originalPrice: product.sellPrice,
+              price: product.sellPrice,
+              buyPrice: product.buyPrice,
+              qty: 1,
+              discount: 0,
+              image: product.image,
+            },
+          ]
     );
-  };
 
   // Math Flow Calculations:
   // predictedSubtotal = original price * amount/quantity
   // subtotal = total sell in bargain (bargaining price * amount/quantity)
   // bargainSavings = predicted sell total - total sell in bargain
-  const predictedSubtotal = cart.reduce((sum, item) => sum + (item.originalPrice ?? item.price) * item.qty, 0);
-  const subtotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+  const predictedSubtotal = cents(cart.reduce((sum, item) => sum + (item.originalPrice ?? item.price) * item.qty, 0));
+  const subtotal = cents(cart.reduce((sum, item) => sum + item.price * item.qty, 0));
   const totalNonCashDiscountValue = cart.reduce((sum, item) => sum + (item.freeQty || 0) * (item.freeItemValue || item.originalPrice || item.price), 0);
   const totalFreeUnits = cart.reduce((sum, item) => sum + (item.freeQty || 0), 0);
-  const bargainSavings = Math.max(0, predictedSubtotal - subtotal);
-  const bargainExtra = Math.max(0, subtotal - predictedSubtotal);
-  const grandTotal = Math.max(0, subtotal - discount);
+  const bargainSavings = cents(Math.max(0, predictedSubtotal - subtotal));
+  const bargainExtra = cents(Math.max(0, subtotal - predictedSubtotal));
+  const grandTotal = cents(Math.max(0, subtotal - discount));
+  // What the goods had cost and this sale does not bring back, on one line or on the bill as a whole
+  const under = priceCuts({ items: cart, discount }).underCost;
   const cashNum = Math.max(0, parseFloat(cashGiven) || 0);
-  const change = paymentMethod === "cash" && cashNum >= grandTotal ? cashNum - grandTotal : 0;
+  const change = paymentMethod === "cash" && cashNum >= grandTotal ? cents(cashNum - grandTotal) : 0;
   const isDue = paymentMethod === "due";
   // Less cash than the total: the rest is owed
   const isShort = paymentMethod === "cash" && cashGiven !== "" && cashNum < grandTotal;
   const owed = isDue ? grandTotal : isShort ? Math.round((grandTotal - cashNum) * 100) / 100 : 0;
 
-  // Somebody without a name comes first in the list
-  const walkIn = customers.find(c => c.name === WALK_IN);
-  const customerOptions = [walkIn || { id: 0, name: WALK_IN, due: 0 }, ...customers.filter(c => c !== walkIn)].map(c => (
-    <option key={c.id} value={c.name}>
-      {c.name} {c.due > 0 ? `(Due: ₵${tNum(c.due)})` : ""}
-    </option>
-  ));
-  const chooseCustomer = (name: string) => {
-    setSelectedCustomer(name);
-    setCustomerPhone(customers.find(c => c.name === name)?.phone || "");
-  };
-
-  const handleCreateCustomer = (e: React.FormEvent) => {
-    e.preventDefault();
-    const name = newCustName.trim();
-    const phone = newCustPhone.trim();
-    if (!name || !phone) return;
-
-    addCustomer({
-      name,
-      nameBn: name,
-      phone,
-      due: 0,
-      status: "new",
-    });
-
+  const chooseCustomer = (name: string, phone = "") => {
     setSelectedCustomer(name);
     setCustomerPhone(phone);
-    setShowAddCustomerModal(false);
-    setNewCustName("");
+  };
+
+  const newCustomer = (name = "") => {
+    setNewCustName(name);
     setNewCustPhone("");
+    setPicking(false);
+    setAdding(true);
+  };
+
+  const saveCustomer = () => {
+    const name = newCustName.trim();
+    const phone = newCustPhone.trim();
+    if (!name || !phoneFits(phone, isBn, true)) return;
+    // Sales find their customer by name, so no two may share one
+    if (customers.some(c => c.name.toLowerCase() === name.toLowerCase())) {
+      toast({ type: "warning", lead: name, title: isBn ? "wɔ hɔ dada" : "is already listed" });
+      return;
+    }
+    addCustomer({ name, nameBn: name, phone, due: 0, status: "new" });
+    chooseCustomer(name, phone);
+    setAdding(false);
   };
 
   const handleCheckout = () => {
-    if (cart.length === 0) {
-      toast({
-        type: "warning",
-        title: isBn ? "Kɛntɛn No Da Mpan!" : "Cart is empty!",
-        message: "Please add products to cart before checkout.",
-      });
-      return;
-    }
+    if (cart.length === 0) return;
 
     // Nobody can be asked for money later without a name
     if (owed > 0 && selectedCustomer === WALK_IN) {
       toast({ type: "warning", title: isBn ? `Paw deɛ ɔde ka ${formatTaka(owed)}` : `Choose who owes ${formatTaka(owed)}` });
+      return;
+    }
+    if (under > 0.004 && !can("prices")) {
+      toast({ type: "warning", title: isBn ? "Ɛba tɔ boɔ ase. Bisa owura no" : "Below cost. Ask the owner" });
       return;
     }
 
@@ -322,7 +364,7 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
       freeItemValue: item.freeItemValue || item.originalPrice || item.price,
     }));
 
-    const saleResult = completeSale({
+    const sale = completeSale({
       customer: selectedCustomer,
       customerPhone,
       items: saleItems,
@@ -339,10 +381,9 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
       paymentMethod: owed >= grandTotal && owed > 0 ? "due" : paymentMethod,
       cashGiven: paymentMethod === "cash" && cashNum > 0 ? cashNum : grandTotal,
       change,
-    });
+    }, { quiet: true });
 
-    setCompletedSaleData(saleResult);
-    setShowSaleCompletedModal(true);
+    setDone(sale);
     setCart([]);
     setDiscount(0);
     setCashGiven("");
@@ -350,6 +391,112 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
     setPaymentMethod("cash");
     setMobileCartOpen(false);
   };
+
+  const count = cart.reduce((sum, i) => sum + i.qty, 0);
+
+  const clearSearch = search ? (
+    <button
+      type="button"
+      onClick={() => setSearch("")}
+      aria-label={isBn ? "Pepa" : "Clear search"}
+      className="absolute right-0 inset-y-0 w-10 flex items-center justify-center text-ink/55 cursor-pointer"
+    >
+      <X size={16} />
+    </button>
+  ) : null;
+
+  const lines = cart.map(i => (
+    <ListRow
+      key={i.id}
+      tight
+      pic={<Thumb src={i.image} />}
+      name={isBn ? cleanProductNameBn(i.nameBn) : cleanProductName(i.name)}
+      sub={`${tNum(i.qty)} × ${formatTaka(i.price)}${i.freeQty ? ` · +${tNum(i.freeQty)} ${isBn ? "kwa" : "free"}` : ""}`}
+      value={formatTaka(cents(i.price * i.qty))}
+      onClick={() => {
+        const p = products.find(x => x.id === i.id);
+        if (p) openItem(p);
+      }}
+    />
+  ));
+
+  const customerLine = (
+    <div className="flex items-center border-b border-nv-100">
+      <button type="button" onClick={() => setPicking(true)} className="flex-1 min-w-0 h-[52px] flex items-center justify-between gap-4 text-[15px] text-ink text-left cursor-pointer">
+        <span className="text-ink/55 flex-shrink-0">{isBn ? "Otɔfoɔ" : "Customer"}</span>
+        <span className="flex items-center gap-1.5 min-w-0">
+          <span className="truncate">{selectedCustomer}</span>
+          <ChevronRight size={16} strokeWidth={1.8} className="text-ink/35 flex-shrink-0" aria-hidden />
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={() => newCustomer()}
+        aria-label={isBn ? "Otɔfoɔ foforɔ" : "New customer"}
+        className="w-11 h-11 -mr-3 flex items-center justify-center text-em-700 flex-shrink-0 cursor-pointer"
+      >
+        <Plus size={20} strokeWidth={1.8} />
+      </button>
+    </div>
+  );
+
+  // One line at its own price adds up by itself
+  const sums = (
+    <>
+      {cart.length > 1 || bargainSavings || bargainExtra ? <Row label={isBn ? "Nyinaa Nketewa" : "Subtotal"}>{formatTaka(predictedSubtotal)}</Row> : null}
+      {bargainSavings > 0 ? <Row label={isBn ? "Wɔate so" : "Haggled off"}>−{formatTaka(bargainSavings)}</Row> : null}
+      {bargainExtra > 0 ? <Row label={isBn ? "Wɔde aka ho" : "Over the price"}>+{formatTaka(bargainExtra)}</Row> : null}
+      {totalNonCashDiscountValue > 0 ? (
+        <Row label={`${isBn ? "Nneɛma kwa" : "Free extras"} (${tNum(totalFreeUnits)}) · ${isBn ? "ɛnka ka no ho" : "not charged"}`}>{formatTaka(cents(totalNonCashDiscountValue))}</Row>
+      ) : null}
+      <NumberLine
+        label={`${isBn ? "Sika teɛ" : "Cash discount"}${discount > 0 && subtotal > 0 ? ` · ${((discount / subtotal) * 100).toFixed(1)}%` : ""}`}
+        money
+        value={discount}
+        onChange={n => setDiscount(Math.min(subtotal, n))}
+      />
+      {under > 0.004 && can("prices") ? <Row label={isBn ? "Tɔ boɔ ase" : "Below cost"}>{formatTaka(under)}</Row> : null}
+    </>
+  );
+
+  const paying = (
+    <>
+      <Part>{isBn ? "Akatua" : "Payment"}</Part>
+      <Icons
+        items={paymentMethods.map(m => ({ id: m.id, label: isBn ? m.labelBn : m.label, icon: m.icon }))}
+        value={paymentMethod}
+        onPick={id => setPaymentMethod(id as typeof paymentMethod)}
+      />
+      {paymentMethod === "cash" ? (
+        <>
+          <Field
+            label={isBn ? "Sika a wɔagye" : "Cash received"}
+            money
+            value={cashGiven}
+            onChange={setCashGiven}
+            placeholder={withCommas(rawAmount(grandTotal)) || "0"}
+            end={!change && !isShort}
+          />
+          {change > 0 || isShort ? (
+            <Row label={isShort ? (isBn ? "Aka" : "Left to pay") : isBn ? "Nsesaeɛ" : "Change"} sum end>
+              {formatTaka(isShort ? owed : change)}
+            </Row>
+          ) : null}
+        </>
+      ) : null}
+    </>
+  );
+
+  const totalLine = (
+    <Row label={isBn ? "Ne Nyinaa" : "Total"} sum end>
+      {formatTaka(grandTotal)}
+    </Row>
+  );
+  const finish = (
+    <button type="button" onClick={handleCheckout} disabled={!cart.length} className={mainButton}>
+      {isBn ? "Wie tɔn no" : "Complete sale"}
+    </button>
+  );
 
   return (
     <div className="p-2.5 sm:p-6 pb-0 lg:pb-8 flex flex-col lg:flex-row gap-2 sm:gap-5 h-full lg:h-[calc(100vh-4.5rem)] overflow-hidden">
@@ -370,9 +517,10 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
             type="text"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder={isBn ? "Hwehwɛ nnoɔma din anaa SKU..." : "Search products by name or SKU..."}
-            className="w-full h-10 pl-9 pr-3 text-xs bg-white border border-nv-200 rounded-xl focus:border-em-500 focus:outline-none shadow-2xs transition-fast"
+            placeholder={isBn ? "Hwehwɛ nnoɔma" : "Search products"}
+            className="w-full h-10 pl-9 pr-10 text-xs bg-white border border-nv-200 rounded-xl focus:border-em-500 focus:outline-none shadow-2xs transition-fast"
           />
+          {clearSearch}
         </div>
         <button
           onClick={() => setShowBarcodeScanner(true)}
@@ -394,9 +542,10 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
               type="text"
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder={isBn ? "Hwehwɛ nnoɔma din anaa SKU..." : "Search products by name or SKU..."}
-              className="w-full pl-10 pr-3 py-2 sm:py-2.5 text-xs sm:text-sm bg-nv-50 border border-nv-200 rounded-xl focus:border-em-500 transition-fast"
+              placeholder={isBn ? "Hwehwɛ nnoɔma" : "Search products"}
+              className="w-full pl-10 pr-10 py-2 sm:py-2.5 text-xs sm:text-sm bg-nv-50 border border-nv-200 rounded-xl focus:border-em-500 transition-fast"
             />
+            {clearSearch}
           </div>
           <button
             onClick={() => setShowBarcodeScanner(true)}
@@ -432,12 +581,12 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
             {filteredProducts.map(p => {
               const inCart = cart.find(c => c.id === p.id);
               const isService = p.type === "service";
-              const isOutOfStock = !isService && p.stock <= 0;
+              const isOutOfStock = wholeLeft(p) <= 0;
 
               return (
                 <button
                   key={p.id}
-                  onClick={() => openBargainModal(p)}
+                  onClick={() => openItem(p)}
                   disabled={isOutOfStock}
                   className={`
                     relative p-3 sm:p-3.5 rounded-2xl sm:rounded-3xl border text-left flex flex-col justify-between transition-all group cursor-pointer
@@ -492,188 +641,38 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
               );
             })}
           </div>
+          {filteredProducts.length === 0 ? (
+            <div className="flex flex-col items-center gap-1.5 px-5 py-16 text-center text-[15px] text-ink/55">
+              <p>
+                {found.length || !products.length
+                  ? isBn ? "Nnoɔma biara nni hɔ" : found.length ? `Nothing in ${selectedCategory}` : "No products yet"
+                  : isBn ? `Yɛanhu “${search.trim()}”` : `“${search.trim()}” not found`}
+              </p>
+              {found.length ? (
+                <button type="button" onClick={() => setSelectedCategory("All")} className={`${greenLink} h-9 px-3`}>
+                  {isBn ? "Hwɛ nyinaa mu" : "Look in all"}
+                </button>
+              ) : !products.length && can("stock") ? (
+                <button type="button" onClick={() => setScreen?.("addproduct")} className={`${greenLink} h-9 px-3`}>
+                  {isBn ? "Fa adeɛ ka ho" : "Add product"}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </div>
 
-      {/* RIGHT COLUMN: POS Cart & Checkout Panel (Desktop) */}
-      <div className="hidden lg:flex w-96 flex-col bg-white rounded-3xl shadow-sm border border-nv-200 p-4 sm:p-5 overflow-y-auto max-h-full">
-        {/* Customer Select / Add */}
-        <div className="flex items-center justify-between gap-2 pb-3 border-b border-nv-100 mb-2 flex-shrink-0">
-          <div className="flex items-center gap-2 flex-1 min-w-0">
-            <User size={18} className="text-ink flex-shrink-0" />
-            <select
-              value={selectedCustomer}
-              onChange={e => chooseCustomer(e.target.value)}
-              className="text-xs font-semibold text-ink bg-nv-50 border border-nv-200 rounded-xl px-2 py-1.5 w-full truncate focus:border-em-500"
-            >
-              {customerOptions}
-            </select>
-          </div>
-          <button
-            onClick={() => setShowAddCustomerModal(true)}
-            className="p-1.5 bg-nv-100 hover:bg-nv-200 text-ink rounded-xl transition-fast"
-            title="Add New Customer"
-          >
-            <Plus size={16} />
-          </button>
+      {/* RIGHT COLUMN: the cart, on a computer */}
+      <div className="hidden lg:flex w-96 flex-col bg-white rounded-3xl shadow-sm border border-nv-200 px-5 pt-2 pb-5 overflow-y-auto max-h-full">
+        {customerLine}
+        <div className="flex-1 overflow-y-auto min-h-[120px]">
+          {cart.length ? lines : <p className="py-14 text-center text-sm text-ink/55">{isBn ? "Nnoɔma biara nni kɛntɛn mu" : "No items in cart"}</p>}
         </div>
-
-        {/* Cart Items List */}
-        <div className="flex-1 overflow-y-auto space-y-2 pr-1 min-h-0">
-          {cart.map(item => (
-            <div
-              key={item.id}
-              onClick={() => {
-                const prod = products.find(p => p.id === item.id);
-                if (prod) openBargainModal(prod, item);
-              }}
-              className="flex items-center justify-between p-2.5 bg-nv-50 hover:bg-nv-100/70 active:bg-nv-100 rounded-2xl border border-nv-100 cursor-pointer transition-colors"
-              title={isBn ? "Sesa Nkitahodie / Dodow" : "Tap to edit"}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <ProductThumb
-                  src={item.image}
-                  alt={item.name}
-                  className="w-9 h-9 rounded-xl object-contain bg-white p-0.5 border border-nv-200/60 flex-shrink-0"
-                  sizeClass="text-base"
-                />
-                <div className="min-w-0">
-                  <h5 className="font-bold text-xs sm:text-sm text-ink truncate">
-                    {isBn ? cleanProductNameBn(item.nameBn) : cleanProductName(item.name)}
-                  </h5>
-                </div>
-              </div>
-              <span className="num font-extrabold text-sm text-ink ml-3 flex-shrink-0">
-                {formatTaka(item.price * item.qty)}
-              </span>
-            </div>
-          ))}
-
-          {cart.length === 0 && (
-            <div className="h-full flex flex-col items-center justify-center text-ink py-10">
-              <ShoppingCart size={36} className="text-ink mb-2 stroke-[1.5]" />
-              <p className="text-xs">{isBn ? "Nnoɔma biara nni kɛntɛn mu" : "No items in cart"}</p>
-            </div>
-          )}
-        </div>
-
-        {/* Payment & Calculation */}
-        <div className="pt-3 border-t border-nv-100 space-y-3 mt-2">
-          <div className="space-y-1.5 text-xs">
-            {bargainSavings > 0 && (
-              <div className="flex justify-between text-ink/70">
-                <span>{isBn ? "Boɔ Pɔtee Dodow" : "Predicted Sell Total"}:</span>
-                <span className="num font-semibold line-through">{formatTaka(predictedSubtotal)}</span>
-              </div>
-            )}
-
-            <div className="flex justify-between text-ink">
-              <span>{isBn ? "Nyinaa Nketewa (Bargained)" : "Subtotal (Bargained)"}:</span>
-              <span className="num font-semibold">{formatTaka(subtotal)}</span>
-            </div>
-
-            {bargainSavings > 0 && (
-              <div className="flex justify-between items-center text-amber-800 bg-amber-50 px-2 py-1 rounded-lg">
-                <span className="font-medium">
-                  {isBn ? "Nkogu:" : "Loss:"}
-                </span>
-                <span className="num font-bold">-{formatTaka(bargainSavings)}</span>
-              </div>
-            )}
-            {bargainExtra > 0 && (
-              <div className="flex justify-between items-center text-em-700 bg-em-50 px-2 py-1 rounded-lg">
-                <span className="font-medium">
-                  {isBn ? "Mfasoɔ:" : "Profit:"}
-                </span>
-                <span className="num font-bold">+{formatTaka(bargainExtra)}</span>
-              </div>
-            )}
-
-            {totalNonCashDiscountValue > 0 && (
-              <div className="flex justify-between items-center text-amber-900 bg-amber-50 px-2.5 py-1.5 rounded-xl text-xs border border-amber-200">
-                <span className="font-semibold">{isBn ? "Nneɛma a wɔde ma kwa" : "Free extras given"} ({totalFreeUnits} pcs) · {isBn ? "ɛnka ka no ho" : "not charged"}</span>
-                <span className="num font-bold">{formatTaka(totalNonCashDiscountValue)}</span>
-              </div>
-            )}
-
-            <div className="flex justify-between items-center text-ink">
-              <div className="flex items-center gap-1">
-                <span>{isBn ? "Cash Discount (₵)" : "Cash Discount (₵)"}:</span>
-                {subtotal > 0 && discount > 0 && (
-                  <span className="text-[10px] text-ink/60 font-semibold">
-                    ({((discount / subtotal) * 100).toFixed(1)}%)
-                  </span>
-                )}
-              </div>
-              <input
-                type="number"
-                min="0"
-                max={subtotal}
-                value={discount || ""}
-                onChange={e => setDiscount(Math.min(subtotal, Math.max(0, Number(e.target.value))))}
-                placeholder="0"
-                className="num w-20 text-right py-0.5 px-2 bg-nv-50 border border-nv-200 rounded-lg text-xs font-semibold focus:border-em-500"
-              />
-            </div>
-
-            <div className="flex justify-between items-center text-sm font-bold text-ink pt-1 border-t border-nv-100">
-              <span>{isBn ? "Ne Nyinaa" : "Total"}:</span>
-              <span className="num text-lg text-ink">{formatTaka(grandTotal)}</span>
-            </div>
-          </div>
-
-          {/* Payment Method Selector */}
-          <div>
-            <span className="block text-[11px] font-bold text-ink uppercase tracking-wider mb-1.5">
-              {isBn ? "Kwan a Wɔfaa So Tuae" : "Payment Method"}
-            </span>
-            <div className="grid grid-cols-5 gap-1">
-              {paymentMethods.map(m => (
-                <button
-                  key={m.id}
-                  onClick={() => setPaymentMethod(m.id)}
-                  className={`py-2 rounded-xl text-[11px] font-bold border transition-fast flex flex-col items-center gap-1
-                    ${paymentMethod === m.id ? `${m.color} ring-2 ring-current shadow-xs` : "border-nv-200 text-ink hover:bg-nv-50"}`}
-                >
-                  <m.icon size={15} />
-                  <span>{isBn ? m.labelBn : m.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Cash Change Calculator */}
-          {paymentMethod === "cash" && (
-            <div className="bg-nv-50 p-2.5 rounded-2xl border border-nv-200 space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-semibold text-ink">
-                <span>{isBn ? "Sika a Wɔagye:" : "Cash Received:"}</span>
-                <input
-                  type="number"
-                  value={cashGiven}
-                  onChange={e => setCashGiven(e.target.value)}
-                  placeholder={formatTaka(grandTotal)}
-                  className="num w-28 text-right py-1 px-2.5 bg-white border border-nv-200 rounded-lg font-bold text-xs"
-                />
-              </div>
-              {(change > 0 || isShort) && (
-                <div className="flex justify-between text-xs font-bold text-ink pt-1 border-t border-nv-200/50">
-                  <span>{isShort ? (isBn ? "Aka:" : "Left to pay:") : isBn ? "Nsesaeɛ a Ɛsɛ sɛ Wode Ma:" : "Change to return:"}</span>
-                  <span className="num text-sm">{formatTaka(isShort ? owed : change)}</span>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Complete Sale Button */}
-          <button
-            onClick={handleCheckout}
-            disabled={cart.length === 0}
-            className={`w-full py-3.5 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 shadow-lg transition-all
-              ${cart.length > 0 ? "bg-em-600 hover:bg-em-700 text-white" : "bg-nv-200 text-ink cursor-not-allowed"}`}
-          >
-            <CheckCircle size={18} />
-            <span>{isBn ? `Wie Tɔn No (${formatTaka(grandTotal)})` : `Complete Sale (${formatTaka(grandTotal)})`}</span>
-          </button>
+        <div className="flex-shrink-0">
+          {sums}
+          {totalLine}
+          {paying}
+          <div className="pt-4">{finish}</div>
         </div>
       </div>
 
@@ -681,7 +680,10 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
       {cart.length > 0 && !mobileCartOpen && (
         <div className="lg:hidden fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-md z-40 animate-in slide-in-from-bottom">
           <button
-            onClick={() => setMobileCartOpen(true)}
+            onClick={() => {
+              clearToast();
+              setMobileCartOpen(true);
+            }}
             className="w-full py-3 px-4 bg-em-700 hover:bg-em-800 active:bg-em-900 text-white rounded-2xl font-bold text-sm shadow-xl flex items-center justify-between transition-transform active:scale-[0.99] cursor-pointer"
           >
             <div className="flex items-center gap-2.5">
@@ -695,599 +697,141 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
         </div>
       )}
 
-      {/* MOBILE SLIDING CART SHEET — full checkout on a phone */}
-      {mobileCartOpen && (
-        <div className="lg:hidden fixed inset-0 z-[60] flex flex-col justify-end bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-          {/* Backdrop click dismiss */}
-          <button
-            type="button"
-            className="flex-1 w-full cursor-default"
-            aria-label="Close cart"
-            onClick={() => setMobileCartOpen(false)}
+      {/* The cart, on a phone. What is opened from it takes its place, and goes back to it */}
+      <PlainSheet
+        open={mobileCartOpen && !item && !picking && !adding}
+        isBn={isBn}
+        page="cart"
+        onClose={() => setMobileCartOpen(false)}
+        title={
+          <>
+            {isBn ? "Ntɔdeɛ Kɛntɛn" : "Order cart"}
+            <span className="num ml-2 text-[13px] font-normal text-ink/55">
+              {tNum(count)} {isBn ? "nnoɔma" : count === 1 ? "item" : "items"}
+            </span>
+          </>
+        }
+        footer={
+          <div>
+            {totalLine}
+            <div className="pt-3">{finish}</div>
+          </div>
+        }
+      >
+        {lines}
+        {customerLine}
+        {sums}
+        {paying}
+      </PlainSheet>
+
+      {item ? (
+        <TillItem
+          key={item.id}
+          item={item}
+          line={cart.find(i => i.id === item.id)}
+          isBn={isBn}
+          onBack={mobileCartOpen ? () => setItemId(null) : undefined}
+          onClose={() => {
+            setItemId(null);
+            setMobileCartOpen(false);
+          }}
+          onSave={saveLine}
+          onRemove={() => removeLine(cart.find(i => i.id === item.id)!)}
+        />
+      ) : null}
+
+      {picking ? (
+        <PlainSheet
+          isBn={isBn}
+          title=""
+          depth={mobileCartOpen ? 1 : 0}
+          onClose={() => setPicking(false)}
+          onPickClose={() => setPicking(false)}
+          list={{
+            title: isBn ? "Otɔfoɔ" : "Customer",
+            // Somebody without a name comes first
+            items: [
+              { id: "", label: WALK_IN },
+              ...customers
+                .filter(c => c.name !== WALK_IN)
+                .map(c => ({ id: String(c.id), label: isBn ? c.nameBn || c.name : c.name, note: c.due > 0 ? `${isBn ? "Ɔde" : "Owes"} ${formatTaka(c.due)}` : undefined })),
+            ],
+            value: String(customers.find(c => c.name === selectedCustomer && c.name !== WALK_IN)?.id ?? ""),
+            onPick: id => {
+              const c = customers.find(x => String(x.id) === id);
+              chooseCustomer(c?.name || WALK_IN, c?.phone);
+              setPicking(false);
+            },
+            onNew: newCustomer,
+          }}
+        />
+      ) : null}
+
+      <PlainSheet
+        open={adding}
+        isBn={isBn}
+        title={isBn ? "Otɔfoɔ foforɔ" : "New customer"}
+        onBack={mobileCartOpen ? () => setAdding(false) : undefined}
+        onClose={() => {
+          setAdding(false);
+          setMobileCartOpen(false);
+        }}
+        footer={
+          <button type="button" onClick={saveCustomer} disabled={!newCustName.trim()} className={mainButton}>
+            {isBn ? "Kora" : "Save customer"}
+          </button>
+        }
+      >
+        <Field label={isBn ? "Din" : "Name"} value={newCustName} onChange={setNewCustName} placeholder="Kwame Mensah" autoFocus={!newCustName} />
+        <Field label={isBn ? "Fon" : "Phone"} type="tel" value={newCustPhone} onChange={setNewCustPhone} placeholder="024 412 3456" autoFocus={!!newCustName} end />
+      </PlainSheet>
+
+      {/* The sale is made */}
+      {done ? (
+        <PlainSheet
+          isBn={isBn}
+          title={isBn ? "Tɔn no awie" : "Sale completed"}
+          onClose={() => setDone(null)}
+          footer={
+            <button type="button" onClick={() => setDone(null)} className={mainButton}>
+              {isBn ? "Tɔn foforɔ" : "Next sale"}
+            </button>
+          }
+        >
+          <Hero label={tNum(done.invoiceNo)}>{formatTaka(done.grandTotal)}</Hero>
+          {done.change ? (
+            <Row label={isBn ? "Nsesaeɛ" : "Change"} sum>
+              {formatTaka(done.change)}
+            </Row>
+          ) : null}
+          <Tap
+            icon={Printer}
+            label={isBn ? "Tintim rasiid" : "Print receipt"}
+            go
+            end={!can("money")}
+            onClick={() => {
+              setCurrentInvoice(done);
+              setDone(null);
+              setScreen?.("invoice");
+            }}
           />
-
-          <div className="bg-white rounded-t-3xl sm:rounded-3xl sm:mb-4 sm:mx-auto sm:max-w-lg w-full max-h-[90dvh] flex flex-col shadow-2xl border-t sm:border border-nv-200 animate-in slide-in-from-bottom duration-200">
-            <div className="px-4 pt-2.5 flex-shrink-0">
-              {/* Pill drag handle */}
-              <div className="w-12 h-1 bg-nv-200 rounded-full mx-auto mb-2" />
-              <div className="flex items-center justify-between pb-3 border-b border-nv-100">
-                <div className="flex items-center gap-2">
-                  <h3 className="font-bold text-base text-ink">{isBn ? "Ntɔdeɛ Kɛntɛn" : "Order Cart"}</h3>
-                  <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-em-50 text-em-800">
-                    {tNum(cart.reduce((s, i) => s + i.qty, 0))} {isBn ? "nnoɔma" : "items"}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setMobileCartOpen(false)}
-                  className="w-9 h-9 rounded-full bg-nv-100 hover:bg-nv-200 active:bg-nv-300 flex items-center justify-center text-ink transition-colors cursor-pointer"
-                  title="Close"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-            </div>
-
-            {/* Scrollable: items + checkout options */}
-            <div className="flex-1 overflow-y-auto min-h-0 px-4 py-3 space-y-3">
-              <div className="space-y-2">
-                {cart.map(item => (
-                  <div
-                    key={item.id}
-                    onClick={() => {
-                      const prod = products.find(p => p.id === item.id);
-                      if (prod) openBargainModal(prod, item);
-                    }}
-                    className="flex items-center justify-between p-2.5 bg-nv-50 active:bg-nv-100 rounded-2xl border border-nv-100 transition-colors cursor-pointer"
-                    title={isBn ? "Sesa Nkitahodie / Dodow" : "Tap to edit"}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <ProductThumb
-                        src={item.image}
-                        alt={item.name}
-                        className="w-10 h-10 rounded-xl object-contain bg-white p-0.5 border border-nv-200/60 flex-shrink-0"
-                        sizeClass="text-lg"
-                      />
-                      <div className="min-w-0">
-                        <h5 className="font-bold text-xs text-ink truncate">
-                          {isBn ? cleanProductNameBn(item.nameBn) : cleanProductName(item.name)}
-                        </h5>
-                        <div className="num text-[11px] text-ink/60">
-                          {tNum(item.qty)} × {formatTaka(item.price)}
-                          {item.freeQty ? <span className="text-amber-700 font-semibold"> · +{tNum(item.freeQty)} free</span> : null}
-                        </div>
-                      </div>
-                    </div>
-                    <span className="num font-extrabold text-sm text-ink ml-3 flex-shrink-0">
-                      {formatTaka(item.price * item.qty)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Customer */}
-              <div className="flex items-center gap-2">
-                <User size={16} className="text-ink/60 flex-shrink-0" />
-                <select
-                  value={selectedCustomer}
-                  onChange={e => chooseCustomer(e.target.value)}
-                  className="flex-1 min-w-0 text-xs font-semibold text-ink bg-nv-50 border border-nv-200 rounded-xl px-2.5 py-2.5 focus:border-em-500"
-                >
-                  {customerOptions}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => setShowAddCustomerModal(true)}
-                  className="w-10 h-10 bg-nv-100 active:bg-nv-200 text-ink rounded-xl flex items-center justify-center flex-shrink-0 cursor-pointer"
-                  title="Add New Customer"
-                >
-                  <Plus size={16} />
-                </button>
-              </div>
-
-              {/* Totals & discounts */}
-              <div className="space-y-1.5 text-xs">
-                <div className="flex justify-between text-ink">
-                  <span>{isBn ? "Nyinaa Nketewa" : "Subtotal"}</span>
-                  <span className="num font-semibold">{formatTaka(subtotal)}</span>
-                </div>
-                {bargainSavings > 0 && (
-                  <div className="flex justify-between items-center text-amber-800 bg-amber-50 px-2 py-1 rounded-lg">
-                    <span className="font-medium">{isBn ? "Nkogu (bargain):" : "Haggled off:"}</span>
-                    <span className="num font-bold">-{formatTaka(bargainSavings)}</span>
-                  </div>
-                )}
-                {bargainExtra > 0 && (
-                  <div className="flex justify-between items-center text-em-700 bg-em-50 px-2 py-1 rounded-lg">
-                    <span className="font-medium">{isBn ? "Mfasoɔ:" : "Profit:"}</span>
-                    <span className="num font-bold">+{formatTaka(bargainExtra)}</span>
-                  </div>
-                )}
-                {totalNonCashDiscountValue > 0 && (
-                  <div className="flex justify-between items-center text-amber-900 bg-amber-50 px-2 py-1 rounded-lg">
-                    <span className="font-medium">{isBn ? "Nneɛma kwa" : "Free extras"} ({tNum(totalFreeUnits)}) · {isBn ? "ɛnka ka no ho" : "not charged"}</span>
-                    <span className="num font-bold">{formatTaka(totalNonCashDiscountValue)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between items-center text-ink">
-                  <span>
-                    {isBn ? "Cash Discount (₵)" : "Cash discount (₵)"}
-                    {subtotal > 0 && discount > 0 && (
-                      <span className="text-[10px] text-ink/60 font-semibold"> ({((discount / subtotal) * 100).toFixed(1)}%)</span>
-                    )}
-                  </span>
-                  <input
-                    type="number"
-                    min="0"
-                    max={subtotal}
-                    value={discount || ""}
-                    onChange={e => setDiscount(Math.min(subtotal, Math.max(0, Number(e.target.value))))}
-                    placeholder="0"
-                    className="num w-24 text-right py-2 px-2.5 bg-nv-50 border border-nv-200 rounded-lg text-xs font-semibold focus:border-em-500"
-                  />
-                </div>
-              </div>
-
-              {/* Payment method */}
-              <div>
-                <span className="block text-[11px] font-bold text-ink uppercase tracking-wider mb-1.5">
-                  {isBn ? "Kwan a Wɔfaa So Tuae" : "Payment Method"}
-                </span>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {paymentMethods.map(m => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setPaymentMethod(m.id)}
-                      className={`py-2.5 px-1 rounded-xl text-[11px] font-bold border transition-fast flex flex-col items-center gap-1 leading-tight
-                        ${paymentMethod === m.id ? `${m.color} ring-2 ring-current shadow-xs` : "border-nv-200 text-ink"}`}
-                    >
-                      <m.icon size={15} />
-                      <span>{isBn ? m.labelBn : m.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {paymentMethod === "cash" && (
-                <div className="bg-nv-50 p-2.5 rounded-2xl border border-nv-200 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-semibold text-ink">
-                    <span>{isBn ? "Sika a Wɔagye:" : "Cash received:"}</span>
-                    <input
-                      type="number"
-                      value={cashGiven}
-                      onChange={e => setCashGiven(e.target.value)}
-                      placeholder={formatTaka(grandTotal)}
-                      className="num w-28 text-right py-2 px-2.5 bg-white border border-nv-200 rounded-lg font-bold text-xs"
-                    />
-                  </div>
-                  {(change > 0 || isShort) && (
-                    <div className="flex justify-between text-xs font-bold text-ink pt-1 border-t border-nv-200/50">
-                      <span>{isShort ? (isBn ? "Aka:" : "Left to pay:") : isBn ? "Nsesaeɛ:" : "Change to return:"}</span>
-                      <span className="num text-sm">{formatTaka(isShort ? owed : change)}</span>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Fixed footer — always visible */}
-            <div className="px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-nv-100 space-y-2.5 flex-shrink-0 bg-white rounded-b-3xl">
-              <div className="flex justify-between items-center font-bold text-base text-ink">
-                <span>{isBn ? "Ne Nyinaa" : "Total"}</span>
-                <span className="num text-xl text-ink font-extrabold">{formatTaka(grandTotal)}</span>
-              </div>
-              <button
-                type="button"
-                onClick={handleCheckout}
-                className="w-full py-3.5 bg-em-700 hover:bg-em-800 active:bg-em-900 text-white rounded-2xl font-bold text-base shadow-lg shadow-em-700/25 transition-all flex items-center justify-center gap-2 cursor-pointer touch-manipulation"
-              >
-                <CheckCircle size={18} />
-                <span>{isBn ? "Wie Tua Ka No" : "Complete Sale"}</span>
-                <ArrowRight size={18} />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: Sale Completed & Receipt Ready */}
-      {showSaleCompletedModal && completedSaleData && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-3xl w-full max-w-sm shadow-2xl border border-nv-200 p-6 text-center space-y-4 animate-in zoom-in-95">
-            <div className="w-16 h-16 text-ink rounded-full flex items-center justify-center mx-auto shadow-sm">
-              <CheckCircle size={36} className="stroke-[2.5]" />
-            </div>
-            <div>
-              <h3 className="font-display font-bold text-xl text-ink">
-                {isBn ? "Tɔn No Awie Pɛpɛɛpɛ!" : "Sale Completed!"}
-              </h3>
-              <p className="text-xs text-ink mt-1">
-                {isBn ? `Invois: ${completedSaleData.invoiceNo}` : `Invoice: ${completedSaleData.invoiceNo}`}
-              </p>
-            </div>
-
-            <div className="bg-nv-50 p-4 rounded-2xl space-y-1 border border-nv-200">
-              <div className="text-xs text-ink">{isBn ? "Nyinaa Ne Nyinaa" : "Grand Total"}</div>
-              <div className="num text-3xl font-extrabold text-ink">{formatTaka(completedSaleData.grandTotal)}</div>
-              {completedSaleData.change > 0 && (
-                <div className="text-xs font-bold text-ink pt-1 border-t border-nv-200">
-                  {isBn ? `Nsakyerae: ${formatTaka(completedSaleData.change)}` : `Change: ${formatTaka(completedSaleData.change)}`}
-                </div>
-              )}
-            </div>
-
-
-            <div className="flex flex-col gap-2 pt-2">
-              <button
-                onClick={() => {
-                  setCurrentInvoice(completedSaleData);
-                  setShowSaleCompletedModal(false);
-                  setScreen?.("invoice");
-                }}
-                className="w-full py-3 bg-nv-900 hover:bg-black text-white rounded-xl text-xs font-bold shadow-md transition-fast"
-              >
-                {isBn ? "Tintim Kasaa / Invois" : "Print Receipt / Invoice"}
-              </button>
-              <button
-                onClick={() => {
-                  setShowSaleCompletedModal(false);
-                  setScreen?.("cash");
-                }}
-                className="w-full py-2.5 bg-em-50 hover:bg-em-100 text-em-900 border border-em-300 rounded-xl text-xs font-bold transition-fast flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Wallet size={14} />
-                <span>{isBn ? "Hwɛ Sika & Akawnt Kyerɛw" : "Open Cash & Income Register"}</span>
-              </button>
-              <button
-                onClick={() => setShowSaleCompletedModal(false)}
-                className="w-full py-2.5 border border-nv-200 hover:bg-nv-50 text-ink rounded-xl text-xs font-semibold transition-fast"
-              >
-                {isBn ? "Yɛ Tɔn Foforɔ" : "Next Sale"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: Add Customer */}
-      {showAddCustomerModal && (
-        <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center sm:p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white rounded-t-3xl sm:rounded-2xl w-full sm:max-w-sm shadow-2xl border border-nv-200 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 max-h-[90dvh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-2 border-b border-nv-100">
-              <h3 className="font-bold text-ink text-base">{isBn ? "Fa Otɔfoɔ Ka Ho" : "Add Customer"}</h3>
-              <button onClick={() => setShowAddCustomerModal(false)} className="text-ink hover:text-ink">
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateCustomer} className="space-y-3 text-xs sm:text-sm">
-              <div>
-                <label className="block font-medium text-ink mb-1">{isBn ? "Otɔfoɔ Din" : "Customer Name"} *</label>
-                <input
-                  type="text"
-                  required
-                  value={newCustName}
-                  onChange={e => setNewCustName(e.target.value)}
-                  placeholder="e.g. Kwame Mensah"
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2.5 sm:py-2 focus:border-em-500"
-                />
-              </div>
-
-              <div>
-                <label className="block font-medium text-ink mb-1">{isBn ? "Mobile Fon" : "Mobile Phone"} *</label>
-                <input
-                  type="tel"
-                  required
-                  value={newCustPhone}
-                  onChange={e => setNewCustPhone(e.target.value)}
-                  placeholder="024 412 3456"
-                  className="w-full border border-nv-200 rounded-xl px-3 py-2.5 sm:py-2 focus:border-em-500"
-                />
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddCustomerModal(false)}
-                  className="flex-1 py-3 sm:py-2 border border-nv-200 rounded-xl font-semibold text-ink hover:bg-nv-50"
-                >
-                  {isBn ? "Gyae (Cancel)" : "Cancel"}
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-3 sm:py-2 bg-em-700 hover:bg-em-800 text-white rounded-xl font-bold shadow-md"
-                >
-                  {isBn ? "Kora Otɔfoɔ Nsɛm So" : "Save Customer"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+          {can("money") ? (
+            <Tap
+              icon={Wallet}
+              label={isBn ? "Bue Sika" : "Open Money"}
+              go
+              end
+              onClick={() => {
+                setDone(null);
+                setScreen?.("cash");
+              }}
+            />
+          ) : null}
+        </PlainSheet>
+      ) : null}
 
       {/* Camera barcode scanner — adds each scanned item to the cart */}
       <BarcodeScanner open={showBarcodeScanner} lang={lang} onClose={() => setShowBarcodeScanner(false)} onDetected={handleScan} />
-
-      {/* MODAL: Bargaining & Quantity Flow Structure (Flow: photoclick -> price [orig vs barg] -> qty -> predicted vs barg total -> income) */}
-      {bargainModalOpen && bargainingProduct && (() => {
-        const parsedBargain = bargainPriceInput === "" ? 0 : parseFloat(bargainPriceInput);
-        const validBargain = isNaN(parsedBargain) || parsedBargain < 0 ? 0 : parsedBargain;
-        const modalPredictedTotal = bargainOriginalPrice * bargainQty;
-        const modalBargainTotal = validBargain * bargainQty;
-        const modalBargainDiff = modalPredictedTotal - modalBargainTotal;
-        const modalIncome = modalBargainTotal;
-        // Services have no stock limit
-        const maxQty = bargainingProduct.type === "service" ? 999 : Math.max(1, Math.floor(bargainingProduct.stock));
-
-        return (
-          <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center sm:p-4 bg-black/65 backdrop-blur-xs animate-in fade-in">
-            <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full sm:max-w-lg shadow-2xl border border-nv-200 max-h-[92dvh] flex flex-col overflow-hidden animate-in slide-in-from-bottom sm:zoom-in-95 duration-200">
-              {/* Modal Body */}
-              <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
-                {/* Product Information Header */}
-                <div className="flex items-center gap-3.5 p-3 sm:p-3.5 rounded-2xl bg-nv-50 border border-nv-200">
-                  <div className="w-16 h-16 rounded-xl bg-white p-1 border border-nv-200 flex items-center justify-center flex-shrink-0 overflow-hidden">
-                    {bargainingProduct.image?.startsWith("/") || bargainingProduct.image?.startsWith("http") || bargainingProduct.image?.startsWith("data:") ? (
-                      <img
-                        src={bargainingProduct.image}
-                        alt={bargainingProduct.name}
-                        className="w-full h-full object-contain"
-                      />
-                    ) : (
-                      <span className="text-3xl select-none">{bargainingProduct.image || "📦"}</span>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h4 className="font-bold text-sm sm:text-base text-ink line-clamp-2 leading-snug">
-                      {isBn ? cleanProductNameBn(bargainingProduct.nameBn) : cleanProductName(bargainingProduct.name)}
-                    </h4>
-                    <div className="mt-0.5 text-xs text-ink/70">
-                      <span>
-                        {isBn ? "Akorae:" : "Stock:"}{" "}
-                        <strong className="text-ink font-semibold">
-                          {tNum(Math.round(bargainingProduct.stock * 10) / 10)} pcs
-                        </strong>
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Step 2: [price] -> Original Price vs Bargaining Price (Always side-by-side left & right) */}
-                <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
-                  {/* Original Price (Left) */}
-                  <div className="p-2 sm:p-2.5 bg-nv-50 rounded-xl sm:rounded-2xl border border-nv-200 flex flex-col justify-center">
-                    <div>
-                      <div className="mb-0.5">
-                        <span className="text-xs font-semibold text-ink/70">
-                          {isBn ? "Boɔ Pɔtee" : "Original Price"}
-                        </span>
-                      </div>
-                      <div className="num text-base font-bold text-ink mt-0.5 h-[34px] flex items-center">
-                        {formatTaka(bargainOriginalPrice)}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Bargaining Price Input (Right) */}
-                  <div className="p-2 sm:p-2.5 bg-nv-50 rounded-xl sm:rounded-2xl border border-nv-200 flex flex-col justify-center">
-                    <div>
-                      <div className="mb-0.5">
-                        <span className="text-xs font-semibold text-ink/70 block truncate">
-                          {isBn ? "Nkitahodie Boɔ" : "Bargaining Price"}
-                        </span>
-                      </div>
-                      <div className="relative mt-0.5">
-                        <span className="absolute left-2 top-1/2 -translate-y-1/2 text-base font-bold text-ink pointer-events-none">
-                          ₵
-                        </span>
-                        <input
-                          type="number"
-                          step="any"
-                          min="0"
-                          value={bargainPriceInput}
-                          onChange={e => setBargainPriceInput(e.target.value)}
-                          placeholder={bargainOriginalPrice.toString()}
-                          className="num w-full pl-6 pr-2 py-1 bg-white border border-nv-200 rounded-lg sm:rounded-xl font-bold text-base text-ink focus:border-em-500 focus:ring-1 focus:ring-em-500"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Step 3: [amount / quantity] -> total */}
-                <div className="p-2 sm:p-2.5 bg-nv-50 rounded-xl sm:rounded-2xl border border-nv-200">
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-xs font-bold text-ink">
-                      {isBn ? "Dodow (Amount):" : "Amount:"}
-                    </label>
-                    <span className="text-[11px] text-ink/70">
-                      Max: {tNum(Math.floor(bargainingProduct.stock))} pcs
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    {/* Min Button (Left) */}
-                    <button
-                      type="button"
-                      onClick={() => setBargainQty(1)}
-                      className={`px-3 py-1 sm:py-1.5 text-xs font-bold rounded-lg sm:rounded-xl border cursor-pointer transition-fast shadow-2xs
-                        ${bargainQty === 1
-                          ? "bg-em-700 text-white border-em-700"
-                          : "bg-white text-ink border-nv-200 hover:bg-nv-100"}`}
-                    >
-                      Min
-                    </button>
-
-                    {/* Quantity Stepper Input Box (Center) */}
-                    <div className="flex items-center gap-1 bg-white border border-nv-200 rounded-lg sm:rounded-xl p-0.5 sm:p-1 shadow-2xs">
-                      <button
-                        type="button"
-                        onClick={() => setBargainQty(Math.max(1, bargainQty - 1))}
-                        className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center text-ink hover:bg-nv-100 rounded-lg cursor-pointer"
-                      >
-                        <Minus size={14} />
-                      </button>
-                      <input
-                        type="number"
-                        min="1"
-                        max={maxQty}
-                        value={bargainQty}
-                        onChange={e => setBargainQty(Math.max(1, Math.min(maxQty, parseInt(e.target.value) || 1)))}
-                        className="num w-12 sm:w-14 text-center font-bold text-sm bg-transparent border-0 focus:ring-0"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setBargainQty(Math.min(maxQty, bargainQty + 1))}
-                        className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center text-ink hover:bg-nv-100 rounded-lg cursor-pointer"
-                      >
-                        <Plus size={14} />
-                      </button>
-                    </div>
-
-                    {/* Max Button (Right) */}
-                    <button
-                      type="button"
-                      onClick={() => setBargainQty(maxQty)}
-                      className={`px-3 py-1 sm:py-1.5 text-xs font-bold rounded-lg sm:rounded-xl border cursor-pointer transition-fast shadow-2xs
-                        ${bargainQty === maxQty
-                          ? "bg-em-700 text-white border-em-700"
-                          : "bg-white text-ink border-nv-200 hover:bg-nv-100"}`}
-                    >
-                      Max
-                    </button>
-                  </div>
-                </div>
-
-                {/* Free Extra Products */}
-                <div className="p-2 sm:p-2.5 bg-nv-50 rounded-xl sm:rounded-2xl border border-nv-200">
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-xs font-semibold text-ink">
-                      {isBn ? "Nnoɔma Kwa" : "Bonus Units"}
-                    </label>
-                    {bargainFreeQty > 0 && (
-                      <span className="text-xs font-semibold text-ink/80 bg-nv-200/60 px-2 py-0.5 rounded-lg">
-                        Val: {formatTaka(bargainFreeQty * bargainOriginalPrice)}
-                      </span>
-                    )}
-                  </div>
-                  <div>
-                    <input
-                      type="number"
-                      min="0"
-                      max={Math.max(0, bargainingProduct.stock - bargainQty)}
-                      value={bargainFreeQty}
-                      onChange={e => setBargainFreeQty(Math.max(0, Math.min(bargainingProduct.stock - bargainQty, parseInt(e.target.value) || 0)))}
-                      placeholder="0"
-                      className="num w-20 py-1.5 px-2 text-center font-bold text-xs bg-white border border-nv-200 rounded-lg text-ink focus:border-em-500 focus:outline-hidden"
-                    />
-                  </div>
-                </div>
-
-                {/* Step 4 & 5: Live Flow Calculation Card (Diagram matching) */}
-                <div className="p-4 rounded-2xl bg-gradient-to-br from-nv-50 to-em-50/40 border-2 border-dashed border-em-300 space-y-2.5">
-                  <div className="space-y-1.5 text-xs">
-                    {/* Original Total */}
-                    <div className="flex justify-between items-center text-ink">
-                      <span className="font-medium">
-                        {isBn ? "Boɔ Pɔtee Nyinaa:" : "Original Total:"}
-                      </span>
-                      <span className="num font-semibold text-ink">
-                        {formatTaka(bargainOriginalPrice)} × {bargainQty} = <strong className="text-ink">{formatTaka(modalPredictedTotal)}</strong>
-                      </span>
-                    </div>
-
-                    {/* Bargaining Total */}
-                    <div className="flex justify-between items-center text-ink">
-                      <span className="font-medium">
-                        {isBn ? "Nkitahodie Nyinaa:" : "Bargaining Total:"}
-                      </span>
-                      <span className="num font-semibold text-ink">
-                        {formatTaka(validBargain)} × {bargainQty} = <strong className="text-ink">{formatTaka(modalBargainTotal)}</strong>
-                      </span>
-                    </div>
-
-                    {/* Bargain Difference */}
-                    {modalBargainDiff > 0 && (
-                      <div className="flex justify-between items-center text-amber-800">
-                        <span className="font-medium">
-                          {isBn ? "Nkogu:" : "Loss:"}
-                        </span>
-                        <span className="num font-bold">
-                          -{formatTaka(modalBargainDiff)}
-                        </span>
-                      </div>
-                    )}
-                    {modalBargainDiff < 0 && (
-                      <div className="flex justify-between items-center text-em-700">
-                        <span className="font-medium">
-                          {isBn ? "Mfasoɔ:" : "Profit:"}
-                        </span>
-                        <span className="num font-bold">
-                          +{formatTaka(Math.abs(modalBargainDiff))}
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Final Income & Auto-fill Notice */}
-                    {/* Final Total */}
-                    <div className="pt-2 border-t border-nv-200/80 flex justify-between items-center">
-                      <span className="text-xs font-bold text-ink">
-                        {isBn ? "Nea Ɛbɛka Nyinaa:" : "Final Total:"}
-                      </span>
-                      <div className="num text-xl font-extrabold text-em-700">
-                        {formatTaka(modalIncome)}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Modal Footer Buttons */}
-              <div className="p-3.5 sm:p-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-nv-100 flex gap-2.5 bg-nv-50/50 flex-shrink-0">
-                {isEditingExistingCart && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (bargainingProduct) {
-                        setCart(prev => prev.filter(c => c.id !== bargainingProduct.id));
-                        setBargainModalOpen(false);
-                        toast({
-                          type: "info",
-                          title: isBn ? "Woyi Fi Kɛntɛn Mu" : "Removed",
-                          message: `${cleanProductName(bargainingProduct.name)} removed from cart`,
-                        });
-                      }
-                    }}
-                    className="w-11 h-11 border border-red-200 bg-red-50 hover:bg-red-100 active:bg-red-200 text-red-600 rounded-xl flex items-center justify-center cursor-pointer transition-colors flex-shrink-0"
-                    title={isBn ? "Woyi Fi Kɛntɛn Mu" : "Remove from cart"}
-                  >
-                    <Trash2 size={18} />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setBargainModalOpen(false)}
-                  className="flex-1 h-11 py-2.5 border border-nv-200 rounded-xl font-semibold text-xs sm:text-sm text-ink hover:bg-nv-100 transition-fast cursor-pointer"
-                >
-                  {isBn ? "Gyae (Cancel)" : "Cancel"}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmBargain}
-                  className="flex-[2] h-11 py-2.5 bg-em-600 hover:bg-em-700 active:bg-em-800 text-white rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <CheckCircle size={16} />
-                  <span>
-                    {isEditingExistingCart
-                      ? (isBn ? `Sesa Kɛntɛn No Mu (${formatTaka(modalIncome)})` : `Update Cart Item (${formatTaka(modalIncome)})`)
-                      : (isBn ? `Fa Gu Kɛntɛn Mu (${formatTaka(modalIncome)})` : `Add to Cart (${formatTaka(modalIncome)})`)}
-                  </span>
-                </button>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
     </div>
   );
 }

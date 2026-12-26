@@ -4,7 +4,9 @@
  * amount, and the books have to stay in balance after each step.
  */
 
-import { linesLeft, planReturn, returnRecord, returnState } from "../src/utils/returns.ts";
+import { linesLeft, planReturn, putBack, returnRecord, returnState } from "../src/utils/returns.ts";
+import { mixIn } from "../src/utils/averageCost.ts";
+import { standing } from "../src/utils/debts.ts";
 import { daysToExpiry, moveBatches, takeFromBatches, type Batch } from "../src/utils/stock.ts";
 import { buildBalanceSheet, buildCashFlow, buildProfitAndLoss, computeOpeningCapital, type BooksData, type LedgerEntry } from "../src/utils/financialStatements.ts";
 import { calculateStockMovements, collectCashDiscounts, collectNonCashDiscounts, computePeriodMetrics, productSalesRate } from "../src/utils/erpCalculations.ts";
@@ -90,13 +92,21 @@ class Shop {
     return sale;
   }
   /** What AppContext's returnSale does with the plan. */
-  takeBack(sale: Sale, qty: number[], damaged = false, asCredit = false) {
+  takeBack(sold: Sale, qty: number[], damaged = false, asCredit = false) {
+    const sale = standing(this.customers, this.sales, this.ledger)(sold);
     const holder = this.customers.find(c => c.name === sale.customer);
     const plan = planReturn(sale, qty, { sales: this.sales, products: this.products, customer: holder }, damaged);
     if (!plan) return null;
     const offDue = asCredit ? Math.min(plan.total, holder?.due || 0) : plan.offDue;
-    this.products = this.products.map(p => (plan.shelf.has(p.id) ? { ...p, stock: p.stock + plan.shelf.get(p.id)! } : p));
-    if (plan.shelf.size) this.ledger = [{ id: `L${this.ledger.length}`, kind: "stock_adjust", amount: plan.worth - plan.cost, at: "2026-12-21T10:00:00.000Z" }, ...this.ledger];
+    this.products = putBack(this.products, plan);
+    const n = this.ledger.length;
+    if (plan.shelf.size) {
+      this.ledger = [
+        { id: `L${n}`, kind: "capital_kind", amount: plan.gift, at: "2026-12-21T10:00:00.000Z" },
+        { id: `M${n}`, kind: "stock_adjust", amount: plan.worth - plan.gift - plan.cost, at: "2026-12-21T10:00:00.000Z" },
+        ...this.ledger,
+      ];
+    }
     this.batches = moveBatches(this.batches, plan.batches);
     this.cash = r2(this.cash - (plan.total - offDue));
     this.customers = this.customers.map(c => (c === holder ? { ...c, due: r2(c.due - offDue) } : c));
@@ -165,6 +175,19 @@ console.log("\n3. Bought on credit");
   paidUp.cash += 200;
   const back = paidUp.takeBack(s2, [1])!;
   assert(near(back.plan.offDue, 0) && near(back.plan.money, 100), "Already paid since: the money goes back, no debt below zero", back.plan);
+
+  // Two sales on credit, ₵100 and then ₵60. The ₵100 paid since was for the older one
+  const two2 = new Shop([product(1, "Rice", 80, 100, 20), product(2, "Milk", 8, 12, 50)]);
+  const older = two2.sell([{ id: 1, qty: 1 }], { paid: 0, customer: "Esi" });
+  const newer = two2.sell([{ id: 2, qty: 5 }], { paid: 0, customer: "Esi" });
+  two2.sales = two2.sales.map(s => (s.id === older.id ? { ...s, createdAt: "2026-12-10T10:00:00.000Z" } : s));
+  two2.customers = [{ id: 1, name: "Esi", due: 60 } as Customer];
+  two2.cash += 100;
+  const b1 = two2.takeBack(older, [1])!;
+  assert(near(b1.plan.money, 100) && near(two2.customers[0].due, 60), "The older one was paid for: its money goes back, the other debt stays", b1.plan);
+  const b2 = two2.takeBack(newer, [5])!;
+  assert(near(b2.plan.offDue, 60) && near(b2.plan.money, 0) && near(two2.customers[0].due, 0), "The newer one was not: it comes off what she owes", b2.plan);
+  assert(near(two2.cash, 1000) && near(two2.difference(), 0), "The drawer is where it began, and the books balance", [two2.cash, two2.difference()]);
 }
 
 console.log("\n4. Damaged, or a new buying price");
@@ -176,13 +199,31 @@ console.log("\n4. Damaged, or a new buying price");
   assert(near(shop.difference(), 0), "The books balance", shop.difference());
   assert(near(buildProfitAndLoss(shop.books(), range).netProfit, 60 - 80), "The shop keeps the cost of both and the price of one", buildProfitAndLoss(shop.books(), range).netProfit);
 
+  // One sold at 100, ten bought at 110, then the one comes back
   const dearer = new Shop([product(1, "Oil", 100, 130, 10)]);
   const s2 = dearer.sell([{ id: 1, qty: 1 }]);
-  dearer.ledger = [{ id: "p", kind: "stock_adjust", amount: 9 * 10, at: "2026-12-20T12:00:00.000Z" }];
-  dearer.products = dearer.products.map(p => ({ ...p, buyPrice: 110 }));
-  assert(near(dearer.difference(), 0), "The books balance after the new price", dearer.difference());
+  dearer.products = dearer.products.map(p => ({ ...p, ...mixIn(p, 10, 110) }));
+  dearer.cash -= 1100;
+  assert(near(dearer.difference(), 0) && near(dearer.products[0].buyPrice, 2000 / 19), "The books balance after goods at another price", dearer.difference());
   dearer.takeBack(s2, [1]);
-  assert(near(dearer.difference(), 0) && dearer.products[0].stock === 10, "And after the return at the new price", dearer.difference());
+  assert(near(dearer.difference(), 0) && dearer.products[0].stock === 20 && near(dearer.products[0].buyPrice, 105), "It goes back at the 100 it had cost", dearer.products[0]);
+  assert(near(buildProfitAndLoss(dearer.books(), range).netProfit, 0), "And nothing was earned by it", buildProfitAndLoss(dearer.books(), range).netProfit);
+
+  // Its cost was a typing mistake, put right since
+  const typo = new Shop([product(1, "Oil", 1000, 130, 10)]);
+  const s5 = typo.sell([{ id: 1, qty: 1 }]);
+  typo.ledger = [{ id: "fix", kind: "stock_adjust", amount: -9 * 900, at: "2026-12-20T12:00:00.000Z" }];
+  typo.products = typo.products.map(p => ({ ...p, buyPrice: 100 }));
+  typo.takeBack(s5, [1]);
+  assert(typo.products[0].buyPrice === 100 && near(typo.difference(), 0), "A cost that was put right since does not come back with the goods", [typo.products[0], typo.difference()]);
+
+  // Nobody knew its cost when it was sold
+  const unknown = new Shop([product(1, "Oil", 0, 130, 10)]);
+  const s6 = unknown.sell([{ id: 1, qty: 1 }]);
+  unknown.ledger = [{ id: "k", kind: "capital_kind", amount: 900, at: "2026-12-20T12:00:00.000Z" }];
+  unknown.products = unknown.products.map(p => ({ ...p, buyPrice: 100 }));
+  unknown.takeBack(s6, [1]);
+  assert(near(unknown.difference(), 0) && near(buildProfitAndLoss(unknown.books(), range).netProfit, 0) && unknown.products[0].buyPrice === 100, "A cost that is known by now is not a profit", unknown.difference());
 
   const gone = new Shop([product(1, "Oil", 100, 130, 10), product(2, "Haircut", 0, 50, 0, { type: "service" })]);
   const s3 = gone.sell([{ id: 1, qty: 1 }, { id: 2, qty: 1 }]);

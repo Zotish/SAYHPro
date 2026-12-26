@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { useBack } from "../context/Trail";
 
 interface BarcodeScannerProps {
   open: boolean;
@@ -79,6 +80,7 @@ async function makeDecoder(): Promise<Decoder> {
 /** Full-screen camera scanner. Stays open so several items can be scanned in a row. */
 export default function BarcodeScanner({ open, lang, onClose, onDetected }: BarcodeScannerProps) {
   const isBn = lang === "bn";
+  useBack(open ? 1 : 0, onClose);
   const videoRef = useRef<HTMLVideoElement>(null);
   const detectedRef = useRef(onDetected);
   detectedRef.current = onDetected;

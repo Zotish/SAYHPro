@@ -18,7 +18,7 @@ const openSteps = () => opened.reduce((n, o) => n + o.steps(), 0);
 /** Something opened, closed or turned a page (see usePhoneBack). */
 let changed = () => {};
 
-export const addOpen = (o: Open) => {
+const addOpen = (o: Open) => {
   opened.push(o);
   changed();
   return () => {
@@ -26,7 +26,6 @@ export const addOpen = (o: Open) => {
     changed();
   };
 };
-export const openChanged = () => changed();
 
 /** The phone's back button does `back` first, `steps` times, and only then leaves the page. */
 export function useBack(steps: number, back: () => void) {

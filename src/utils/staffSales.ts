@@ -14,7 +14,7 @@ export interface SellerTotal {
   sales: Sale[];
 }
 
-export function salesBySeller(sales: Sale[], range: DateRange): SellerTotal[] {
+export function salesBySeller(sales: Sale[], range: DateRange | null): SellerTotal[] {
   const byId = new Map(sales.map(s => [s.id, s]));
   const totals = new Map<string, SellerTotal>();
   for (const sale of sales) {

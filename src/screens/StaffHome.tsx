@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { Building2, CreditCard, Boxes, FileText, LockKeyhole, Receipt, ShoppingBag, ShoppingCart, Users, Wallet, Calculator, type LucideIcon } from "lucide-react";
-import { isReturn, useApp } from "../context/AppContext";
+import { Building2, CreditCard, Boxes, FileText, LockKeyhole, MessageSquare, Receipt, Scissors, ShoppingBag, ShoppingCart, Truck, Users, UtensilsCrossed, Wallet, Calculator, type LucideIcon } from "lucide-react";
+import { businessKindOf, isReturn, useApp } from "../context/AppContext";
 import DrawerSheet from "../components/DrawerSheet";
 import { plain } from "../components/PlainPage";
 import { inRange, lastDaysRange, recordTime } from "../utils/erpCalculations";
@@ -15,7 +15,7 @@ interface StaffHomeProps {
 
 /** Home for someone who may not see the shop's sales, profit and money: their own sales today and the pages they may open. */
 export default function StaffHome({ lang, setScreen }: StaffHomeProps) {
-  const { user, can, lock, sales, employees, setCurrentInvoice, tNum, formatTaka } = useApp();
+  const { user, can, lock, sales, employees, settings, setCurrentInvoice, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
   const [counting, setCounting] = useState(false);
   const marks = useMemo(() => returnMarks(sales), [sales]);
@@ -26,7 +26,16 @@ export default function StaffHome({ lang, setScreen }: StaffHomeProps) {
   const sold = mine.reduce((sum, s) => sum + s.grandTotal, 0);
   const count = mine.filter(s => !isReturn(s)).length;
 
+  // Like in More: jobs for an artisan, the restaurant for a shop
+  const kind = businessKindOf(settings.businessType);
   const pages: Array<{ id: string; icon: LucideIcon; label: string; labelBn: string }> = [
+    ...(kind === "artisan"
+      ? [{ id: "jobs", icon: Scissors, label: "Job Orders", labelBn: "Adwuma" }]
+      : kind === "farm"
+        ? []
+        : [{ id: "restaurant", icon: UtensilsCrossed, label: "Restaurant", labelBn: "Adidibea" }]),
+    { id: "delivery", icon: Truck, label: "Delivery Hub", labelBn: "Kɔmafoɔ Hub" },
+    { id: "marketing", icon: MessageSquare, label: "Marketing", labelBn: "Dawubɔ" },
     { id: "inventory", icon: Boxes, label: "Stock", labelBn: "Akorae" },
     { id: "dues", icon: CreditCard, label: "Dues", labelBn: "Aka" },
     { id: "customers", icon: Users, label: "Customers", labelBn: "Atɔfoɔ" },

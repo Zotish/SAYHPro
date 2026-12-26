@@ -5,10 +5,11 @@
  *
  * No text message is sent yet, and any 6-digit code is accepted: put an SMS
  * provider into sendCode and verifyCode. Until then a code proves nothing, so it
- * never opens or resets an account in the cloud.
+ * never opens an account in the cloud. A forgotten password it resets only on a
+ * phone that is the owner's already; any other phone needs the recovery code.
  */
 
-import { sha256Hex } from "./sha256";
+import { sha256Hex } from "./sha256.ts";
 
 const SESSION_KEY = "haid-session";
 const ACCOUNTS_KEY = "haid-accounts";
@@ -30,6 +31,13 @@ export function normalizeGhPhone(input: string): string {
 export function isValidGhMobile(input: string): boolean {
   const d = normalizeGhPhone(input);
   return d.length === 9 && GH_PREFIXES.includes(d.slice(0, 2));
+}
+
+/** Can this be called? A number of Ghana with all its digits, or one from abroad written with its +. */
+export function isPhoneNumber(input: string): boolean {
+  const d = (input || "").replace(/\D/g, "");
+  if (input?.trim().startsWith("+") && !d.startsWith("233")) return d.length >= 8 && d.length <= 15;
+  return /^(233|0)?[235]\d{8}$/.test(d);
 }
 
 /** "244123456" → "24 412 3456" (as typed so far). */

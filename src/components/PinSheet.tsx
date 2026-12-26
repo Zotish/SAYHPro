@@ -38,7 +38,7 @@ export default function PinSheet({ isBn, title, onClose, onBack, onDone, onRemov
   };
 
   return (
-    <BottomSheet plain open onClose={onClose} onBack={onBack} depth={onBack ? 2 : 1} title={title}>
+    <BottomSheet open onClose={onClose} onBack={onBack} depth={onBack ? 2 : 1} title={title}>
       <div className="pt-5 pb-2">
         <PinPad
           isBn={isBn}

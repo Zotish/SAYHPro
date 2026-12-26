@@ -1,33 +1,32 @@
 import { useState } from "react";
 import type { ComponentType, ReactNode } from "react";
-import { ChevronRight, Check, Cloud, Store, ReceiptText, Globe, Database, LogOut, LockKeyhole, MapPin, UserCheck } from "lucide-react";
+import { ChevronRight, Cloud, Store, ReceiptText, Globe, Database, LogOut, LockKeyhole, MapPin, UserCheck } from "lucide-react";
 import { BUSINESS_TYPES, GHANA_TAX_RATES, useApp } from "../context/AppContext";
-import { useBack } from "../context/Trail";
 import { toast } from "../components/Toast";
-import BottomSheet from "../components/BottomSheet";
 import CloudSheet, { useCloud } from "../components/CloudSheet";
 import LoadBackupSheet from "../components/LoadBackupSheet";
 import PlainPage, { plain } from "../components/PlainPage";
 import PinSheet from "../components/PinSheet";
+import PlainSheet, { BigField, Field, LongField, Row as Line, Words, mainButton } from "../components/SheetKit";
 import { getSession } from "../utils/auth";
 import { backupName, backupText } from "../utils/backup";
 import { downloadBlob } from "../utils/pdf";
 import { OPEN_INSTALL_EVENT, useInstallMode } from "../utils/pwaInstall";
 import { shopsFor } from "../utils/shops";
+import { AT_RECOVERY } from "../utils/cloudWords";
+import { useKept } from "../context/Trail";
 
 interface SettingsProps {
   lang: "en" | "bn";
   setLang: (l: "en" | "bn") => void;
   setScreen: (s: string) => void;
   onLogout?: () => void;
+  /** AT_RECOVERY: straight to the recovery code. */
+  focusId?: number;
 }
 
 // One shared list (also used by onboarding) — includes restaurants, artisans and farmers
 const businessTypes: string[] = BUSINESS_TYPES.map(b => b.label);
-
-const field =
-  "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
-const label = "block text-xs font-semibold text-ink/70 mb-1.5";
 
 function Toggle({ on, onChange, label: aria }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
@@ -93,7 +92,7 @@ function ToggleRow({ title, hint, on, onChange }: { title: string; hint?: string
   );
 }
 
-export default function Settings({ lang, setLang, setScreen, onLogout }: SettingsProps) {
+export default function Settings({ lang, setLang, setScreen, onLogout, focusId }: SettingsProps) {
   const { settings, updateSettings, user, setUser, lock, ownShop, resetToDefaultData, startEmpty, allRecords, employees, tNum } = useApp();
   const isBn = lang === "bn";
   const installMode = useInstallMode();
@@ -106,9 +105,9 @@ export default function Settings({ lang, setLang, setScreen, onLogout }: Setting
   // Someone on the staff may be let in here, but not to the data and to who may do what
   const isOwner = user?.id === "owner";
 
-  const [sheet, setSheet] = useState<"shop" | "app" | "tax" | "data" | "footer" | "tin" | "reset" | "empty" | "load" | "staff" | "pin" | "cloud" | null>(null);
-  // Opened from another sheet: the phone's back button returns to that one
-  const from = sheet === "footer" || sheet === "tin" ? "tax" : sheet === "reset" || sheet === "empty" ? "data" : null;
+  // Opened for the recovery code: once, not again when this page is come back to
+  const [atRecovery, setAtRecovery] = useKept("settings.recovery", focusId === AT_RECOVERY);
+  const [sheet, setSheet] = useState<"shop" | "app" | "tax" | "data" | "footer" | "tin" | "reset" | "empty" | "load" | "staff" | "pin" | "cloud" | null>(atRecovery ? "cloud" : null);
   const withPin = employees.filter(e => e.pin && e.status === "active").length;
   const setStaffLogin = (on: boolean) => {
     // The owner needs a PIN of their own before anybody is asked for one
@@ -116,13 +115,13 @@ export default function Settings({ lang, setLang, setScreen, onLogout }: Setting
     setUser("owner");
     updateSettings({ staffLogin: on });
   };
-  useBack(from ? 1 : 0, () => setSheet(from));
 
   // Shop details form (filled when the sheet opens)
   const [shopName, setShopName] = useState(settings.shopName);
   const [shopNameBn, setShopNameBn] = useState(settings.shopNameBn);
   const [ownerName, setOwnerName] = useState(settings.ownerName);
   const [businessType, setBusinessType] = useState(settings.businessType);
+  const [pickingType, setPickingType] = useState(false);
   const [phone, setPhone] = useState(settings.phone);
   const [address, setAddress] = useState(settings.address);
   const [footer, setFooter] = useState(settings.receiptFooter || "");
@@ -135,6 +134,7 @@ export default function Settings({ lang, setLang, setScreen, onLogout }: Setting
     setBusinessType(settings.businessType);
     setPhone(settings.phone);
     setAddress(settings.address);
+    setPickingType(false);
     setSheet("shop");
   };
 
@@ -166,6 +166,18 @@ export default function Settings({ lang, setLang, setScreen, onLogout }: Setting
     return found ? (isBn ? found.labelBn : short(found.label)) : short(settings.businessType || "");
   })();
   const defaultFooter = "Thank you for shopping with us! Medaase!";
+
+  /** The two buttons under a question that cannot be answered by accident. */
+  const sure = (yes: string, onYes: () => void) => (
+    <div className="flex gap-2">
+      <button onClick={() => setSheet(null)} className={`${plain.side} flex-1`}>
+        {isBn ? "Gyae" : "Cancel"}
+      </button>
+      <button onClick={onYes} className="flex-1 h-12 rounded-xl bg-ink hover:bg-ink/85 text-white text-[15px] font-medium cursor-pointer">
+        {yes}
+      </button>
+    </div>
+  );
 
   return (
     <PlainPage>
@@ -229,25 +241,19 @@ export default function Settings({ lang, setLang, setScreen, onLogout }: Setting
       )}
 
       {/* ---------------- App ---------------- */}
-      <BottomSheet open={sheet === "app"} onClose={() => setSheet(null)} title="App">
-        <div className="-my-1 border-t border-nv-100">
-          <div className="min-h-12 py-2.5 flex items-center gap-3 border-b border-nv-100">
-            <span className="flex-1 text-[15px] text-ink">{isBn ? "Kasa" : "Language"}</span>
-            <div className="grid grid-cols-2 gap-2 w-40 flex-shrink-0">
-              {(
-                [
+      {sheet === "app" ? (
+        <PlainSheet isBn={isBn} onClose={() => setSheet(null)} title="App">
+          <div className="flex items-end justify-between gap-4 border-b border-nv-100">
+            <span className="py-3 text-[15px] text-ink">{isBn ? "Kasa" : "Language"}</span>
+            <div className="-mb-px">
+              <Words
+                items={[
                   { id: "en", label: "English" },
                   { id: "bn", label: "Twi" },
-                ] as const
-              ).map(l => (
-                <button
-                  key={l.id}
-                  onClick={() => setLang(l.id)}
-                  className={`py-1.5 rounded-xl border text-[13px] text-center cursor-pointer ${lang === l.id ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"}`}
-                >
-                  {l.label}
-                </button>
-              ))}
+                ]}
+                value={lang}
+                onChange={setLang}
+              />
             </div>
           </div>
           <ToggleRow
@@ -262,12 +268,12 @@ export default function Settings({ lang, setLang, setScreen, onLogout }: Setting
             on={!!settings.soundEnabled}
             onChange={v => updateSettings({ soundEnabled: v })}
           />
-        </div>
-      </BottomSheet>
+        </PlainSheet>
+      ) : null}
 
       {/* ---------------- Receipts & tax ---------------- */}
-      <BottomSheet open={sheet === "tax"} onClose={() => setSheet(null)} title={isBn ? "Rasiid & takisi" : "Receipts & tax"}>
-        <div className="-my-1 border-t border-nv-100">
+      {sheet === "tax" ? (
+        <PlainSheet isBn={isBn} onClose={() => setSheet(null)} title={isBn ? "Rasiid & takisi" : "Receipts & tax"}>
           <Row
             title={isBn ? "Rasiid ase asɛm" : "Receipt message"}
             value={settings.receiptFooter || defaultFooter}
@@ -292,12 +298,12 @@ export default function Settings({ lang, setLang, setScreen, onLogout }: Setting
               }}
             />
           )}
-        </div>
-      </BottomSheet>
+        </PlainSheet>
+      ) : null}
 
       {/* ---------------- Staff login ---------------- */}
-      <BottomSheet open={sheet === "staff"} onClose={() => setSheet(null)} title={isBn ? "Adwumayɛfoɔ PIN" : "Staff login"}>
-        <div className="-my-1 border-t border-nv-100">
+      {sheet === "staff" ? (
+        <PlainSheet isBn={isBn} onClose={() => setSheet(null)} title={isBn ? "Adwumayɛfoɔ PIN" : "Staff login"}>
           <ToggleRow title={isBn ? "Bisa PIN" : "Ask for a PIN"} on={!!settings.staffLogin} onChange={setStaffLogin} />
           {settings.ownerPin && <Row title={isBn ? "Wo PIN" : "Your PIN"} value={isBn ? "Sesa" : "Change"} onClick={() => setSheet("pin")} />}
           <Row
@@ -305,8 +311,8 @@ export default function Settings({ lang, setLang, setScreen, onLogout }: Setting
             value={isBn ? `${withPin} wɔ PIN` : `${withPin} of ${employees.length} have a PIN`}
             onClick={() => setScreen("employees")}
           />
-        </div>
-      </BottomSheet>
+        </PlainSheet>
+      ) : null}
       {sheet === "pin" && (
         <PinSheet
           isBn={isBn}
@@ -322,175 +328,160 @@ export default function Settings({ lang, setLang, setScreen, onLogout }: Setting
       )}
 
       {/* ---------------- Data ---------------- */}
-      <BottomSheet open={sheet === "data"} onClose={() => setSheet(null)} title={isBn ? "Nsɛm" : "Data"}>
-        <div className="-my-1 border-t border-nv-100">
+      {sheet === "data" ? (
+        <PlainSheet isBn={isBn} onClose={() => setSheet(null)} title={isBn ? "Nsɛm" : "Data"}>
           <Row title={isBn ? "Twe backup" : "Download backup"} onClick={exportBackup} />
           <Row title={isBn ? "Fa backup san ba" : "Load backup"} onClick={() => setSheet("load")} />
           {!ownShop && <Row title={isBn ? "San hyɛ demo data aseɛ" : "Reset demo data"} onClick={() => setSheet("reset")} />}
           {!ownShop && <Row title={isBn ? "Fiti aseɛ foforɔ" : "Start with an empty shop"} onClick={() => setSheet("empty")} />}
-        </div>
-      </BottomSheet>
+        </PlainSheet>
+      ) : null}
       {sheet === "load" && <LoadBackupSheet isBn={isBn} onClose={() => setSheet(null)} onBack={() => setSheet("data")} />}
 
       {/* ---------------- Cloud ---------------- */}
-      {sheet === "cloud" && <CloudSheet isBn={isBn} onClose={() => setSheet(null)} onStaffLogin={() => setSheet("staff")} />}
+      {sheet === "cloud" && (
+        <CloudSheet
+          isBn={isBn}
+          first={atRecovery ? "recovery" : "main"}
+          onClose={() => {
+            setAtRecovery(false);
+            setSheet(null);
+          }}
+          onStaffLogin={() => setSheet("staff")}
+        />
+      )}
 
       {/* ---------------- Shop details ---------------- */}
-      <BottomSheet
-        open={sheet === "shop"}
-        onClose={() => setSheet(null)}
-        title={isBn ? "Dukan ho nsɛm" : "Shop details"}
-        footer={
-          <button
-            onClick={saveShop}
-            disabled={!shopName.trim() || !ownerName.trim()}
-            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Check size={18} /> {isBn ? "Kora" : "Save"}
-          </button>
-        }
-      >
-        <div className="space-y-4">
-          <div>
-            <label className={label}>{isBn ? "Dukan din" : "Shop name"}</label>
-            <input value={shopName} onChange={e => setShopName(e.target.value)} className={field} />
-          </div>
-          <div>
-            <label className={label}>
-              {isBn ? "Dukan din (Twi)" : "Shop name in Twi"} <span className="font-normal text-ink/40">({isBn ? "sɛ ɛwɔ hɔ" : "optional"})</span>
-            </label>
-            <input value={shopNameBn} onChange={e => setShopNameBn(e.target.value)} className={field} />
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Wura din" : "Owner name"}</label>
-            <input value={ownerName} onChange={e => setOwnerName(e.target.value)} className={field} />
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Adwuma ahosuo" : "Type of business"}</label>
-            <select value={businessType} onChange={e => setBusinessType(e.target.value)} className={`${field} cursor-pointer`}>
-              {!businessTypes.includes(businessType) && businessType && <option value={businessType}>{businessType}</option>}
-              {businessTypes.map(b => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Fon nɔma" : "Phone"}</label>
-            <input type="tel" inputMode="tel" value={phone} onChange={e => setPhone(e.target.value)} className={`${field} num`} />
-          </div>
-          <div>
-            <label className={label}>{isBn ? "Beaeɛ" : "Address"}</label>
-            <input value={address} onChange={e => setAddress(e.target.value)} className={field} />
-          </div>
-        </div>
-      </BottomSheet>
+      {sheet === "shop" ? (
+        <PlainSheet
+          isBn={isBn}
+          onClose={() => setSheet(null)}
+          title={isBn ? "Dukan ho nsɛm" : "Shop details"}
+          footer={
+            <button onClick={saveShop} disabled={!shopName.trim() || !ownerName.trim()} className={mainButton}>
+              {isBn ? "Kora" : "Save"}
+            </button>
+          }
+          list={
+            pickingType
+              ? {
+                  title: isBn ? "Adwuma ahosuo" : "Type of business",
+                  value: businessType,
+                  items: [...(businessType && !businessTypes.includes(businessType) ? [businessType] : []), ...businessTypes].map(b => ({ id: b, label: b })),
+                  onPick: b => {
+                    setBusinessType(b);
+                    setPickingType(false);
+                  },
+                }
+              : null
+          }
+          onPickClose={() => setPickingType(false)}
+        >
+          <Field label={isBn ? "Dukan din" : "Shop name"} value={shopName} onChange={setShopName} />
+          <Field label={isBn ? "Dukan din (Twi)" : "Shop name in Twi"} value={shopNameBn} onChange={setShopNameBn} placeholder={isBn ? "sɛ ɛwɔ hɔ" : "optional"} />
+          <Field label={isBn ? "Wura din" : "Owner name"} value={ownerName} onChange={setOwnerName} />
+          <Line label={isBn ? "Adwuma ahosuo" : "Type of business"} onClick={() => setPickingType(true)}>
+            {businessType}
+          </Line>
+          <Field label={isBn ? "Fon nɔma" : "Phone"} type="tel" value={phone} onChange={setPhone} />
+          <Field label={isBn ? "Beaeɛ" : "Address"} value={address} onChange={setAddress} end />
+        </PlainSheet>
+      ) : null}
 
       {/* ---------------- Receipt message ---------------- */}
-      <BottomSheet
-        open={sheet === "footer"}
-        onClose={() => setSheet(null)}
-        title={isBn ? "Rasiid ase asɛm" : "Receipt message"}
-        footer={
-          <button
-            onClick={() => {
-              updateSettings({ receiptFooter: footer.trim() });
-              setSheet("tax");
-            }}
-            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Check size={18} /> {isBn ? "Kora" : "Save"}
-          </button>
-        }
-      >
-        <textarea
-          rows={3}
-          maxLength={120}
-          value={footer}
-          onChange={e => setFooter(e.target.value)}
-          placeholder="Thank you for shopping with us! Medaase!"
-          className="w-full px-3 py-2.5 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden resize-none"
-        />
-        <div className="text-right text-[11px] text-ink/40 mt-1">{footer.length}/120</div>
-      </BottomSheet>
+      {sheet === "footer" ? (
+        <PlainSheet
+          isBn={isBn}
+          onClose={() => setSheet(null)}
+          onBack={() => setSheet("tax")}
+          title={isBn ? "Rasiid ase asɛm" : "Receipt message"}
+          footer={
+            <button
+              onClick={() => {
+                updateSettings({ receiptFooter: footer.trim() });
+                setSheet("tax");
+              }}
+              className={mainButton}
+            >
+              {isBn ? "Kora" : "Save"}
+            </button>
+          }
+        >
+          <div className="pt-1 pb-2 border-b border-nv-200 focus-within:border-em-700">
+            <LongField
+              name={isBn ? "Rasiid ase asɛm" : "Receipt message"}
+              value={footer}
+              onChange={text => setFooter(text.slice(0, 120))}
+              placeholder="Thank you for shopping with us! Medaase!"
+              autoFocus
+              className="text-[15px] leading-6"
+            />
+          </div>
+          <div className="num text-right text-xs text-ink/55 mt-1.5">{footer.length}/120</div>
+        </PlainSheet>
+      ) : null}
 
       {/* ---------------- TIN ---------------- */}
-      <BottomSheet
-        open={sheet === "tin"}
-        onClose={() => setSheet(null)}
-        title="TIN"
-        footer={
-          <button
-            onClick={() => {
-              updateSettings({ tin: tin.trim() });
-              setSheet("tax");
-            }}
-            className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Check size={18} /> {isBn ? "Kora" : "Save"}
-          </button>
-        }
-      >
-        <input value={tin} onChange={e => setTin(e.target.value.toUpperCase())} placeholder="C0001234567" className={`${field} num`} />
-      </BottomSheet>
+      {sheet === "tin" ? (
+        <PlainSheet
+          isBn={isBn}
+          onClose={() => setSheet(null)}
+          onBack={() => setSheet("tax")}
+          title="TIN"
+          footer={
+            <button
+              onClick={() => {
+                updateSettings({ tin: tin.trim() });
+                setSheet("tax");
+              }}
+              className={mainButton}
+            >
+              {isBn ? "Kora" : "Save"}
+            </button>
+          }
+        >
+          <BigField name="TIN" value={tin} onChange={text => setTin(text.toUpperCase())} placeholder="C0001234567" autoFocus />
+        </PlainSheet>
+      ) : null}
 
       {/* ---------------- Reset ---------------- */}
-      <BottomSheet
-        open={sheet === "reset"}
-        onClose={() => setSheet(null)}
-        title={isBn ? "San hyɛ demo data aseɛ?" : "Reset demo data?"}
-        footer={
-          <div className="flex gap-2">
-            <button onClick={() => setSheet(null)} className="flex-1 h-12 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
-              {isBn ? "Gyae" : "Cancel"}
-            </button>
-            <button
-              onClick={() => {
-                resetToDefaultData();
-                setSheet(null);
-              }}
-              className="flex-1 h-12 rounded-xl bg-ink hover:bg-ink/85 text-white text-sm font-bold cursor-pointer"
-            >
-              {isBn ? "San hyɛ aseɛ" : "Reset"}
-            </button>
-          </div>
-        }
-      >
-        <p className="text-sm text-ink/70 leading-relaxed">
-          {isBn
-            ? "Nnoɔma, tɔn, akawnt, atɔfoɔ ne ka nyinaa bɛsan akɔ demo mu. Wontumi nsan nnya deɛ wode kaa ho."
-            : "All products, sales, accounts, customers and expenses go back to the demo data. Anything you added will be lost — download a backup first if you need it."}
-        </p>
-      </BottomSheet>
+      {sheet === "reset" ? (
+        <PlainSheet
+          isBn={isBn}
+          onClose={() => setSheet(null)}
+          onBack={() => setSheet("data")}
+          title={isBn ? "San hyɛ demo data aseɛ?" : "Reset demo data?"}
+          footer={sure(isBn ? "San hyɛ aseɛ" : "Reset", () => {
+            resetToDefaultData();
+            setSheet(null);
+          })}
+        >
+          <p className="text-[15px] leading-relaxed text-ink/70">
+            {isBn
+              ? "Nnoɔma, tɔn, akawnt, atɔfoɔ ne ka nyinaa bɛsan akɔ demo mu. Wontumi nsan nnya deɛ wode kaa ho."
+              : "All products, sales, accounts, customers and expenses go back to the demo data. Anything you added will be lost — download a backup first if you need it."}
+          </p>
+        </PlainSheet>
+      ) : null}
 
       {/* ---------------- Start empty ---------------- */}
-      <BottomSheet
-        open={sheet === "empty"}
-        onClose={() => setSheet(null)}
-        title={isBn ? "Fiti aseɛ foforɔ?" : "Start with an empty shop?"}
-        footer={
-          <div className="flex gap-2">
-            <button onClick={() => setSheet(null)} className="flex-1 h-12 rounded-xl border border-nv-200 text-sm font-semibold text-ink hover:bg-nv-50 cursor-pointer">
-              {isBn ? "Gyae" : "Cancel"}
-            </button>
-            <button
-              onClick={() => {
-                const undo = startEmpty({ ...settings });
-                toast({ type: "success", title: isBn ? "Dukan no da mpan" : "The shop is empty", undo, undone: "Demo data is back" });
-                setSheet(null);
-              }}
-              className="flex-1 h-12 rounded-xl bg-ink hover:bg-ink/85 text-white text-sm font-bold cursor-pointer"
-            >
-              {isBn ? "Fiti aseɛ" : "Start empty"}
-            </button>
-          </div>
-        }
-      >
-        <p className="text-sm text-ink/70 leading-relaxed">
-          {isBn ? "Demo nneɛma, tɔn, atɔfoɔ ne sika nyinaa bɛfi hɔ. Wo dukan din ne wo nɔma bɛka hɔ." : "The demo items, sales, customers and money go. The shop's name and number stay."}
-        </p>
-      </BottomSheet>
+      {sheet === "empty" ? (
+        <PlainSheet
+          isBn={isBn}
+          onClose={() => setSheet(null)}
+          onBack={() => setSheet("data")}
+          title={isBn ? "Fiti aseɛ foforɔ?" : "Start with an empty shop?"}
+          footer={sure(isBn ? "Fiti aseɛ" : "Start empty", () => {
+            const undo = startEmpty({ ...settings });
+            toast({ type: "success", title: isBn ? "Dukan no da mpan" : "The shop is empty", undo, undone: "Demo data is back" });
+            setSheet(null);
+          })}
+        >
+          <p className="text-[15px] leading-relaxed text-ink/70">
+            {isBn ? "Demo nneɛma, tɔn, atɔfoɔ ne sika nyinaa bɛfi hɔ. Wo dukan din ne wo nɔma bɛka hɔ." : "The demo items, sales, customers and money go. The shop's name and number stay."}
+          </p>
+        </PlainSheet>
+      ) : null}
     </PlainPage>
   );
 }

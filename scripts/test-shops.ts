@@ -55,12 +55,13 @@ console.log("\n1. Goods leave one shop");
   const rice = goods.find(p => p.id === 7)!;
   const soap = goods.find(p => p.name === "Soap")!;
   assert(goods.length === 2 && rice.stock === 16, "an item with the same name gets the goods", goods.map(p => [p.id, p.stock]));
-  assert(rice.buyPrice === 58, "its own cost price stays");
+  const leftAt = out.sent.find(x => x.item.name !== soap!.name)!.item.buyPrice;
+  assert(Math.abs(rice.buyPrice - (4 * 58 + 12 * leftAt) / 16) < 1e-9, "each unit counts at the average of here and there", [rice.buyPrice, leftAt]);
   assert(!!soap && soap.stock === 3 && soap.id !== 2 && soap.sellPrice === 6.5, "an item it did not have comes along, with a new id", soap);
   const got = became.batches as Batch[];
   assert(got.length === going.length && got.every(b => b.productId === 7) && got.find(b => b.no === "A")?.expiry === "2027-01-31" && got.find(b => b.no === "A")?.qty === 8, "the dates come along", got);
   const entry = (became.ledger as LedgerEntry[])[0];
-  assert(entry.kind === "capital_kind" && entry.amount === 12 * 58 + 3 * 5, "the owner put these goods in", entry);
+  assert(entry.kind === "capital_kind" && Math.abs(entry.amount - (12 * leftAt + 3 * 5)) < 1e-9, "the owner put these goods in, at what they were worth there", entry);
   assert(/First Shop/.test((became.notifications as NotificationItem[])[0].title), "the shop is told");
   const at = (records: { products?: unknown; ledger?: unknown }) =>
     buildBalanceSheet({
@@ -99,12 +100,12 @@ console.log("\n5. The VAT months of a real shop");
 {
   const at = new Date(2026, 11, 25, 12);
   const sale = (day: Date, total: number, vat: number) => ({ createdAt: day.toISOString(), grandTotal: total, tax: vat ? { vat, nhil: 0, getfund: 0, total: vat } : undefined }) as unknown as Sale;
-  const months = vatMonths([sale(new Date(2026, 9, 3, 9), 120, 20), sale(new Date(2026, 9, 31, 23, 59), 60, 10), sale(new Date(2026, 11, 1, 0, 1), 240, 40), sale(new Date(2026, 11, 2), -120, -20)], at);
+  const months = vatMonths([sale(new Date(2026, 9, 3, 9), 120, 20), sale(new Date(2026, 9, 31, 23, 59), 60, 10), sale(new Date(2026, 11, 1, 0, 1), 240, 40), sale(new Date(2026, 11, 2), -120, -20)], [], at);
   assert(months.map(m => m.id).join() === "VAT-2026-12,VAT-2026-11,VAT-2026-10", "every month since the first sale, newest first", months.map(m => m.id));
   assert(months[2].turnover === 180 && months[2].netPayable === 30, "a month holds its own sales", months[2]);
   assert(months[0].running === true && !months[1].running && months[0].netPayable === 20, "returned goods take their VAT back; this month still runs", months[0]);
   assert(months[1].netPayable === 0, "a month without sales owes nothing");
-  const none = vatMonths([], at);
+  const none = vatMonths([], [], at);
   assert(none.length === 1 && none[0].month === "December" && none[0].netPayable === 0, "a new shop has this month only", none);
 }
 

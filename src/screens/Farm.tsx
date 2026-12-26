@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
-import { Trash2 } from "lucide-react";
 import { useApp, FarmCrop, Sale } from "../context/AppContext";
 import { useKept } from "../context/Trail";
-import BottomSheet from "../components/BottomSheet";
-import PlainPage, { BarRow, Seg, plain } from "../components/PlainPage";
-import PlainSheet, { AmountInput, Ends, Field, HeroField, Icons, PersonLine, Row, Stack, Words, canType, mainButton } from "../components/SheetKit";
+import EditDelete from "../components/EditDelete";
+import PlainPage, { BarRow, ListRow, Seg, plain } from "../components/PlainPage";
+import PlainSheet, { AmountInput, Ends, Field, HeroField, Icons, Part, PersonLine, Row, Stack, Words, canType, mainButton } from "../components/SheetKit";
 import CROPS from "../components/cropIcons";
+import useAccountPick from "../components/useAccountPick";
 import { idTime } from "../utils/ids";
+import { phoneFits } from "../utils/phoneCheck";
 
 interface FarmProps {
   lang: "en" | "bn";
@@ -28,11 +29,11 @@ const PAY_METHODS: Array<{ id: Sale["paymentMethod"]; en: string; bn: string }> 
   { id: "due", en: "Credit", bn: "Bosea" },
 ];
 
-const field =
-  "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
-const label = "block text-xs font-semibold text-ink/70 mb-1.5";
-const chip = (on: boolean) =>
-  `px-3 h-9 rounded-lg border text-sm font-semibold cursor-pointer whitespace-nowrap ${on ? "border-em-600 bg-em-50 text-ink" : "border-nv-200 text-ink"}`;
+/** A cost in the language of today, whichever it was written in. */
+const costName = (label: string, isBn: boolean) => {
+  const known = COST_TYPES.find(c => c.en === label || c.bn === label);
+  return known ? (isBn ? known.bn : known.en) : label;
+};
 
 /** One of them: "bags" → "bag", "boxes" → "box". */
 const unitOne = (u: string) => u.replace(/(ch|x)es$/, "$1").replace(/s$/, "");
@@ -55,19 +56,12 @@ function totals(c: FarmCrop) {
 }
 
 export default function Farm({ lang }: FarmProps) {
-  const { farmCrops, updateFarmCrop, addFarmCost, askIfShort, addFarmHarvest, deleteFarmCrop, accounts, formatTaka, tNum } = useApp();
+  const { farmCrops, updateFarmCrop, deleteFarmCrop, formatTaka, tNum } = useApp();
   const isBn = lang === "bn";
 
   const [tab, setTab] = useKept<"active" | "closed">("farm.tab", "active");
   const [openId, setOpenId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"none" | "new" | "cost" | "harvest" | "sell">("none");
-  const [confirmDelete, setConfirmDelete] = useState(false);
-
-  // Entries
-  const [costType, setCostType] = useState(COST_TYPES[0].en);
-  const [amount, setAmount] = useState("");
-  const [qty, setQty] = useState("");
-  const [paidFrom, setPaidFrom] = useState(accounts[0]?.name || "Cash");
 
   const active = farmCrops.filter(c => !c.closed);
   const closed = farmCrops.filter(c => c.closed);
@@ -87,21 +81,15 @@ export default function Farm({ lang }: FarmProps) {
   const crop = farmCrops.find(c => c.id === openId) || null;
   const t = crop ? totals(crop) : null;
 
-  const openEntry = (s: "cost" | "harvest" | "sell") => {
-    setAmount("");
-    setQty("");
-    setSheet(s);
-  };
   const closeAll = () => {
     setOpenId(null);
     setSheet("none");
-    setConfirmDelete(false);
   };
 
   // Recent activity on one crop, newest first (ids carry the time)
   const activity = crop
     ? [
-        ...crop.costs.map(x => ({ id: x.id, t: idTime(x.id), text: x.label, value: `−${formatTaka(x.amount)}`, green: false })),
+        ...crop.costs.map(x => ({ id: x.id, t: idTime(x.id), text: costName(x.label, isBn), value: `−${formatTaka(x.amount)}`, green: false })),
         ...crop.harvests.map(x => ({ id: x.id, t: idTime(x.id), text: isBn ? "Twaeɛ" : "Harvest", value: `+${tNum(x.qty)} ${crop.unit}`, green: false })),
         ...crop.sold.map(x => ({
           id: x.id,
@@ -184,175 +172,76 @@ export default function Farm({ lang }: FarmProps) {
       </button>
 
       {/* Crop details */}
-      <BottomSheet
-        open={!!crop && sheet === "none"}
-        onClose={closeAll}
-        title={crop?.crop || ""}
-        footer={
-          crop && !crop.closed ? (
-            <div className="grid grid-cols-3 gap-2">
-              <button onClick={() => openEntry("cost")} className="h-11 rounded-xl border border-nv-200 bg-white hover:bg-nv-50 text-sm font-bold text-ink cursor-pointer">
-                {isBn ? "Ka" : "Add cost"}
-              </button>
-              <button onClick={() => openEntry("harvest")} className="h-11 rounded-xl border border-nv-200 bg-white hover:bg-nv-50 text-sm font-bold text-ink cursor-pointer">
-                {isBn ? "Twaeɛ" : "Harvest"}
-              </button>
-              <button onClick={() => openEntry("sell")} className="h-11 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer">
-                {isBn ? "Tɔn" : "Sell"}
-              </button>
-            </div>
-          ) : null
-        }
-      >
-        {crop && t && (
-          <div className="space-y-4">
-            <div className="rounded-xl border border-nv-200 divide-y divide-nv-100">
-              {[
-                { l: isBn ? "Ka" : "Spent", v: formatTaka(Math.round(t.spent)) },
-                { l: isBn ? "Twaeɛ" : "Harvested", v: `${tNum(t.harvested)} ${crop.unit}` },
-                { l: isBn ? "Tɔn" : "Sold", v: `${tNum(t.soldQty)} ${crop.unit} · ${formatTaka(Math.round(t.soldAmount))}` },
-                { l: isBn ? "Aka" : "Left", v: `${tNum(t.left)} ${crop.unit}` },
-                ...(t.harvested > 0
-                  ? [{ l: `${isBn ? "Ka" : "Cost per"} ${unitOne(crop.unit)}`, v: formatTaka(Math.round(t.costPerUnit * 100) / 100) }]
-                  : []),
-                { l: isBn ? "Mfasoɔ" : "Profit", v: formatTaka(Math.round(t.profit)), green: t.profit >= 0 },
-              ].map(r => (
-                <div key={r.l} className="flex items-center justify-between gap-4 px-3.5 py-2.5 text-sm">
-                  <span className="text-ink/60">{r.l}</span>
-                  <span className={`num font-bold ${"green" in r && r.green ? "text-em-700" : "text-ink"}`}>{r.v}</span>
-                </div>
-              ))}
-            </div>
-
-            {t.harvested > 0 && t.costPerUnit > 0 && (
-              <div className="rounded-xl bg-em-50 border border-em-200 px-3.5 py-3 text-sm text-ink">
-                {isBn ? "Tɔn boro" : "Sell above"} <span className="num font-bold">{formatTaka(Math.ceil(t.costPerUnit * 2) / 2)}</span> {isBn ? "biara" : `a ${unitOne(crop.unit)}`}
-              </div>
-            )}
-
-            {activity.length > 0 && (
-              <div>
-                <div className={label}>{isBn ? "Nea asi" : "Recent"}</div>
-                <div className="rounded-xl border border-nv-200 divide-y divide-nv-100">
-                  {activity.slice(0, 8).map(a => (
-                    <div key={a.id} className="flex items-center justify-between gap-4 px-3.5 py-2 text-sm">
-                      <span className="text-ink truncate">{a.text}</span>
-                      <span className={`num font-semibold flex-shrink-0 ${a.green ? "text-em-700" : "text-ink"}`}>{a.value}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="flex items-center justify-between gap-3">
-              <button
-                onClick={() => updateFarmCrop(crop.id, { closed: !crop.closed })}
-                className="text-xs font-semibold text-ink/60 hover:text-ink cursor-pointer"
-              >
-                {crop.closed ? (isBn ? "Bue bio" : "Reopen") : isBn ? "Bere no awie" : "Close season"}
-              </button>
-              {confirmDelete ? (
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-ink">{isBn ? "Yi?" : "Delete?"}</span>
-                  <button onClick={() => setConfirmDelete(false)} className="px-3 h-8 rounded-lg border border-nv-200 text-xs font-semibold text-ink cursor-pointer">
-                    {isBn ? "Daabi" : "No"}
-                  </button>
-                  <button
-                    onClick={() => {
-                      deleteFarmCrop(crop.id);
-                      closeAll();
-                    }}
-                    className="px-3 h-8 rounded-lg bg-ink text-white text-xs font-semibold cursor-pointer"
-                  >
-                    {isBn ? "Yi" : "Delete"}
-                  </button>
-                </div>
-              ) : (
-                <button onClick={() => setConfirmDelete(true)} className="text-xs font-semibold text-ink/50 hover:text-ink flex items-center gap-1.5 cursor-pointer">
-                  <Trash2 size={13} /> {isBn ? "Yi" : "Delete"}
+      {crop && t && sheet === "none" ? (
+        <PlainSheet
+          isBn={isBn}
+          onClose={closeAll}
+          title={crop.crop}
+          footer={
+            crop.closed ? null : (
+              <div className="grid grid-cols-3 gap-2">
+                <button onClick={() => setSheet("cost")} className={`${plain.side} px-2!`}>
+                  {isBn ? "Ka" : "Add cost"}
                 </button>
-              )}
-            </div>
-          </div>
-        )}
-      </BottomSheet>
+                <button onClick={() => setSheet("harvest")} className={`${plain.side} px-2!`}>
+                  {isBn ? "Twaeɛ" : "Harvest"}
+                </button>
+                <button onClick={() => setSheet("sell")} className={mainButton}>
+                  {isBn ? "Tɔn" : "Sell"}
+                </button>
+              </div>
+            )
+          }
+        >
+          <Row label={isBn ? "Ka" : "Spent"}>{formatTaka(Math.round(t.spent))}</Row>
+          <Row label={isBn ? "Twaeɛ" : "Harvested"}>
+            {tNum(t.harvested)} {crop.unit}
+          </Row>
+          <Row label={isBn ? "Tɔn" : "Sold"}>
+            {tNum(t.soldQty)} {crop.unit} · {formatTaka(Math.round(t.soldAmount))}
+          </Row>
+          <Row label={isBn ? "Aka" : "Left"}>
+            {tNum(t.left)} {crop.unit}
+          </Row>
+          {t.harvested > 0 ? (
+            <Row label={`${isBn ? "Ka" : "Cost per"} ${unitOne(crop.unit)}`}>{formatTaka(Math.round(t.costPerUnit * 100) / 100)}</Row>
+          ) : null}
+          {t.harvested > 0 && t.costPerUnit > 0 ? (
+            <Row label={isBn ? "Tɔn boro" : "Sell above"}>
+              {formatTaka(Math.ceil(t.costPerUnit * 2) / 2)} {isBn ? "biara" : `a ${unitOne(crop.unit)}`}
+            </Row>
+          ) : null}
+          <Row label={isBn ? "Mfasoɔ" : "Profit"}>
+            <span className={`font-medium ${t.profit >= 0 ? "text-em-700" : ""}`}>{formatTaka(Math.round(t.profit)).replace("-", "−")}</span>
+          </Row>
 
-      {/* Add cost */}
-      <BottomSheet
-        open={!!crop && sheet === "cost"}
-        onClose={() => setSheet("none")}
-        depth={2}
-        title={isBn ? "Ka" : "Add cost"}
-        footer={
-          <button
-            onClick={() => {
-              if (!crop) return;
-              const ct = COST_TYPES.find(c => c.en === costType)!;
-              askIfShort(paidFrom, Number(amount) || 0, () => {
-                addFarmCost(crop.id, { label: isBn ? ct.bn : ct.en, amount: Number(amount) || 0, paidFrom });
-                setSheet("none");
-              });
-            }}
-            disabled={!(Number(amount) > 0)}
-            className="w-full h-11 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {isBn ? "Kora" : "Save"}
-          </button>
-        }
-      >
-        <div className="space-y-3.5">
-          <div className="flex flex-wrap gap-2">
-            {COST_TYPES.map(c => (
-              <button key={c.en} onClick={() => setCostType(c.en)} className={chip(costType === c.en)}>
-                {isBn ? c.bn : c.en}
-              </button>
-            ))}
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className={label}>{isBn ? "Sika (₵)" : "Amount (₵)"}</label>
-              <input type="number" inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} className={field} placeholder="0" />
-            </div>
-            <div>
-              <label className={label}>{isBn ? "Firi" : "Paid from"}</label>
-              <select value={paidFrom} onChange={e => setPaidFrom(e.target.value)} className={`${field} cursor-pointer`}>
-                {accounts.map(a => (
-                  <option key={a.id} value={a.name}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        </div>
-      </BottomSheet>
+          {activity.length > 0 ? (
+            <>
+              <Part>{isBn ? "Nea asi" : "Recent"}</Part>
+              {activity.slice(0, 8).map(a => (
+                <ListRow key={a.id} tight name={a.text} value={<span className={a.green ? "text-em-700" : ""}>{a.value}</span>} />
+              ))}
+            </>
+          ) : null}
 
-      {/* Harvest */}
-      <BottomSheet
-        open={!!crop && sheet === "harvest"}
-        onClose={() => setSheet("none")}
-        depth={2}
-        title={isBn ? "Twaeɛ" : "Add harvest"}
-        footer={
-          <button
-            onClick={() => {
-              if (!crop) return;
-              addFarmHarvest(crop.id, Number(qty) || 0);
-              setSheet("none");
-            }}
-            disabled={!(Number(qty) > 0)}
-            className="w-full h-11 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {isBn ? "Kora" : "Save"}
-          </button>
-        }
-      >
-        <label className={label}>
-          {isBn ? "Dodoɔ" : "How many"} ({crop?.unit})
-        </label>
-        <input type="number" inputMode="decimal" autoFocus value={qty} onChange={e => setQty(e.target.value)} className={field} placeholder="0" />
-      </BottomSheet>
+          <div className="pt-2">
+            <EditDelete
+              isBn={isBn}
+              what="crop"
+              whatBn="nnɔbae"
+              edit={crop.closed ? (isBn ? "Bue bio" : "Reopen") : isBn ? "Bere no awie" : "Close season"}
+              onEdit={() => updateFarmCrop(crop.id, { closed: !crop.closed })}
+              onDelete={() => {
+                deleteFarmCrop(crop.id);
+                closeAll();
+              }}
+            />
+          </div>
+        </PlainSheet>
+      ) : null}
 
+      {crop && sheet === "cost" ? <CropCostSheet crop={crop} isBn={isBn} onClose={() => setSheet("none")} /> : null}
+      {crop && sheet === "harvest" ? <HarvestSheet crop={crop} isBn={isBn} onClose={() => setSheet("none")} /> : null}
       {crop && t && sheet === "sell" && <SellHarvestSheet crop={crop} left={t.left} costPerUnit={t.costPerUnit} isBn={isBn} onClose={() => setSheet("none")} />}
       {sheet === "new" && (
         <NewCropSheet
@@ -366,6 +255,83 @@ export default function Farm({ lang }: FarmProps) {
         />
       )}
     </PlainPage>
+  );
+}
+
+/** Money spent on a crop: for what, how much, and from which account. */
+function CropCostSheet({ crop, isBn, onClose }: { crop: FarmCrop; isBn: boolean; onClose: () => void }) {
+  const { addFarmCost, askIfShort, accounts } = useApp();
+  const [kind, setKind] = useState(COST_TYPES[0].en);
+  const [amount, setAmount] = useState("");
+  const from = useAccountPick(isBn ? "Firi" : "Paid from");
+  const spent = Number(amount) || 0;
+
+  const save = () => {
+    const paidFrom = accounts.find(a => a.id === from.accountId)?.name || "Cash";
+    askIfShort(paidFrom, spent, () => {
+      addFarmCost(crop.id, { label: costName(kind, isBn), amount: spent, paidFrom });
+      onClose();
+    });
+  };
+
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      depth={2}
+      title={isBn ? "Ka" : "Add cost"}
+      footer={
+        <button onClick={save} disabled={spent <= 0} className={mainButton}>
+          {isBn ? "Kora" : "Save"}
+        </button>
+      }
+      list={from.list}
+      onPickClose={from.close}
+    >
+      <HeroField label={isBn ? "Sika dodoɔ" : "Amount"} value={amount} onChange={setAmount} autoFocus={canType()} />
+      <div className="flex flex-wrap gap-2 py-3">
+        {COST_TYPES.map(c => (
+          <button
+            key={c.en}
+            type="button"
+            aria-pressed={kind === c.en}
+            onClick={() => setKind(c.en)}
+            className={`h-9 px-3.5 rounded-full border text-sm cursor-pointer ${kind === c.en ? "border-ink text-ink font-medium" : "border-nv-200 text-ink/70"}`}
+          >
+            {isBn ? c.bn : c.en}
+          </button>
+        ))}
+      </div>
+      {from.accountLine(true)}
+    </PlainSheet>
+  );
+}
+
+/** What came out of the field. */
+function HarvestSheet({ crop, isBn, onClose }: { crop: FarmCrop; isBn: boolean; onClose: () => void }) {
+  const { addFarmHarvest } = useApp();
+  const [qty, setQty] = useState("");
+  return (
+    <PlainSheet
+      isBn={isBn}
+      onClose={onClose}
+      depth={2}
+      title={isBn ? "Twaeɛ" : "Add harvest"}
+      footer={
+        <button
+          onClick={() => {
+            addFarmHarvest(crop.id, Number(qty) || 0);
+            onClose();
+          }}
+          disabled={!(Number(qty) > 0)}
+          className={mainButton}
+        >
+          {isBn ? "Kora" : "Save"}
+        </button>
+      }
+    >
+      <HeroField label={`${isBn ? "Dodoɔ" : "How many"} (${crop.unit})`} value={qty} onChange={setQty} unit="" decimals={1} autoFocus />
+    </PlainSheet>
   );
 }
 
@@ -459,10 +425,11 @@ function SellHarvestSheet({ crop, left, costPerUnit, isBn, onClose }: { crop: Fa
   const price = sold > 0 && total > 0 ? Math.round((total / sold) * 100) / 100 : 0;
   const cost = Math.round(costPerUnit * 100) / 100;
   const gain = Math.round((price - cost) * 100) / 100;
-  const ready = sold > 0 && total > 0 && (method !== "due" || !!buyer.trim());
+  // Nothing is sold that was not harvested
+  const ready = sold > 0 && sold <= left && total > 0 && (method !== "due" || !!buyer.trim());
 
   const save = () => {
-    if (!ready) return;
+    if (!ready || !phoneFits(phone, isBn, true)) return;
     sellFarmHarvest(crop.id, { qty: sold, amount: total, buyer: buyer.trim() || undefined, buyerPhone: phone.trim() || undefined, paymentMethod: method });
     onClose();
   };

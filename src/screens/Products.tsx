@@ -1,3 +1,4 @@
+import { typedPrice } from "../utils/averageCost";
 import { useState } from "react";
 import { Search, Plus, Filter, Download, MoreVertical, Edit2, Trash2, CheckCircle, AlertTriangle, X, Barcode, Grid, List, ArrowLeft, Sparkles, ChevronRight, Upload } from "lucide-react";
 import { useApp, Product } from "../context/AppContext";
@@ -127,7 +128,7 @@ export default function Products({ lang, showAdd = false, setScreen, onBack }: P
     setName(p.name);
     setNameBn(p.nameBn);
     setCategory(p.category);
-    setBuyPrice(p.buyPrice.toString());
+    setBuyPrice(typedPrice(p.buyPrice));
     setSellPrice(p.sellPrice.toString());
     setStock(p.stock.toString());
     setMinStock(p.min.toString());
@@ -144,7 +145,7 @@ export default function Products({ lang, showAdd = false, setScreen, onBack }: P
         p.name,
         p.sku,
         p.category,
-        p.buyPrice,
+        typedPrice(p.buyPrice),
         p.sellPrice,
         p.stock,
         p.unit,

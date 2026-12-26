@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "start": "node --experimental-strip-types server/start.ts",
-    "test": "node --experimental-strip-types scripts/test-erp-calculations.ts && node --experimental-strip-types scripts/test-financial-statements.ts && node --experimental-strip-types scripts/test-demo-trading.ts && node --experimental-strip-types scripts/test-undo.ts && node --experimental-strip-types scripts/test-item-import.ts && node --experimental-strip-types scripts/test-returns.ts && node --experimental-strip-types scripts/test-corrections.ts && node --experimental-strip-types scripts/test-cart.ts && node --experimental-strip-types scripts/test-sync.ts && node --experimental-strip-types scripts/test-shops.ts",
+    "test": "node --experimental-strip-types scripts/test-erp-calculations.ts && node --experimental-strip-types scripts/test-financial-statements.ts && node --experimental-strip-types scripts/test-demo-trading.ts && node --experimental-strip-types scripts/test-undo.ts && node --experimental-strip-types scripts/test-item-import.ts && node --experimental-strip-types scripts/test-returns.ts && node --experimental-strip-types scripts/test-corrections.ts && node --experimental-strip-types scripts/test-cart.ts && node --experimental-strip-types scripts/test-sync.ts && node --experimental-strip-types scripts/test-shops.ts && node --experimental-strip-types scripts/test-day-to-day.ts",
     "format": "oxfmt"
   },
   "dependencies": {

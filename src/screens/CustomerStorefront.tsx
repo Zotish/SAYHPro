@@ -7,9 +7,17 @@ import {
   Tag, ChevronDown, Camera, Mic, Home, User, Menu, SlidersHorizontal,
   Package, CheckSquare, Zap, Eye, HelpCircle, Gift, Navigation, Store, Download
 } from "lucide-react";
-import { useApp, Product } from "../context/AppContext";
+import { useApp, Product, type CourierParcel } from "../context/AppContext";
 import { useBack } from "../context/Trail";
 import { toast } from "../components/Toast";
+import { normalizeGhPhone } from "../utils/auth";
+import { isDemoShop } from "../utils/demoTrading";
+import { recordTime } from "../utils/erpCalculations";
+import { phoneFits } from "../utils/phoneCheck";
+import { toWhatsAppNumber } from "../utils/receiptPdf";
+import { itemsToSell } from "../utils/resell";
+import { wholeLeft } from "../utils/stock";
+import { whenText } from "../utils/when";
 
 interface CustomerStorefrontProps {
   lang: "en" | "bn";
@@ -44,26 +52,42 @@ const renderProductImage = (
   return <span className={sizeClass}>{img}</span>;
 };
 
+/** How far an order is, by its parcel. */
+const ORDER_STATUS: Record<CourierParcel["status"], { en: string; bn: string }> = {
+  booked: { en: "Order received", bn: "Wɔagye ntɔdeɛ no" },
+  picked_up: { en: "With the courier", bn: "Wɔafa" },
+  in_transit: { en: "On the way", bn: "Ɛrekɔ" },
+  delivered: { en: "Delivered", bn: "Aduru" },
+  returned: { en: "Returned", bn: "Asan aba" },
+};
+
+const samePhone = (a: string, b: string) => !!normalizeGhPhone(a) && normalizeGhPhone(a) === normalizeGhPhone(b);
+
 export default function CustomerStorefront({
   lang: initialLang = "bn",
   onBack,
   previewMode = true,
 }: CustomerStorefrontProps) {
-  const { products, storefront, settings, formatTaka, tNum } = useApp();
+  const { products: shelf, resellProducts, sales, courierParcels, storefront, settings, placeOnlineOrder, formatTaka, tNum } = useApp();
+  const products = useMemo(() => itemsToSell(shelf, resellProducts), [shelf, resellProducts]);
+  /** Ratings and promo codes are samples: only the demo shop has them. */
+  const demo = isDemoShop(sales);
+  const ratings = (id: number) => 45 + ((Math.abs(id) * 17) % 350);
+  const showRatings = demo && storefront.showReviews;
+  const shopNumber = toWhatsAppNumber(storefront.whatsAppNumber || settings.phone);
 
   // Local Language
   const [lang, setLang] = useState<"en" | "bn">(initialLang);
   const isBn = lang === "bn";
 
-  // Amazon Mobile App Active Bottom Navigation Tab: 'home' | 'you' | 'cart' | 'menu'
+  // Active bottom tab
   const [activeTab, setActiveTab] = useState<"home" | "you" | "cart" | "menu">("home");
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
-  const [sortBy, setSortBy] = useState<"featured" | "price-asc" | "price-desc" | "rating">("featured");
+  const [sortBy, setSortBy] = useState<"featured" | "price-asc" | "price-desc" | "newest">("featured");
   const [inStockOnly, setInStockOnly] = useState(false);
-  const [dealsOnly, setDealsOnly] = useState(false);
 
   // Delivery Location
   const [selectedLocation, setSelectedLocation] = useState("Accra, Greater Accra");
@@ -87,16 +111,15 @@ export default function CustomerStorefront({
     isRegistered: false,
   });
 
-  // Customer's Placed Orders
-  const [customerOrders, setCustomerOrders] = useState<Array<{
-    id: string;
-    date: string;
-    time: string;
-    status: "confirmed" | "packing" | "out_for_delivery" | "delivered";
-    items: Array<{ name: string; nameBn?: string; qty: number; price: number; image?: string }>;
-    total: number;
-    paymentMethod: "cod" | "bkash" | "whatsapp";
-  }>>([]);
+  // The customer's orders, as the shop has them: by the phone number they gave
+  const customerOrders = useMemo(
+    () =>
+      courierParcels.flatMap(parcel => {
+        const sale = samePhone(parcel.customerPhone, customer.phone) ? sales.find(x => x.invoiceNo === parcel.invoiceNo) : undefined;
+        return sale ? [{ id: sale.invoiceNo, at: recordTime(sale), status: parcel.status, items: sale.items, total: sale.grandTotal }] : [];
+      }),
+    [courierParcels, sales, customer.phone]
+  );
 
   // Edit Customer Profile Modal
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
@@ -104,26 +127,12 @@ export default function CustomerStorefront({
   const [tempProfilePhone, setTempProfilePhone] = useState("");
   const [phoneLookupInput, setPhoneLookupInput] = useState("");
 
-  // Cart State (Initialized with 1 demo product for quick preview)
-  const [cart, setCart] = useState<{ product: Product; qty: number }[]>([
-    {
-      product: products[0] || {
-        id: 1,
-        name: "Sunflower Cooking Oil 5L",
-        nameBn: "Dinor Nku & Ngoo 5L",
-        sellPrice: 300,
-        buyPrice: 250,
-        unit: "Piece",
-        stock: 25,
-        status: "in-stock",
-        category: "Grocery",
-        image: "🫙",
-        sku: "OIL-001",
-        min: 5
-      },
-      qty: 1
-    }
-  ]);
+  // The cart: what is in it, at today's price
+  const [picked, setPicked] = useState<Array<{ id: number; qty: number }>>([]);
+  const cart = picked.flatMap(l => {
+    const product = products.find(p => p.id === l.id);
+    return product ? [{ product, qty: l.qty }] : [];
+  });
   const [couponCode, setCouponCode] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discount: number } | null>(null);
 
@@ -137,28 +146,40 @@ export default function CustomerStorefront({
   const [checkoutPhone, setCheckoutPhone] = useState(customer.phone);
   const [checkoutAddress, setCheckoutAddress] = useState(customer.address);
   const [checkoutArea, setCheckoutArea] = useState(customer.area || "Osu / Oxford Street, Accra");
-  const [paymentMethod, setPaymentMethod] = useState<"cod" | "bkash" | "whatsapp">("cod");
+  const [paymentMethod, setPaymentMethod] = useState<"cod" | "bkash" | "whatsapp">(storefront.allowCOD ? "cod" : "bkash");
   const [orderId, setOrderId] = useState("");
 
   // Wishlist state
   const [wishlist, setWishlist] = useState<number[]>([]);
 
-  // Derived Values
-  const storeUrl = `https://${storefront.subdomain || "bhaibhaistore"}.haid.app`;
+  // What sold best in the last 30 days
+  const bestSellers = useMemo(() => {
+    const since = Date.now() - 30 * 86_400_000;
+    const units = new Map<number, number>();
+    sales.forEach(x => {
+      if (recordTime(x) >= since) x.items.forEach(i => i.productId !== undefined && units.set(i.productId, (units.get(i.productId) || 0) + i.qty));
+    });
+    return [...units].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id]) => id);
+  }, [sales]);
 
-  // Categories list extracted from products with Amazon-style circular badge icons
+  const featured = useMemo(() => {
+    const chosen = storefront.featuredProductIds.length ? storefront.featuredProductIds : bestSellers;
+    const items = chosen.flatMap(id => products.find(p => p.id === id) ?? []);
+    return items.length ? items : products.slice(0, 5);
+  }, [products, storefront.featuredProductIds, bestSellers]);
+
+  // Categories list extracted from products, each with its round icon
   const categories = useMemo(() => {
     const unique = Array.from(new Set(products.map(p => p.category)));
     return [
       { id: "all", name: "All Items", nameBn: "Nnoɔma Nyinaa", icon: "🛒", bg: "bg-em-50 text-ink" },
-      { id: "deals", name: "Today's Deals", nameBn: "Deals a Ɛyɛ Soronko", icon: "🔥", bg: "bg-em-50 text-ink", badge: "20% OFF" },
+      { id: "featured", name: "Featured", nameBn: "Nnoɔma Titiriw", icon: "⭐", bg: "bg-em-50 text-ink" },
       ...unique.map(cat => ({
         id: cat,
         name: cat,
         nameBn: cat === "Grocery" ? "Nnuane & Provisions" : cat === "Dairy" ? "Nufusuo & Dairy" : cat === "Snacks" ? "Biscuits & Snacks" : cat === "Beverages" ? "Nsa & Anonneɛ" : cat === "Personal Care" ? "Ahosiesie Nnoɔma" : cat === "Household" ? "Ofie Nnoɔma" : cat,
         icon: cat === "Grocery" ? "🌾" : cat === "Dairy" ? "🥛" : cat === "Snacks" ? "🍿" : cat === "Beverages" ? "🧃" : cat === "Personal Care" ? "🧴" : "📦",
-        bg: cat === "Grocery" ? "bg-em-50 text-ink" : cat === "Dairy" ? "bg-em-50 text-ink" : cat === "Snacks" ? "bg-em-50 text-ink" : "bg-em-50 text-ink",
-        badge: undefined
+        bg: cat === "Grocery" ? "bg-em-50 text-ink" : cat === "Dairy" ? "bg-em-50 text-ink" : cat === "Snacks" ? "bg-em-50 text-ink" : "bg-em-50 text-ink"
       }))
     ];
   }, [products]);
@@ -166,9 +187,7 @@ export default function CustomerStorefront({
   // Filtered & Sorted Products
   const filteredProducts = useMemo(() => {
     return products.filter(p => {
-      if (selectedCategory === "deals") {
-        return p.sellPrice > 100;
-      }
+      if (selectedCategory === "featured") return featured.includes(p);
       const matchesCategory = selectedCategory === "all" || p.category === selectedCategory;
       const q = searchQuery.toLowerCase();
       const matchesSearch =
@@ -178,41 +197,26 @@ export default function CustomerStorefront({
         (p.brand && p.brand.toLowerCase().includes(q)) ||
         p.category.toLowerCase().includes(q);
       const matchesStock = !inStockOnly || p.stock > 0;
-      const matchesDeals = !dealsOnly || p.sellPrice > 150;
-      return matchesCategory && matchesSearch && matchesStock && matchesDeals;
+      return matchesCategory && matchesSearch && matchesStock;
     }).sort((a, b) => {
       if (sortBy === "price-asc") return a.sellPrice - b.sellPrice;
       if (sortBy === "price-desc") return b.sellPrice - a.sellPrice;
-      if (sortBy === "rating") return b.id - a.id;
+      if (sortBy === "newest") return b.id - a.id;
       return 0;
     });
-  }, [products, selectedCategory, searchQuery, inStockOnly, dealsOnly, sortBy]);
-
-  // Deals of the day sample products
-  const dealProducts = useMemo(() => {
-    return products.slice(0, 5).map((p, idx) => ({
-      ...p,
-      discountPercent: [25, 30, 20, 15, 35][idx % 5],
-      mrp: Math.round(p.sellPrice * 1.35),
-      dealTitle: ["Limited time deal", "Deal of the Day", "Save ₵ 25", "Top Pick", "Best Seller"][idx % 5]
-    }));
-  }, [products]);
+  }, [products, featured, selectedCategory, searchQuery, inStockOnly, sortBy]);
 
   // Cart operations
   const addToCart = (product: Product, delta = 1) => {
-    setCart(prev => {
-      const idx = prev.findIndex(item => item.product.id === product.id);
-      if (idx > -1) {
-        const nextQty = prev[idx].qty + delta;
-        if (nextQty <= 0) {
-          return prev.filter(item => item.product.id !== product.id);
-        }
-        return prev.map((item, i) => i === idx ? { ...item, qty: nextQty } : item);
-      }
-      if (delta > 0) {
-        return [...prev, { product, qty: delta }];
-      }
-      return prev;
+    const had = getCartItemQty(product.id);
+    const qty = Math.min(had + delta, wholeLeft(product));
+    if (delta > 0 && qty <= had) {
+      toast(had > 0 ? { type: "info", title: isBn ? `${had} pɛ na aka` : `Only ${had} left` } : { type: "info", lead: isBn ? product.nameBn || product.name : product.name, title: isBn ? "asa" : "is out of stock" });
+      return;
+    }
+    setPicked(prev => {
+      if (qty <= 0) return prev.filter(l => l.id !== product.id);
+      return prev.some(l => l.id === product.id) ? prev.map(l => (l.id === product.id ? { ...l, qty } : l)) : [...prev, { id: product.id, qty }];
     });
     if (delta > 0) {
       toast({ type: "success", lead: isBn ? product.nameBn || product.name : product.name, title: isBn ? "wɔde agu kɛntɛn mu" : "added to cart" });
@@ -220,7 +224,7 @@ export default function CustomerStorefront({
   };
 
   const removeFromCart = (productId: number) => {
-    setCart(prev => prev.filter(i => i.product.id !== productId));
+    setPicked(prev => prev.filter(l => l.id !== productId));
   };
 
   const toggleWishlist = (id: number) => {
@@ -237,83 +241,74 @@ export default function CustomerStorefront({
   // Cart totals
   const subtotal = cart.reduce((sum, item) => sum + item.product.sellPrice * item.qty, 0);
   const totalItemsCount = cart.reduce((sum, item) => sum + item.qty, 0);
-  const freeDeliveryThreshold = 100;
+  const freeDeliveryThreshold = 150;
   const isFreeDelivery = subtotal >= freeDeliveryThreshold;
   const deliveryFee = subtotal === 0 || isFreeDelivery ? 0 : 15;
-  const couponDiscount = appliedCoupon ? appliedCoupon.discount : 0;
+  const couponDiscount = appliedCoupon ? Math.min(appliedCoupon.discount, subtotal) : 0;
   const grandTotal = Math.max(0, subtotal + deliveryFee - couponDiscount);
 
   // Apply Promo Code
   const handleApplyCoupon = () => {
     const clean = couponCode.trim().toUpperCase();
-    if (clean === "SAVE20" || clean === "WELCOME20") {
+    if (demo && (clean === "SAVE20" || clean === "WELCOME20")) {
       setAppliedCoupon({ code: clean, discount: 20 });
       toast({ type: "success", title: "Promo code · ₵20 off" });
-    } else if (clean === "GHANA40" || clean === "MOMO40") {
+    } else if (demo && (clean === "GHANA40" || clean === "MOMO40")) {
       setAppliedCoupon({ code: clean, discount: 40 });
-      toast({ type: "success", title: "Festival deal · ₵40 off" });
+      toast({ type: "success", title: "Promo code · ₵40 off" });
     } else {
-      toast({ type: "error", title: "Not valid, try SAVE20" });
+      toast({ type: "error", title: isBn ? "Code no nnyɛ" : "This code is not valid" });
     }
   };
 
   // Handle Checkout & Order Placement
-  const handlePlaceOrder = () => {
-    const nameToUse = checkoutName.trim() || customer.name.trim();
-    const phoneToUse = checkoutPhone.trim() || customer.phone.trim();
-    const addressToUse = checkoutAddress.trim() || customer.address.trim();
+  const openCheckout = (method?: typeof paymentMethod) => {
+    if (customer.name) setCheckoutName(customer.name);
+    if (customer.phone) setCheckoutPhone(customer.phone);
+    if (customer.address) setCheckoutAddress(customer.address);
+    if (method) setPaymentMethod(method);
+    setCheckoutStep("details");
+    setIsCheckoutOpen(true);
+  };
 
-    if (!nameToUse || !phoneToUse || !addressToUse) {
+  const handlePlaceOrder = () => {
+    if (cart.length === 0) return;
+    const name = checkoutName.trim();
+    const phone = checkoutPhone.trim();
+    const address = checkoutAddress.trim();
+
+    if (!name || !phone || !address) {
       toast({ type: "error", title: isBn ? "Hyɛ nsɛm no mu" : "Add your name, phone and address" });
       return;
     }
+    if (!phoneFits(phone, isBn)) return;
 
-    const generatedId = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
-    setOrderId(generatedId);
-
-    // 1. Auto-register customer profile from checkout details
-    setCustomer({
-      name: nameToUse,
-      phone: phoneToUse,
-      address: addressToUse,
-      area: checkoutArea,
-      isRegistered: true,
+    // The shop gets a sale, a parcel to send and word of it
+    const sale = placeOnlineOrder({
+      customer: name,
+      phone,
+      address: `${address}, ${checkoutArea}`,
+      lines: cart,
+      deliveryFee,
+      discount: couponDiscount,
+      paid: paymentMethod === "bkash",
     });
+    setOrderId(sale.invoiceNo);
+    setCustomer({ name, phone, address, area: checkoutArea, isRegistered: true });
 
-    // 2. Add order to customer's order history
-    const newOrder = {
-      id: generatedId,
-      date: new Date().toLocaleDateString(isBn ? "bn-BD" : "en-US", { month: "short", day: "numeric", year: "numeric" }),
-      time: new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
-      status: "confirmed" as const,
-      items: cart.map(i => ({
-        name: i.product.name,
-        nameBn: i.product.nameBn,
-        qty: i.qty,
-        price: i.product.sellPrice,
-        image: i.product.image
-      })),
-      total: grandTotal,
-      paymentMethod: paymentMethod,
-    };
-    setCustomerOrders(prev => [newOrder, ...prev]);
-
-    // 3. WhatsApp redirect if selected
     if (paymentMethod === "whatsapp") {
-      const itemsList = cart.map(i => `• ${i.product.name} (${i.qty}x) = ₵${i.product.sellPrice * i.qty}`).join("\n");
-      const message = `Hello ${settings.shopName},\nI would like to place an order via your Online Storefront:\n\nOrder ID: #${generatedId}\nCustomer: ${nameToUse}\nPhone: ${phoneToUse}\nAddress: ${addressToUse}, ${checkoutArea}\n\n*Ordered Items:*\n${itemsList}\n\n*Total Payable: ₵${grandTotal}*\nPayment: Cash on Delivery / MTN MoMo\n\nPlease confirm my delivery! Medaase.`;
-      const cleanPhone = (settings.phone || "233244123456").replace(/[^0-9]/g, "");
-      const encoded = encodeURIComponent(message);
-      window.open(`https://wa.me/${cleanPhone}?text=${encoded}`, "_blank");
+      const itemsList = cart.map(i => `• ${i.product.name} (${i.qty}x) = ${formatTaka(i.product.sellPrice * i.qty)}`).join("\n");
+      const message = `Hello ${settings.shopName},\nI would like to place an order via your Online Storefront:\n\nOrder: ${sale.invoiceNo}\nCustomer: ${name}\nPhone: ${phone}\nAddress: ${address}, ${checkoutArea}\n\nItems:\n${itemsList}\n\nTotal: ${formatTaka(sale.grandTotal)}`;
+      window.open(`https://wa.me/${shopNumber}?text=${encodeURIComponent(message)}`, "_blank", "noopener");
     }
 
+    setPicked([]);
+    setAppliedCoupon(null);
+    setCouponCode("");
     setCheckoutStep("success");
-    toast({ type: "success", title: isBn ? `Ntɔdeɛ #${generatedId} agyina` : `Order #${generatedId} placed` });
   };
 
-  const resetCheckout = () => {
-    setCart([]);
-    setAppliedCoupon(null);
+  const closeCheckout = () => {
     setIsCheckoutOpen(false);
     setCheckoutStep("details");
   };
@@ -324,7 +319,7 @@ export default function CustomerStorefront({
   useBack(isLocationModalOpen ? 1 : 0, () => setIsLocationModalOpen(false));
   useBack(isEditProfileOpen ? 1 : 0, () => setIsEditProfileOpen(false));
   useBack(isMediaSearchOpen ? 1 : 0, () => setIsMediaSearchOpen(null));
-  useBack(isCheckoutOpen ? 1 : 0, checkoutStep === "success" ? resetCheckout : () => setIsCheckoutOpen(false));
+  useBack(isCheckoutOpen ? 1 : 0, closeCheckout);
 
 
   return (
@@ -336,7 +331,7 @@ export default function CustomerStorefront({
         <div className="w-full max-w-md min-h-screen bg-white flex flex-col shadow-sm relative pb-16">
 
           {/* ========================================================================= */}
-          {/* AMAZON MOBILE APP HEADER (STICKY WITH INTEGRATED TOP-LEFT BACK ARROW)     */}
+          {/* HEADER (STICKY WITH INTEGRATED TOP-LEFT BACK ARROW)     */}
           {/* ========================================================================= */}
           <header className="bg-gradient-to-r from-em-200 via-em-100 to-em-200 text-ink shadow-xs flex-shrink-0 z-30 sticky top-0">
             {/* Top row: Back arrow, Shop Brand Identity & Search bar */}
@@ -363,7 +358,7 @@ export default function CustomerStorefront({
                 </span>
               </div>
 
-              {/* Amazon App Search Box with Camera & Mic */}
+              {/* Search box with camera & mic */}
               <div className="flex-1 relative min-w-0">
                 <div className="flex items-center bg-white rounded-lg shadow-xs border border-nv-300 hover:border-nv-400 focus-within:ring-2 focus-within:ring-em-500 px-2 py-1.5 transition-all">
                   <Search size={15} className="text-ink/65 mr-1.5 flex-shrink-0" />
@@ -428,7 +423,7 @@ export default function CustomerStorefront({
               </button>
             </div>
 
-            {/* Amazon App Sub-bar: Dynamic Location & Customer Indicator */}
+            {/* Sub-bar: where to deliver */}
             <div
               onClick={() => setIsLocationModalOpen(true)}
               className="bg-em-100 hover:bg-em-200 px-3 py-1.5 flex items-center justify-between text-xs text-ink cursor-pointer transition-colors border-t border-em-200"
@@ -457,10 +452,10 @@ export default function CustomerStorefront({
           {/* 4. MAIN SCROLLABLE APP VIEW BODY                                          */}
           {/* ========================================================================= */}
           <main className="flex-1 overflow-y-auto bg-nv-100 scroll-smooth pb-16">
-            {/* TAB 1: HOME SCREEN (MAIN AMAZON SHOPPING FEED) */}
+            {/* TAB 1: HOME SCREEN (MAIN SHOPPING FEED) */}
             {activeTab === "home" && (
               <div className="space-y-2.5">
-                {/* 4.1 AMAZON APP HORIZONTAL CATEGORY STRIP (ROUND BUBBLES) */}
+                {/* 4.1 HORIZONTAL CATEGORY STRIP (ROUND BUBBLES) */}
                 <div className="bg-white py-3 px-2 shadow-2xs overflow-x-auto scrollbar-none">
                   <div className="flex items-center gap-3 min-w-max px-2">
                     {categories.map(cat => {
@@ -468,11 +463,7 @@ export default function CustomerStorefront({
                       return (
                         <button
                           key={cat.id}
-                          onClick={() => {
-                            setSelectedCategory(cat.id);
-                            if (cat.id === "deals") setDealsOnly(true);
-                            else setDealsOnly(false);
-                          }}
+                          onClick={() => setSelectedCategory(cat.id)}
                           className="flex flex-col items-center gap-1 group cursor-pointer"
                         >
                           <div
@@ -483,11 +474,6 @@ export default function CustomerStorefront({
                             }`}
                           >
                             <span>{cat.icon}</span>
-                            {cat.badge && (
-                              <span className="absolute -top-1 -right-1 bg-em-700 text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full uppercase">
-                                {cat.badge}
-                              </span>
-                            )}
                           </div>
                           <span
                             className={`text-[11px] text-center font-medium max-w-[68px] truncate leading-tight ${
@@ -502,7 +488,7 @@ export default function CustomerStorefront({
                   </div>
                 </div>
 
-                {/* 4.2 AMAZON APP HERO PROMO CAROUSEL CARD */}
+                {/* 4.2 HERO PROMO CAROUSEL CARD */}
                 <div className="px-2">
                   <div className="bg-gradient-to-r from-em-900 via-em-950 to-em-800 text-white rounded-xl p-4 shadow-sm relative overflow-hidden">
                     <div className="absolute top-0 right-0 w-36 h-36 bg-em-300/15 rounded-full blur-2xl pointer-events-none" />
@@ -510,89 +496,68 @@ export default function CustomerStorefront({
                     <div className="relative z-10 space-y-1.5">
                       <div className="inline-flex items-center gap-1 bg-em-700 text-white text-[10px] font-black uppercase px-2 py-0.5 rounded">
                         <Tag size={10} />
-                        <span>{isBn ? "AKORA KƐSEƐ SALES" : "SUPER VALUE DAYS"}</span>
+                        <span>{isBn ? "Intanɛte dukan" : "Online store"}</span>
                       </div>
 
                       <h2 className="text-base sm:text-lg font-black text-white leading-tight">
-                        {isBn
-                          ? "Nnuane ne provisions nnoɔma so teɛ kɔsi 40%!"
-                          : "Save Up to 40% on Daily Groceries & Essentials"}
+                        {(isBn && storefront.heroHeadlineBn) || storefront.heroHeadline || settings.shopName}
                       </h2>
 
                       <p className="text-[11px] text-em-200 font-medium">
-                        {isBn
-                          ? "⚡ ₵ 100 nnoɔma a wotɔ no, yɛde brɛ wo kwa ntɛmntɛm."
-                          : "⚡ FREE Doorstep Delivery on orders above ₵ 100."}
+                        {(isBn && storefront.announcementTextBn) || storefront.announcementText || (isBn && storefront.heroSubheadlineBn) || storefront.heroSubheadline}
                       </p>
 
                       <div className="pt-2 flex items-center gap-2">
                         <button
-                          onClick={() => {
-                            setSelectedCategory("all");
-                            setDealsOnly(true);
-                          }}
+                          onClick={() => setSelectedCategory("featured")}
                           className="bg-em-300 hover:bg-em-400 text-ink text-xs font-bold px-3.5 py-1.5 rounded-full shadow-xs cursor-pointer"
                         >
-                          {isBn ? "Hwɛ Deals Nyinaa" : "Explore Deals"}
+                          {isBn ? "Tɔ Nnoɔma Titiriw" : "Shop featured"}
                         </button>
-                        <span className="text-[10px] text-em-200 font-mono">Code: SAVE50</span>
                       </div>
                     </div>
                   </div>
                 </div>
 
-                {/* 4.3 TODAY'S DEALS / LIMITED TIME DEALS (AMAZON APP HORIZONTAL SCROLLER) */}
+                {/* 4.3 FEATURED ITEMS (HORIZONTAL SCROLLER) */}
                 <div className="bg-white py-3 px-3 shadow-2xs">
                   <div className="flex items-center justify-between mb-2.5">
                     <div>
                       <h3 className="text-sm font-extrabold text-ink flex items-center gap-1.5">
-                        <span className="text-ink">🔥</span>
-                        <span>{isBn ? "Ɛnnɛ Deals a Ɛyɛ Soronko" : "Deals of the Day"}</span>
+                        <span className="text-ink">⭐</span>
+                        <span>{isBn ? "Nnoɔma Titiriw" : "Featured"}</span>
                       </h3>
-                      <p className="text-[10px] text-ink/55">{isBn ? "Tekyerɛma titiriw berɛ kakra bi mu" : "Limited-time savings on essentials"}</p>
                     </div>
                     <button
-                      onClick={() => {
-                        setSelectedCategory("deals");
-                        setDealsOnly(true);
-                      }}
+                      onClick={() => setSelectedCategory("featured")}
                       className="text-xs text-em-700 hover:text-em-700 font-bold cursor-pointer"
                     >
-                      {isBn ? "Hwɛ deals nyinaa >" : "See all deals >"}
+                      {isBn ? "Hwɛ nyinaa >" : "See all >"}
                     </button>
                   </div>
 
                   <div className="flex items-stretch gap-3 overflow-x-auto pb-2 scrollbar-none">
-                    {dealProducts.map(deal => (
+                    {featured.map(item => (
                       <div
-                        key={deal.id}
+                        key={item.id}
                         className="w-36 flex-shrink-0 bg-white border border-nv-200 rounded-lg p-2.5 flex flex-col justify-between hover:shadow-md transition-shadow relative"
                       >
-                        {/* Red Deal Badge */}
-                        <div className="mb-1.5">
-                          <span className="bg-em-700 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded-xs uppercase">
-                            {deal.discountPercent}% off
-                          </span>
-                          <span className="ml-1 text-[9px] text-ink font-bold">Deal</span>
-                        </div>
-
                         {/* Image Thumbnail */}
                         <div
-                          onClick={() => setQuickViewProduct(deal)}
+                          onClick={() => setQuickViewProduct(item)}
                           className="h-24 bg-nv-50 rounded-md flex items-center justify-center text-4xl cursor-pointer mb-2 hover:scale-105 transition-transform overflow-hidden"
                         >
-                          {renderProductImage(deal.image, "text-4xl")}
+                          {renderProductImage(item.image, "text-4xl")}
                         </div>
 
                         {/* Title & Price */}
                         <div>
                           <div className="text-[11px] font-semibold text-ink line-clamp-2 leading-tight mb-1">
-                            {isBn ? deal.nameBn || deal.name : deal.name}
+                            {isBn ? item.nameBn || item.name : item.name}
                           </div>
 
                           <div className="flex items-baseline gap-1">
-                            <span className="text-xs font-bold text-ink">{formatTaka(deal.sellPrice)}</span>
-                            <span className="text-[10px] text-ink/40 line-through">₵{deal.mrp}</span>
+                            <span className="text-xs font-bold text-ink">{formatTaka(item.sellPrice)}</span>
                           </div>
 
                           <div className="text-[9px] text-em-700 font-bold mt-0.5">
@@ -600,9 +565,8 @@ export default function CustomerStorefront({
                           </div>
                         </div>
 
-                        {/* Yellow Amazon Button */}
                         <button
-                          onClick={() => addToCart(deal, 1)}
+                          onClick={() => addToCart(item, 1)}
                           className="mt-2 w-full bg-em-300 hover:bg-em-400 active:bg-em-400 text-ink text-[11px] font-bold py-1.5 rounded-full border border-em-400 shadow-2xs transition-transform active:scale-95 cursor-pointer"
                         >
                           {isBn ? "Fa Ka Ho" : "Add"}
@@ -612,7 +576,7 @@ export default function CustomerStorefront({
                   </div>
                 </div>
 
-                {/* 4.4 FILTER & SORT BAR (AMAZON APP STYLE) */}
+                {/* 4.4 FILTER & SORT BAR */}
                 <div className="bg-white px-3 py-2 flex items-center justify-between text-xs border-y border-nv-200">
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-ink">
@@ -620,10 +584,7 @@ export default function CustomerStorefront({
                     </span>
                     {selectedCategory !== "all" && (
                       <button
-                        onClick={() => {
-                          setSelectedCategory("all");
-                          setDealsOnly(false);
-                        }}
+                        onClick={() => setSelectedCategory("all")}
                         className="text-[10px] text-em-700 hover:underline"
                       >
                         (Clear filter)
@@ -641,7 +602,7 @@ export default function CustomerStorefront({
                       <option value="featured">{isBn ? "Nea Nnipa Pɛ Pa Ara" : "Featured"}</option>
                       <option value="price-asc">{isBn ? "Boɔ a Ɛba Fam Kane" : "Price: Low to High"}</option>
                       <option value="price-desc">{isBn ? "Boɔ a Ɛkɔ Anim Kane" : "Price: High to Low"}</option>
-                      <option value="rating">{isBn ? "Gyinabea a Ɛkɔ Anim" : "Avg. Customer Review"}</option>
+                      <option value="newest">{isBn ? "Foforɔ" : "Newest"}</option>
                     </select>
 
                     {/* In Stock toggle */}
@@ -658,17 +619,14 @@ export default function CustomerStorefront({
                   </div>
                 </div>
 
-                {/* 4.5 MAIN 2-COLUMN AMAZON APP PRODUCT FEED */}
+                {/* 4.5 MAIN 2-COLUMN PRODUCT FEED */}
                 <div className="px-2">
                   <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2">
-                    {filteredProducts.map((product, pIndex) => {
+                    {filteredProducts.map(product => {
                       const qtyInCart = getCartItemQty(product.id);
                       const isWish = wishlist.includes(product.id);
-                      const isBestSeller = pIndex % 3 === 0;
-                      const isStoresChoice = pIndex % 4 === 1;
-                      const hasDiscount = product.sellPrice > 80;
-                      const fakeMrp = Math.round(product.sellPrice * 1.25);
-                      const discountPct = Math.round(((fakeMrp - product.sellPrice) / fakeMrp) * 100);
+                      const isBestSeller = bestSellers.includes(product.id);
+                      const isStoresChoice = storefront.featuredProductIds.includes(product.id);
 
                       return (
                         <div
@@ -684,11 +642,7 @@ export default function CustomerStorefront({
                               </div>
                             ) : isBestSeller ? (
                               <div className="bg-em-500 text-white text-[9px] font-black px-1.5 py-0.5 rounded-xs">
-                                #1 Best Seller
-                              </div>
-                            ) : hasDiscount ? (
-                              <div className="bg-em-700 text-white text-[9px] font-extrabold px-1.5 py-0.5 rounded-xs">
-                                -{discountPct}% Deal
+                                {isBn ? "Ɛtɔn pa ara" : "Best seller"}
                               </div>
                             ) : (
                               <div />
@@ -713,9 +667,9 @@ export default function CustomerStorefront({
                             className="h-32 bg-nv-50 rounded-md flex items-center justify-center text-5xl relative cursor-pointer group mb-2 overflow-hidden"
                           >
                             {renderProductImage(product.image, "text-5xl group-hover:scale-110 transition-transform duration-200")}
-                            {product.stock <= 5 && product.stock > 0 && (
+                            {wholeLeft(product) <= 5 && wholeLeft(product) > 0 && (
                               <span className="absolute bottom-1 left-1 bg-em-100 text-ink text-[8px] font-bold px-1 rounded">
-                                {isBn ? `${product.stock} pɛ na aka` : `Only ${product.stock} left`}
+                                {isBn ? `${wholeLeft(product)} pɛ na aka` : `Only ${wholeLeft(product)} left`}
                               </span>
                             )}
                           </div>
@@ -735,36 +689,25 @@ export default function CustomerStorefront({
                               {isBn ? product.nameBn || product.name : product.name}
                             </h4>
 
-                            {/* Amazon Star Rating */}
-                            <div className="flex items-center gap-1 text-[11px]">
-                              <div className="flex text-em-600">
-                                <Star size={11} className="fill-em-600" />
-                                <Star size={11} className="fill-em-600" />
-                                <Star size={11} className="fill-em-600" />
-                                <Star size={11} className="fill-em-600" />
-                                <Star size={11} className="fill-em-600" />
+                            {/* Star rating */}
+                            {showRatings && (
+                              <div className="flex items-center gap-1 text-[11px]">
+                                <div className="flex text-em-600">
+                                  {[1, 2, 3, 4, 5].map(n => (
+                                    <Star key={n} size={11} className="fill-em-600" />
+                                  ))}
+                                </div>
+                                <span className="text-[10px] text-em-700 font-semibold">({tNum(ratings(product.id))})</span>
                               </div>
-                              <span className="text-[10px] text-em-700 font-semibold hover:underline">
-                                ({tNum(45 + (product.id * 17) % 350)})
-                              </span>
-                            </div>
+                            )}
 
                             {/* Price Breakdown */}
                             <div className="pt-0.5">
                               <div className="flex items-baseline gap-1 flex-wrap">
-                                {hasDiscount && (
-                                  <span className="text-xs font-light text-ink">-{discountPct}%</span>
-                                )}
                                 <span className="text-base font-extrabold text-ink">
                                   {formatTaka(product.sellPrice)}
                                 </span>
                               </div>
-                              {hasDiscount && (
-                                <div className="text-[10px] text-ink/55">
-                                  <span>M.R.P.: </span>
-                                  <span className="line-through">₵{fakeMrp}</span>
-                                </div>
-                              )}
                             </div>
 
                             {/* Prime / Express Delivery Badge */}
@@ -783,7 +726,7 @@ export default function CustomerStorefront({
                             </div>
                           </div>
 
-                          {/* Action Buttons: Yellow Amazon Button or Stepper */}
+                          {/* Add button or stepper */}
                           <div className="pt-2">
                             {qtyInCart > 0 ? (
                               <div className="flex items-center justify-between bg-nv-100 rounded-full border border-nv-300 p-1">
@@ -843,20 +786,24 @@ export default function CustomerStorefront({
                         <div className="text-[10px] text-ink/55">{isBn ? "Nnoɔma Pa a Wɔahwɛ Mu" : "Verified Quality"}</div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 p-2 bg-nv-50 rounded-lg">
-                      <CreditCard size={18} className="text-ink flex-shrink-0" />
-                      <div>
-                        <div className="font-bold text-ink">{isBn ? "Sika Pɔtee Delivery Akyi" : "Cash on Delivery"}</div>
-                        <div className="text-[10px] text-ink/55">{isBn ? "Tua sika wɔ wo fie" : "Pay at doorstep"}</div>
+                    {storefront.allowCOD && (
+                      <div className="flex items-center gap-2 p-2 bg-nv-50 rounded-lg">
+                        <CreditCard size={18} className="text-ink flex-shrink-0" />
+                        <div>
+                          <div className="font-bold text-ink">{isBn ? "Sika Pɔtee Delivery Akyi" : "Cash on Delivery"}</div>
+                          <div className="text-[10px] text-ink/55">{isBn ? "Tua sika wɔ wo fie" : "Pay at doorstep"}</div>
+                        </div>
                       </div>
-                    </div>
-                    <div className="flex items-center gap-2 p-2 bg-nv-50 rounded-lg">
-                      <MessageCircle size={18} className="text-[#25D366] flex-shrink-0" />
-                      <div>
-                        <div className="font-bold text-ink">{isBn ? "WhatsApp Nkɔmmɔ" : "WhatsApp Chat"}</div>
-                        <div className="text-[10px] text-ink/55">{isBn ? "Mmuaeɛ ntɛm" : "Direct response"}</div>
+                    )}
+                    {storefront.showWhatsAppButton && (
+                      <div className="flex items-center gap-2 p-2 bg-nv-50 rounded-lg">
+                        <MessageCircle size={18} className="text-[#25D366] flex-shrink-0" />
+                        <div>
+                          <div className="font-bold text-ink">{isBn ? "WhatsApp Nkɔmmɔ" : "WhatsApp Chat"}</div>
+                          <div className="text-[10px] text-ink/55">{isBn ? "Mmuaeɛ ntɛm" : "Direct response"}</div>
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -961,7 +908,7 @@ export default function CustomerStorefront({
 
                   <button
                     onClick={() => {
-                      window.open(`https://wa.me/8801712345678?text=${encodeURIComponent(`Hello ${settings.shopName}, I have a question about shopping online!`)}`, "_blank");
+                      window.open(`https://wa.me/${shopNumber}?text=${encodeURIComponent(`Hello ${settings.shopName}, I have a question about shopping online!`)}`, "_blank", "noopener");
                     }}
                     className="p-3 bg-white rounded-lg border border-nv-200 text-left hover:border-nv-400 transition-colors shadow-2xs cursor-pointer"
                   >
@@ -1000,16 +947,14 @@ export default function CustomerStorefront({
                               #{order.id}
                             </div>
                             <span className="text-[10px] text-ink/55 font-mono">
-                              {order.date} • {order.time}
+                              {whenText(order.at, isBn)}
                             </span>
                           </div>
 
                           {/* Live Status Indicator */}
                           <div className="flex items-center gap-1.5 text-xs text-em-700 font-bold bg-em-50/70 p-2 rounded-lg border border-em-200">
-                            <span className="w-2 h-2 rounded-full bg-em-600 animate-pulse" />
-                            <span>
-                              {isBn ? "Wɔagye Ntɔdeɛ No — Ɛrehyehyɛ wɔ dukan mu" : "Order Confirmed — Packing at store"}
-                            </span>
+                            <span className="w-2 h-2 rounded-full bg-em-600" />
+                            <span>{isBn ? ORDER_STATUS[order.status].bn : ORDER_STATUS[order.status].en}</span>
                           </div>
 
                           {/* Item summary */}
@@ -1017,7 +962,7 @@ export default function CustomerStorefront({
                             {order.items.map((item, idx) => (
                               <div key={idx} className="flex justify-between items-center text-[11px]">
                                 <span className="truncate max-w-[200px] flex items-center gap-1">
-                                  {renderProductImage(item.image, "text-xs", "w-4 h-4 object-contain inline-block")} {item.name} × {tNum(item.qty)}
+                                  {renderProductImage(item.productId === undefined ? "🚚" : products.find(p => p.id === item.productId)?.image, "text-xs", "w-4 h-4 object-contain inline-block")} {item.name} × {tNum(item.qty)}
                                 </span>
                                 <span className="font-bold text-ink">
                                   {formatTaka(item.price * item.qty)}
@@ -1036,8 +981,8 @@ export default function CustomerStorefront({
                               onClick={() => {
                                 // Re-add items
                                 order.items.forEach(i => {
-                                  const prod = products.find(p => p.name === i.name) || products[0];
-                                  addToCart(prod, i.qty);
+                                  const prod = products.find(p => p.id === i.productId);
+                                  if (prod) addToCart(prod, i.qty);
                                 });
                                 setActiveTab("cart");
                               }}
@@ -1087,37 +1032,19 @@ export default function CustomerStorefront({
                         type="tel"
                         value={phoneLookupInput}
                         onChange={e => setPhoneLookupInput(e.target.value)}
-                        placeholder="024XXXXXXX"
+                        placeholder="024 123 4567"
                         className="flex-1 text-xs p-2 rounded-lg border border-nv-300 outline-none font-mono"
                       />
                       <button
                         onClick={() => {
-                          if (phoneLookupInput.length >= 10) {
-                            setCustomer({
-                              name: "Kwame Mensah",
-                              phone: phoneLookupInput,
-                              address: "Oxford Street, Osu",
-                              area: "Osu, Accra",
-                              isRegistered: true,
-                            });
-                            // simulate found order
-                            setCustomerOrders([
-                              {
-                                id: "ORD-94281",
-                                date: "Today",
-                                time: "1:15 PM",
-                                status: "out_for_delivery",
-                                items: [
-                                  { name: "Sunflower Cooking Oil 5L", qty: 1, price: 300, image: "🫙" },
-                                ],
-                                total: 300,
-                                paymentMethod: "cod"
-                              }
-                            ]);
-                            toast({ type: "success", title: isBn ? "Yɛanya ntɔdeɛ no" : "Order found" });
-                          } else {
-                            toast({ type: "error", title: isBn ? "Telefon nɔma no nnyɛ" : "Enter a valid phone number" });
-                          }
+                          if (!phoneFits(phoneLookupInput, isBn)) return;
+                          const known = courierParcels.some(p => samePhone(p.customerPhone, phoneLookupInput) && sales.some(x => x.invoiceNo === p.invoiceNo));
+                          if (known) setCustomer(c => ({ ...c, phone: phoneLookupInput.trim() }));
+                          toast(
+                            known
+                              ? { type: "success", title: isBn ? "Yɛanya ntɔdeɛ no" : "Order found" }
+                              : { type: "info", title: isBn ? "Ntɔdeɛ biara nni nɔma yi so" : "No order with this number" }
+                          );
                         }}
                         className="bg-em-300 hover:bg-em-400 text-ink text-xs font-bold px-3 py-2 rounded-lg border border-em-400"
                       >
@@ -1135,23 +1062,23 @@ export default function CustomerStorefront({
                   </div>
                   <div className="text-xs text-ink/65 leading-relaxed">
                     <p className="font-bold text-ink">{settings.shopName}</p>
-                    <p>{settings.address || "Plot 14, Oxford Street, Osu, Accra, Ghana"}</p>
+                    <p>{settings.address}</p>
                     <p className="font-mono text-[11px] mt-1 text-em-700 font-bold">
-                      📞 {settings.phone || "+233 24 412 3456"}
+                      📞 {settings.phone || storefront.whatsAppNumber}
                     </p>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* TAB 3: AMAZON CART SCREEN (HIGH FIDELITY SHOPPING CART) */}
+            {/* TAB 3: CART SCREEN */}
             {activeTab === "cart" && (
               <div className="p-3 space-y-3">
                 {/* Subtotal & Proceed to Buy Sticky Block */}
                 <div className="bg-white p-4 rounded-xl border border-nv-200 shadow-xs space-y-3">
                   <div className="flex items-baseline justify-between">
                     <span className="text-sm text-ink/75">
-                      {isBn ? `Nyinaa Nketewa (Nnoɔma ${totalItemsCount}):` : `Subtotal (${totalItemsCount} items):`}
+                      {isBn ? `Nyinaa Nketewa (Nnoɔma ${totalItemsCount}):` : `Subtotal (${totalItemsCount} ${totalItemsCount === 1 ? "item" : "items"}):`}
                     </span>
                     <span className="text-xl font-black text-ink">
                       {formatTaka(subtotal)}
@@ -1179,15 +1106,9 @@ export default function CustomerStorefront({
                     </div>
                   )}
 
-                  {/* Amazon Signature Yellow Proceed to Buy Button */}
+                  {/* Proceed to buy */}
                   <button
-                    onClick={() => {
-                      // Pre-fill with customer state
-                      if (customer.name) setCheckoutName(customer.name);
-                      if (customer.phone) setCheckoutPhone(customer.phone);
-                      if (customer.address) setCheckoutAddress(customer.address);
-                      setIsCheckoutOpen(true);
-                    }}
+                    onClick={() => openCheckout()}
                     disabled={cart.length === 0}
                     className={`w-full py-3 rounded-full font-bold text-sm shadow-xs transition-transform active:scale-95 cursor-pointer flex items-center justify-center gap-2 ${
                       cart.length > 0
@@ -1195,27 +1116,21 @@ export default function CustomerStorefront({
                         : "bg-nv-200 text-ink/40 border border-nv-300 cursor-not-allowed"
                     }`}
                   >
-                    <span>{isBn ? `Tua Ka Seesei (${tNum(totalItemsCount)}nnoɔma)` : `Proceed to Buy (${totalItemsCount} items)`}</span>
+                    <span>{isBn ? `Tua Ka Seesei (nnoɔma ${tNum(totalItemsCount)})` : `Proceed to Buy (${totalItemsCount} ${totalItemsCount === 1 ? "item" : "items"})`}</span>
                     <ArrowRight size={15} />
                   </button>
 
                   {/* WhatsApp Quick Order Direct Button */}
-                  <button
-                    onClick={() => {
-                      if (!customer.name) {
-                        setIsCheckoutOpen(true);
-                        setPaymentMethod("whatsapp");
-                      } else {
-                        setPaymentMethod("whatsapp");
-                        handlePlaceOrder();
-                      }
-                    }}
-                    disabled={cart.length === 0}
-                    className="w-full py-2.5 bg-[#25D366] hover:bg-[#20bd5a] text-white rounded-full font-bold text-xs shadow-xs transition-transform active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <MessageCircle size={15} />
-                    <span>{isBn ? "Fa 1-Tap Tɔ wɔ WhatsApp So" : "Order via WhatsApp with 1 Tap"}</span>
-                  </button>
+                  {storefront.showWhatsAppButton && (
+                    <button
+                      onClick={() => openCheckout("whatsapp")}
+                      disabled={cart.length === 0}
+                      className="w-full py-2.5 bg-[#25D366] hover:bg-[#20bd5a] text-white rounded-full font-bold text-xs shadow-xs transition-transform active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <MessageCircle size={15} />
+                      <span>{isBn ? "Fa 1-Tap Tɔ wɔ WhatsApp So" : "Order via WhatsApp with 1 Tap"}</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Promo Code Input Card */}
@@ -1225,7 +1140,7 @@ export default function CustomerStorefront({
                     type="text"
                     value={couponCode}
                     onChange={e => setCouponCode(e.target.value)}
-                    placeholder={isBn ? "Promo code (e.g. SAVE20)" : "Promo code (e.g. SAVE50)"}
+                    placeholder="Promo code"
                     className="flex-1 text-xs uppercase font-mono text-ink outline-none"
                   />
                   <button
@@ -1242,10 +1157,10 @@ export default function CustomerStorefront({
                     <div className="bg-white p-8 rounded-xl text-center space-y-3 border border-nv-200">
                       <div className="text-4xl">🛒</div>
                       <div className="font-extrabold text-sm text-ink">
-                        {isBn ? "Wo Kɛntɛn da mpan" : "Your Amazon Cart is empty"}
+                        {isBn ? "Wo Kɛntɛn da mpan" : "Your cart is empty"}
                       </div>
                       <p className="text-xs text-ink/55">
-                        {isBn ? "Hwɛ ɛnnɛ boɔ so teɛ nnoɔma ma wo kɛntɛn nyɛ ma." : "Check out today's deals to fill your cart."}
+                        {isBn ? "Fa nnoɔma gu wo kɛntɛn mu." : "Add something from the shop."}
                       </p>
                       <button
                         onClick={() => setActiveTab("home")}
@@ -1329,7 +1244,7 @@ export default function CustomerStorefront({
               </div>
             )}
 
-            {/* TAB 4: MENU SCREEN (AMAZON APP FULL DEPARTMENT MENU) */}
+            {/* TAB 4: MENU SCREEN (FULL DEPARTMENT MENU) */}
             {activeTab === "menu" && (
               <div className="p-3 space-y-3">
                 {/* Menu Header Card */}
@@ -1380,7 +1295,7 @@ export default function CustomerStorefront({
                   <div className="divide-y divide-nv-100 text-xs">
                     <button
                       onClick={() => {
-                        window.open(`https://wa.me/8801712345678`, "_blank");
+                        window.open(`https://wa.me/${shopNumber}`, "_blank", "noopener");
                       }}
                       className="w-full py-2.5 flex items-center justify-between text-ink hover:text-em-700 font-medium"
                     >
@@ -1393,7 +1308,7 @@ export default function CustomerStorefront({
 
                     <button
                       onClick={() => {
-                        window.open(`tel:${settings.phone || "01712345678"}`);
+                        window.open(`tel:${settings.phone || storefront.whatsAppNumber}`);
                       }}
                       className="w-full py-2.5 flex items-center justify-between text-ink hover:text-em-700 font-medium"
                     >
@@ -1423,7 +1338,7 @@ export default function CustomerStorefront({
           </main>
 
           {/* ========================================================================= */}
-          {/* 5. AMAZON MOBILE WEB BOTTOM 4-TAB NAVIGATION BAR                          */}
+          {/* 5. BOTTOM 4-TAB NAVIGATION BAR                          */}
           {/* ========================================================================= */}
           <nav className="fixed bottom-0 max-w-md w-full bg-white border-t border-nv-300 py-1.5 px-3 flex items-center justify-around z-40 shadow-lg select-none">
             {/* Tab 1: Home */}
@@ -1493,7 +1408,7 @@ export default function CustomerStorefront({
       </div>
 
       {/* ========================================================================= */}
-      {/* 6. MODAL: PRODUCT DETAIL / QUICK VIEW (AMAZON APP PRODUCT DETAIL SHEET)   */}
+      {/* 6. MODAL: PRODUCT DETAIL / QUICK VIEW (PRODUCT DETAIL SHEET)   */}
       {/* ========================================================================= */}
       {quickViewProduct && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 animate-in fade-in duration-200">
@@ -1517,40 +1432,34 @@ export default function CustomerStorefront({
                 {isBn ? quickViewProduct.nameBn || quickViewProduct.name : quickViewProduct.name}
               </h3>
 
-              {/* Amazon App Star Rating */}
-              <div className="flex items-center gap-2 text-xs">
-                <div className="flex text-em-600">
-                  <Star size={14} className="fill-em-600" />
-                  <Star size={14} className="fill-em-600" />
-                  <Star size={14} className="fill-em-600" />
-                  <Star size={14} className="fill-em-600" />
-                  <Star size={14} className="fill-em-600" />
+              {/* Star rating */}
+              {showRatings && (
+                <div className="flex items-center gap-2 text-xs">
+                  <div className="flex text-em-600">
+                    {[1, 2, 3, 4, 5].map(n => (
+                      <Star key={n} size={14} className="fill-em-600" />
+                    ))}
+                  </div>
+                  <span className="text-ink/65">{tNum(ratings(quickViewProduct.id))} ratings</span>
                 </div>
-                <span className="text-em-700 font-bold hover:underline">4.8 out of 5</span>
-                <span className="text-ink/40">|</span>
-                <span className="text-ink/65">324 ratings</span>
-              </div>
+              )}
 
               {/* Product Big Image */}
               <div className="h-48 sm:h-56 bg-nv-50 rounded-xl flex items-center justify-center text-7xl relative shadow-inner overflow-hidden">
                 {renderProductImage(quickViewProduct.image, "text-7xl")}
-                <div className="absolute top-2 left-2 bg-em-900 text-white text-[10px] font-black px-2 py-0.5 rounded">
-                  Store's Choice
-                </div>
+                {storefront.featuredProductIds.includes(quickViewProduct.id) && (
+                  <div className="absolute top-2 left-2 bg-em-900 text-white text-[10px] font-black px-2 py-0.5 rounded">
+                    Store's Choice
+                  </div>
+                )}
               </div>
 
               {/* Price Block */}
               <div className="bg-nv-50 p-3.5 rounded-xl border border-nv-200 space-y-1">
                 <div className="flex items-baseline gap-2">
-                  <span className="text-sm font-light text-ink">-25%</span>
                   <span className="text-2xl font-black text-ink">
                     {formatTaka(quickViewProduct.sellPrice)}
                   </span>
-                </div>
-                <div className="text-xs text-ink/55">
-                  <span>M.R.P.: </span>
-                  <span className="line-through">₵{Math.round(quickViewProduct.sellPrice * 1.33)}</span>
-                  <span className="ml-2 text-em-700 font-bold">You Save: ₵{Math.round(quickViewProduct.sellPrice * 0.33)}</span>
                 </div>
                 <div className="text-xs text-ink/75 pt-1 flex items-center gap-1 font-medium">
                   <Truck size={14} className="text-em-700" />
@@ -1587,10 +1496,7 @@ export default function CustomerStorefront({
                   onClick={() => {
                     addToCart(quickViewProduct, 1);
                     setQuickViewProduct(null);
-                    if (customer.name) setCheckoutName(customer.name);
-                    if (customer.phone) setCheckoutPhone(customer.phone);
-                    if (customer.address) setCheckoutAddress(customer.address);
-                    setIsCheckoutOpen(true);
+                    openCheckout();
                   }}
                   className="w-full py-3 bg-em-400 hover:bg-em-500 active:bg-em-500 text-ink font-bold text-sm rounded-full border border-em-500 shadow-xs cursor-pointer"
                 >
@@ -1601,7 +1507,10 @@ export default function CustomerStorefront({
               {/* Secure transaction guarantee */}
               <div className="text-[11px] text-ink/55 text-center flex items-center justify-center gap-1 pt-1">
                 <ShieldCheck size={14} className="text-ink/40" />
-                <span>{isBn ? "Ahobammbɔ • Sika Pɔtee Delivery Akyi" : "Secure transaction • Cash on Delivery"}</span>
+                <span>
+                  {isBn ? "Ahobammbɔ" : "Secure transaction"}
+                  {storefront.allowCOD ? (isBn ? " • Sika Pɔtee Delivery Akyi" : " • Cash on Delivery") : ""}
+                </span>
               </div>
             </div>
           </div>
@@ -1609,7 +1518,7 @@ export default function CustomerStorefront({
       )}
 
       {/* ========================================================================= */}
-      {/* 7. MODAL: LOCATION SELECTOR (AMAZON APP "CHOOSE YOUR LOCATION")           */}
+      {/* 7. MODAL: LOCATION SELECTOR ("CHOOSE YOUR LOCATION")           */}
       {/* ========================================================================= */}
       {isLocationModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3">
@@ -1731,7 +1640,7 @@ export default function CustomerStorefront({
       )}
 
       {/* ========================================================================= */}
-      {/* 9. MODAL: CAMERA / VOICE SEARCH SIMULATION (AMAZON APP FEATURE)           */}
+      {/* 9. MODAL: CAMERA / VOICE SEARCH SIMULATION (FEATURE)           */}
       {/* ========================================================================= */}
       {isMediaSearchOpen && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3">
@@ -1743,8 +1652,8 @@ export default function CustomerStorefront({
             <div>
               <h3 className="text-sm font-extrabold text-ink">
                 {isMediaSearchOpen === "camera"
-                  ? (isBn ? "Mfonyin Nhwehwɛmu" : "Amazon Visual Lens Search")
-                  : (isBn ? "Nne So Nhwehwɛmu" : "Amazon Voice Assistant")}
+                  ? (isBn ? "Mfonyin Nhwehwɛmu" : "Search by photo")
+                  : (isBn ? "Nne So Nhwehwɛmu" : "Search by voice")}
               </h3>
               <p className="text-xs text-ink/55 mt-1">
                 {isMediaSearchOpen === "camera"
@@ -1768,7 +1677,7 @@ export default function CustomerStorefront({
       )}
 
       {/* ========================================================================= */}
-      {/* 10. MODAL: AMAZON STYLE 3-STEP GUEST CHECKOUT                             */}
+      {/* 10. MODAL: 3-STEP GUEST CHECKOUT                             */}
       {/* ========================================================================= */}
       {isCheckoutOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 animate-in fade-in duration-200">
@@ -1781,12 +1690,12 @@ export default function CustomerStorefront({
                 </div>
                 <h3 className="font-extrabold text-sm">
                   {checkoutStep === "details"
-                    ? (isBn ? "Express Tua Ka" : "Amazon Express Checkout")
+                    ? (isBn ? "Tua Ka" : "Checkout")
                     : (isBn ? "Order No Ayɛ Yie Pɛpɛɛpɛ!" : "Order Placed Successfully!")}
                 </h3>
               </div>
               <button
-                onClick={resetCheckout}
+                onClick={closeCheckout}
                 className="text-em-200 hover:text-white p-1 rounded cursor-pointer"
               >
                 <X size={18} />
@@ -1817,7 +1726,7 @@ export default function CustomerStorefront({
                         type="text"
                         value={checkoutName}
                         onChange={e => setCheckoutName(e.target.value)}
-                        placeholder={isBn ? "e.g. Yaw Asante" : "e.g. Tanvir Hasan"}
+                        placeholder="Kofi Mensah"
                         className="w-full text-xs p-2 rounded-lg border border-nv-300 focus:border-em-500 outline-none"
                       />
                     </div>
@@ -1830,7 +1739,7 @@ export default function CustomerStorefront({
                         type="tel"
                         value={checkoutPhone}
                         onChange={e => setCheckoutPhone(e.target.value)}
-                        placeholder="01712-XXXXXX"
+                        placeholder="024 123 4567"
                         className="w-full text-xs p-2 rounded-lg border border-nv-300 focus:border-em-500 outline-none font-mono"
                       />
                     </div>
@@ -1879,26 +1788,28 @@ export default function CustomerStorefront({
 
                   <div className="space-y-1.5">
                     {/* COD Option */}
-                    <label
-                      onClick={() => setPaymentMethod("cod")}
-                      className={`p-2.5 rounded-lg border flex items-center justify-between text-xs cursor-pointer transition-colors ${
-                        paymentMethod === "cod"
-                          ? "bg-em-50/50 border-em-500 text-ink font-bold"
-                          : "bg-white border-nv-200 text-ink/75 hover:bg-nv-50"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="radio"
-                          name="payment"
-                          checked={paymentMethod === "cod"}
-                          onChange={() => setPaymentMethod("cod")}
-                          className="accent-[#f08804]"
-                        />
-                        <span>{isBn ? "Sika Pɔtee Delivery Akyi (COD)" : "Cash on Delivery (COD)"}</span>
-                      </div>
-                      <span className="text-[10px] bg-nv-100 px-1.5 py-0.5 rounded font-normal">Pay cash</span>
-                    </label>
+                    {storefront.allowCOD && (
+                      <label
+                        onClick={() => setPaymentMethod("cod")}
+                        className={`p-2.5 rounded-lg border flex items-center justify-between text-xs cursor-pointer transition-colors ${
+                          paymentMethod === "cod"
+                            ? "bg-em-50/50 border-em-500 text-ink font-bold"
+                            : "bg-white border-nv-200 text-ink/75 hover:bg-nv-50"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="radio"
+                            name="payment"
+                            checked={paymentMethod === "cod"}
+                            onChange={() => setPaymentMethod("cod")}
+                            className="accent-em-600"
+                          />
+                          <span>{isBn ? "Sika Pɔtee Delivery Akyi (COD)" : "Cash on Delivery (COD)"}</span>
+                        </div>
+                        <span className="text-[10px] bg-nv-100 px-1.5 py-0.5 rounded font-normal">Pay cash</span>
+                      </label>
+                    )}
 
                     {/* MTN MoMo / Mobile Money Option */}
                     <label
@@ -1915,7 +1826,7 @@ export default function CustomerStorefront({
                           name="payment"
                           checked={paymentMethod === "bkash"}
                           onChange={() => setPaymentMethod("bkash")}
-                          className="accent-em-500"
+                          className="accent-em-600"
                         />
                         <span>{isBn ? "MTN MoMo / Telecel Cash" : "MTN MoMo / Telecel Cash"}</span>
                       </div>
@@ -1923,26 +1834,28 @@ export default function CustomerStorefront({
                     </label>
 
                     {/* WhatsApp Direct Option */}
-                    <label
-                      onClick={() => setPaymentMethod("whatsapp")}
-                      className={`p-2.5 rounded-lg border flex items-center justify-between text-xs cursor-pointer transition-colors ${
-                        paymentMethod === "whatsapp"
-                          ? "bg-em-50/50 border-em-500 text-ink font-bold"
-                          : "bg-white border-nv-200 text-ink/75 hover:bg-nv-50"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="radio"
-                          name="payment"
-                          checked={paymentMethod === "whatsapp"}
-                          onChange={() => setPaymentMethod("whatsapp")}
-                          className="accent-em-600"
-                        />
-                        <span>{isBn ? "Si So Dua wɔ WhatsApp Nkɔmmɔ Mu" : "Confirm via WhatsApp Chat"}</span>
-                      </div>
-                      <span className="text-[10px] bg-em-100 text-em-800 px-1.5 py-0.5 rounded font-bold">1-Click</span>
-                    </label>
+                    {storefront.showWhatsAppButton && (
+                      <label
+                        onClick={() => setPaymentMethod("whatsapp")}
+                        className={`p-2.5 rounded-lg border flex items-center justify-between text-xs cursor-pointer transition-colors ${
+                          paymentMethod === "whatsapp"
+                            ? "bg-em-50/50 border-em-500 text-ink font-bold"
+                            : "bg-white border-nv-200 text-ink/75 hover:bg-nv-50"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="radio"
+                            name="payment"
+                            checked={paymentMethod === "whatsapp"}
+                            onChange={() => setPaymentMethod("whatsapp")}
+                            className="accent-em-600"
+                          />
+                          <span>{isBn ? "Si So Dua wɔ WhatsApp Nkɔmmɔ Mu" : "Confirm via WhatsApp Chat"}</span>
+                        </div>
+                        <span className="text-[10px] bg-em-100 text-em-800 px-1.5 py-0.5 rounded font-bold">1-Click</span>
+                      </label>
+                    )}
                   </div>
                 </div>
 
@@ -1977,7 +1890,7 @@ export default function CustomerStorefront({
                   className="w-full py-3.5 bg-em-300 hover:bg-em-400 active:bg-em-400 text-ink font-bold text-sm rounded-full border border-em-400 shadow-md transition-transform active:scale-95 cursor-pointer flex items-center justify-center gap-2"
                 >
                   <ShieldCheck size={16} />
-                  <span>{isBn ? `Hyɛ Wo Ntɔdeɛ Aseɛ wɔ ₵ Mu` : `Place Your Order in BDT`}</span>
+                  <span>{isBn ? "Hyɛ Wo Ntɔdeɛ Aseɛ" : "Place order"} · {formatTaka(grandTotal)}</span>
                 </button>
               </div>
             ) : (
@@ -1992,25 +1905,25 @@ export default function CustomerStorefront({
                     {isBn ? "Ntɔdeɛ no akɔ, medaase!" : "Order placed, thank you!"}
                   </h3>
                   <p className="text-xs text-ink/55 mt-1">
-                    {isBn ? `Wɔamane nkratoɔ. Ntɔdeɛ #${orderId}` : `Confirmation sent. Order #${orderId}`}
+                    {isBn ? `Ntɔdeɛ ${orderId}` : `Order ${orderId}`}
                   </p>
                 </div>
 
-                {/* Simulated Tracking timeline */}
+                {/* What happens next */}
                 <div className="bg-nv-50 p-4 rounded-xl border border-nv-200 space-y-3 text-left text-xs">
-                  <div className="font-bold text-ink/75">{isBn ? "Delivery Gyinabea a Wɔahwɛ:" : "Estimated Delivery Status:"}</div>
+                  <div className="font-bold text-ink/75">{isBn ? "Delivery Gyinabea:" : "Delivery status:"}</div>
                   <div className="space-y-2 font-medium">
                     <div className="flex items-center gap-2 text-em-700 font-bold">
                       <span className="w-2.5 h-2.5 rounded-full bg-em-600" />
-                      <span>{isBn ? "Wɔahyehyɛ Ntɔdeɛ No & Asi So Dua" : "Order Placed & Confirmed"}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-em-700 font-bold">
-                      <span className="w-2.5 h-2.5 rounded-full bg-em-700 animate-pulse" />
-                      <span>{isBn ? "Ɛrehyehyɛ wɔ ${settings.shopName}" : `Packing at ${settings.shopName}`}</span>
+                      <span>{isBn ? "Wɔagye ntɔdeɛ no" : "Order received"}</span>
                     </div>
                     <div className="flex items-center gap-2 text-ink/40">
                       <span className="w-2.5 h-2.5 rounded-full bg-nv-300" />
-                      <span>{isBn ? "Ɛrekɔ delivery (Ɛnnɛ, 45m)" : "Out for delivery (Today, 45m)"}</span>
+                      <span>{isBn ? `Ɛrehyehyɛ wɔ ${settings.shopName}` : `Packing at ${settings.shopName}`}</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-ink/40">
+                      <span className="w-2.5 h-2.5 rounded-full bg-nv-300" />
+                      <span>{isBn ? "Ɛrekɔ delivery" : "Out for delivery"}</span>
                     </div>
                   </div>
                 </div>
@@ -2018,7 +1931,7 @@ export default function CustomerStorefront({
                 <div className="flex gap-2">
                   <button
                     onClick={() => {
-                      resetCheckout();
+                      closeCheckout();
                       setActiveTab("you");
                     }}
                     className="flex-1 py-2.5 bg-nv-100 hover:bg-nv-200 text-ink font-bold text-xs rounded-full border border-nv-300 cursor-pointer"
@@ -2027,7 +1940,7 @@ export default function CustomerStorefront({
                   </button>
                   <button
                     onClick={() => {
-                      resetCheckout();
+                      closeCheckout();
                       setActiveTab("home");
                     }}
                     className="flex-1 py-2.5 bg-em-300 hover:bg-em-400 text-ink font-bold text-xs rounded-full border border-em-400 cursor-pointer"

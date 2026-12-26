@@ -59,6 +59,8 @@ const sampleSales = [
   // 5 bottles of oil sold
   { date: "2026-10-02", items: [{ name: "Frytol Oil", qty: 5 }] },
   // Stagnant item has zero sales
+  // The shop is older than the period looked at
+  { date: "2026-08-20", items: [{ name: "Frytol Oil", qty: 3 }] },
 ];
 
 const movements = calculateStockMovements({
@@ -265,7 +267,7 @@ const mv = calculateStockMovements({
 });
 assert(mv.length === 1, "Services are excluded from stock movement");
 assert(mv[0].quantitySold === 8 && mv[0].freeQuantity === 2 && mv[0].timesSold === 1, "Sold, free and frequency counted separately");
-assert(mv[0].estimatedStockDurationDays === 20, "Runway uses sold + free units (20 ÷ 1/day = 20 days)");
+assert(mv[0].estimatedStockDurationDays === 14, "Runway uses sold + free units: 10 in the shop's first week, so 20 last 14 days", mv[0]);
 
 // Restock tiers from the real rate
 const restock = calculateRestockAdvisory({
@@ -281,9 +283,39 @@ assert(milk.tier === "urgent", "Below minimum → urgent");
 assert(milk.suggestedQty % 48 === 0 && milk.suggestedQty > 0, "Suggested quantity rounds up to whole cartons");
 assert(restock.find(r => r.productId === 2)!.tier === "slow", "Stock with no sales → slow, don't buy");
 
-// Sales rate spreads over the days actually observed
+// An item the shop never had is only a name; one it sold, had or bought before is missed when it is gone
+const gone = { stock: 0, min: 5, buyPrice: 30, type: "goods" };
+const names = calculateRestockAdvisory({
+  products: [{ id: 1, name: "Never had", ...gone }, { id: 2, name: "Sold out", ...gone }, { id: 3, name: "Bought once", ...gone }, { id: 4, name: "Almost gone", ...gone, stock: 2 }],
+  sales: [{ date: "x", createdAt: dayIso(90), items: [{ name: "Sold out", productId: 2, qty: 1 }] }],
+  purchases: [{ items: [{ product: "Bought once", qty: 4, cost: 36, had: 4, was: 24 }] }],
+  referenceDate: ref,
+});
+assert(names.map(n => n.tier).join() === "slow,urgent,urgent,urgent" && names[0].budget === 0, "Never stocked, bought or sold: not something to buy", names);
+assert(names[2].budget === names[2].suggestedQty * 36, "Priced at what it cost the last time", names[2]);
+
+// One rate for every page
+const shop = { products: [{ id: 1, name: "Milo", stock: 24, min: 5, buyPrice: 30 }], sales: [{ date: "x", createdAt: dayIso(0), items: [{ name: "Milo", productId: 1, qty: 6 }] }] };
+const same = [
+  calculateStockMovements({ ...shop, periodDays: 30, referenceDate: ref })[0].estimatedStockDurationDays,
+  calculateRestockAdvisory({ ...shop, referenceDate: ref })[0].daysLeft,
+  Math.round(24 / productSalesRate(shop.products[0], shop.sales, 30, ref).ratePerDay),
+];
+assert(same.every(n => n === 28), "24 left and 6 sold on the first day: 28 days, on every page", same);
+
+// Sales rate spreads over the days actually observed, a week at least
 const rate = productSalesRate({ id: 1, name: "Milk" }, [{ date: "x", createdAt: dayIso(2), items: [{ name: "Milk", productId: 1, qty: 30 }] }], 30, ref);
-assert(rate.observedDays === 3 && rate.ratePerDay === 10, "Short history: 30 units over 3 observed days = 10/day");
+assert(rate.observedDays === 7 && rate.ratePerDay === 4.286, "Three days of history count as a week: 30 units = 4.3/day", rate);
+const older = productSalesRate({ id: 1, name: "Milk" }, [
+  { date: "x", createdAt: dayIso(2), items: [{ name: "Milk", productId: 1, qty: 30 }] },
+  { date: "x", createdAt: dayIso(11), items: [{ name: "Rice", productId: 2, qty: 1 }] },
+], 30, ref);
+assert(older.observedDays === 12 && older.ratePerDay === 2.5, "Twelve days since the first sale: 30 units = 2.5/day", older);
+const long = productSalesRate({ id: 1, name: "Milk" }, [
+  { date: "x", createdAt: dayIso(2), items: [{ name: "Milk", productId: 1, qty: 30 }] },
+  { date: "x", createdAt: dayIso(200), items: [{ name: "Rice", productId: 2, qty: 1 }] },
+], 30, ref);
+assert(long.observedDays === 30 && long.ratePerDay === 1, "An older shop: over the whole period", long);
 
 // Buying scenario: 5 cartons × 48 tins
 const sc = predictVolumeScenario(

@@ -1,12 +1,14 @@
 import { useState, useRef, useEffect } from "react";
 import {
-  LayoutDashboard, ShoppingCart, Package, Boxes, Users, Truck,
+  LayoutDashboard, Package, Boxes, Users, Truck,
   CreditCard, Receipt, Wallet, UserCheck, BarChart2, Bell, MapPin, Settings,
-  Search, Globe, LogOut, Menu, X, Home, ArrowLeft,
+  Search, Globe, LogOut, Menu, ArrowLeft,
   Plus, ChevronDown, Clock, Calculator, Sliders, Target,
-  MessageSquare, Landmark, Store, ShieldAlert, MessageCircle, UtensilsCrossed, Scissors, Sprout, LockKeyhole
+  MessageSquare, Landmark, Store, ShieldAlert, MessageCircle, UtensilsCrossed, Scissors, Sprout, LockKeyhole, Percent
 } from "lucide-react";
 import { useApp, businessKindOf } from "../context/AppContext";
+import { useWhen } from "../context/useWhen";
+import { BOTTOM_NAV, MORE } from "./bottomNav";
 import GlobalSearchModal from "./GlobalSearchModal";
 import MobileMoreSheet from "./MobileMoreSheet";
 import { getSession } from "../utils/auth";
@@ -99,6 +101,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
   const profileRef = useRef<HTMLDivElement>(null);
 
   const isBn = lang === "bn";
+  const when = useWhen(isBn);
   const unreadNotifs = notifications.filter(n => !n.read);
   const lowStockCount = products.filter(p => p.status === "low-stock" || p.status === "out-of-stock").length;
   const dueCustomersCount = customers.filter(c => c.due > 0).length;
@@ -150,22 +153,12 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
     { id: "targetprofit", icon: Target, label: "Performance Comparison", labelBn: "Dwumadie Ntoto" },
     { id: "analytics", icon: BarChart2, label: "Business Analytics", labelBn: "Nhwehwɛmu (Analytics)" },
     { id: "reports", icon: BarChart2, label: "Reports", labelBn: "Amanneɛbɔ" },
-    { id: "tax", icon: Landmark, label: "Tax & VAT", labelBn: "GRA Tax & VAT" },
+    { id: "tax", icon: Percent, label: "Tax & VAT", labelBn: "GRA Tax & VAT" },
     { id: "notifications", icon: Bell, label: "Notifications", labelBn: "Nkaebɔ (Alerts)", badge: unreadNotifs.length > 0 ? unreadNotifs.length : undefined, badgeColor: "bg-em-600" },
     // Only for an owner with more than one
     ...(isOwner && shopsFor(getSession()).length > 1 ? [{ id: "shops", icon: MapPin, label: "Shops", labelBn: "Dukan ahodoɔ" }] : []),
     { id: "settings", icon: Settings, label: "Settings", labelBn: "Nhyehyɛeɛ (Settings)" },
   ];
-
-  // Kept in step with the mobile home screen's own nav so the bar does not
-  // change shape when you leave the home screen.
-  const mobileNavItems = [
-    { id: "dashboard", icon: Home, label: "Home", labelBn: "Home" },
-    { id: "pos", icon: ShoppingCart, label: "Sell", labelBn: "Sell" },
-    { id: "inventory", icon: Boxes, label: "Stock", labelBn: "Stock" },
-    { id: "dues", icon: CreditCard, label: "Dues", labelBn: "Dues" },
-  ];
-
 
   return (
     <div className="flex h-screen overflow-hidden bg-nv-50 select-none">
@@ -379,7 +372,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
                         <span className={`text-xs font-semibold ${!n.read ? "text-ink" : "text-ink"}`}>
                           {isBn ? n.titleBn : n.title}
                         </span>
-                        <span className="text-[10px] text-ink flex-shrink-0">{n.time}</span>
+                        <span className="text-[10px] text-ink flex-shrink-0">{when.row(n)}</span>
                       </div>
                       <p className="text-xs text-ink mt-0.5 line-clamp-2">{isBn ? n.bodyBn : n.body}</p>
                     </div>
@@ -511,9 +504,9 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
 
       {/* Mobile Bottom Navigation Bar (Screens < 1024px) */}
       {currentScreen !== "messages" && (
-        <nav className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-nv-200 z-50 lg:hidden shadow-lg pb-[env(safe-area-inset-bottom)]">
+        <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-nv-200 z-50 lg:hidden shadow-lg pb-[env(safe-area-inset-bottom)]">
           <div className="flex items-center justify-around h-16 px-1">
-            {mobileNavItems.filter(item => opens(item.id)).map(item => {
+            {BOTTOM_NAV.filter(item => opens(item.id)).map(item => {
               const isActive = !mobileMoreOpen && (
                 item.id === "dashboard" ? currentScreen === "dashboard" :
                 item.id === "pos" ? (currentScreen === "pos" || currentScreen === "sales") :
@@ -534,7 +527,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
                 >
                   <item.icon size={20} strokeWidth={isActive ? 2.5 : 1.75} />
                   <span className={`text-[10px] leading-tight text-center ${isActive ? "font-extrabold text-em-700" : "font-semibold"}`}>
-                    {item.label}
+                    {isBn ? item.labelBn : item.label}
                   </span>
                 </button>
               );
@@ -549,7 +542,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
             >
               <Menu size={20} strokeWidth={mobileMoreOpen ? 2.5 : 1.75} />
               <span className={`text-[10px] leading-tight text-center ${mobileMoreOpen ? "font-extrabold text-em-700" : "font-semibold"}`}>
-                More
+                {isBn ? MORE.labelBn : MORE.label}
               </span>
             </button>
           </div>

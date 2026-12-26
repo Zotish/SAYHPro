@@ -1,13 +1,16 @@
 import { useMemo, useState } from "react";
-import { Printer, Share2, Download, ArrowLeft, FileText, Loader2, MessageCircle, MessageSquare, Undo2 } from "lucide-react";
+import { Printer, Share2, Download, ArrowLeft, Check, FileText, MessageCircle, MessageSquare, Undo2, type LucideIcon } from "lucide-react";
 import { useApp, isReturn, Sale, GHANA_TAX_RATES } from "../context/AppContext";
+import { usePaidNow } from "../context/usePaidNow";
 import { toast } from "../components/Toast";
-import BottomSheet from "../components/BottomSheet";
-import PlainSheet, { Field, Tap, canType } from "../components/SheetKit";
+import PlainPage, { ListRow, UTabs, plain } from "../components/PlainPage";
+import PlainSheet, { Field, Tap, canType, greenLink } from "../components/SheetKit";
 import ReturnSheet from "../components/ReturnSheet";
 import { downloadBlob } from "../utils/pdf";
 import { returnMarks, returnWord } from "../utils/returns";
+import { recordTime } from "../utils/erpCalculations";
 import { receiptsFor } from "../utils/rights";
+import { whenText } from "../utils/when";
 import {
   buildReceiptPdf,
   receiptFileName,
@@ -35,23 +38,24 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
   const [returning, setReturning] = useState(false);
   const marks = useMemo(() => returnMarks(sales), [sales]);
 
+  // What a customer paid off since counts on their receipts
+  const paidNow = usePaidNow();
   const receipts = receiptsFor(user, sales);
-  const activeSale: Sale | null = currentInvoice || receipts[0] || null;
+  const chosen: Sale | null = currentInvoice || receipts[0] || null;
+  const activeSale = chosen && paidNow(chosen);
 
   const handleBack = () => (onBack ? onBack() : setScreen("pos"));
 
   if (!activeSale) {
     return (
-      <div className="p-6 max-w-md mx-auto">
-        <div className="bg-white rounded-2xl border border-nv-200 p-8 text-center space-y-3">
-          <FileText size={28} className="mx-auto text-ink/25" />
-          <p className="text-sm font-semibold text-ink">{isBn ? "Invois biara nni hɔ" : "No receipts yet"}</p>
-          <p className="text-xs text-ink/55">{isBn ? "Tɔn biara bɛma tekiti." : "Every sale you make gets a receipt here."}</p>
-          <button onClick={() => setScreen("pos")} className="w-full h-11 bg-em-700 hover:bg-em-800 text-white rounded-xl text-sm font-bold cursor-pointer">
+      <PlainPage>
+        <div className="flex flex-col items-center gap-1.5 py-16 text-[15px] text-ink/55">
+          <p>{isBn ? "Invois biara nni hɔ" : "No receipts yet"}</p>
+          <button onClick={() => setScreen("pos")} className={`${greenLink} h-9 px-3`}>
             {isBn ? "Hyɛ tɔn ase" : "Make a sale"}
           </button>
         </div>
-      </div>
+      </PlainPage>
     );
   }
 
@@ -115,126 +119,97 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
     setShowShare(true);
   };
 
-  const recent = receipts.slice(0, 30);
+  const recent = receipts.slice(0, 30).map(paidNow);
+
+  const actions: Array<{ icon: LucideIcon; label: string; onClick: () => void; off?: boolean }> = [
+    { icon: Share2, label: isBn ? "Mane" : "Send", onClick: openShare },
+    { icon: Printer, label: isBn ? "Tintim" : "Print", onClick: () => window.print() },
+    { icon: Download, label: "PDF", onClick: handleDownloadPDF, off: busy !== null },
+    ...(canReturn ? [{ icon: Undo2, label: isBn ? "Gye san" : "Return", onClick: () => setReturning(true) }] : []),
+  ];
+
+  /** What stands beside the total: money owed, taken back, or that all is paid. */
+  const beside = (label: string, value: string, extra = "text-ink") => (
+    <div className="min-w-0 text-right">
+      <div className={plain.label}>{label}</div>
+      <div className={`num text-lg leading-7 font-medium truncate ${extra}`}>{value}</div>
+    </div>
+  );
 
   return (
-    <div className="p-3 sm:p-6 max-w-5xl mx-auto pb-24 lg:pb-8">
-      <div className="lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-6 lg:items-start space-y-4 lg:space-y-0">
+    <div className="relative bg-white min-h-full pb-6 after:absolute after:inset-x-0 after:top-full after:h-20 after:bg-white lg:bg-transparent lg:after:hidden lg:p-6 lg:max-w-5xl lg:mx-auto">
+      <div className="lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-6 lg:items-start">
         {/* ── Controls ── */}
-        <div className="space-y-4 no-print lg:sticky lg:top-4">
-          <button
-            onClick={handleBack}
-            className="hidden lg:inline-flex items-center gap-1.5 text-sm font-semibold text-ink/60 hover:text-ink cursor-pointer"
-          >
+        <div className="flex flex-col gap-4 px-5 pt-[18px] pb-5 no-print lg:sticky lg:top-4 lg:bg-white lg:rounded-2xl lg:border lg:border-nv-200">
+          <button onClick={handleBack} className="hidden lg:inline-flex items-center gap-1.5 self-start text-sm text-ink/60 hover:text-ink cursor-pointer">
             <ArrowLeft size={16} /> {isBn ? "San kɔ akyi" : "Back"}
           </button>
 
           {/* Summary */}
-          <div className="bg-white rounded-2xl border border-nv-200">
-            <div className="grid grid-cols-2 divide-x divide-nv-100">
-              <div className="p-4 min-w-0">
-                <div className="text-[13px] font-medium text-ink/60">{d.back ? (isBn ? "Asan aba" : "Returned") : isBn ? "Ne nyinaa" : "Total"}</div>
-                <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(d.grandTotal)}</div>
+          <div>
+            <div className="flex items-end justify-between gap-4 pb-3">
+              <div className="min-w-0">
+                <div className={plain.label}>{d.back ? (isBn ? "Asan aba" : "Returned") : isBn ? "Ne nyinaa" : "Total"}</div>
+                <div className={`${plain.big} truncate`}>{formatTaka(d.grandTotal)}</div>
               </div>
-              <div className="p-4 min-w-0">
-                {d.back ? (
-                  <>
-                    <div className="text-[13px] font-medium text-ink/60">{isBn ? "Tɔn" : "For"}</div>
-                    <button
-                      onClick={() => firstSale && setCurrentInvoice(firstSale)}
-                      disabled={!firstSale}
-                      className="num block max-w-full text-lg sm:text-xl font-medium tracking-tight text-em-700 mt-1 truncate cursor-pointer disabled:text-ink disabled:cursor-default"
-                    >
-                      {tNum(d.forNo || "")}
-                    </button>
-                  </>
-                ) : d.cancelled ? (
-                  <>
-                    <div className="text-[13px] font-medium text-ink/60">{isBn ? "Akatua" : "Payment"}</div>
-                    <div className="text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{isBn ? "Wɔagyae" : "Cancelled"}</div>
-                  </>
-                ) : d.due > 0 ? (
-                  <>
-                    <div className="text-[13px] font-medium text-ink/60">{isBn ? "Aka" : "Owed"}</div>
-                    <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(d.due)}</div>
-                  </>
-                ) : d.returned > 0 ? (
-                  <>
-                    <div className="text-[13px] font-medium text-ink/60">{isBn ? "Asan aba" : "Returned"}</div>
-                    <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(d.returned)}</div>
-                  </>
-                ) : (
-                  <>
-                    <div className="text-xs text-ink/55">{isBn ? "Akatua" : "Payment"}</div>
-                    <div className="text-base sm:text-lg font-bold text-em-700 mt-1.5 truncate">{isBn ? "Wɔatua ne nyinaa" : "Paid in full"}</div>
-                  </>
-                )}
-              </div>
+              {d.back ? (
+                <div className="min-w-0 text-right">
+                  <div className={plain.label}>{isBn ? "Tɔn" : "For"}</div>
+                  <button
+                    onClick={() => firstSale && setCurrentInvoice(firstSale)}
+                    disabled={!firstSale}
+                    className="num text-lg leading-7 font-medium text-em-700 cursor-pointer disabled:text-ink disabled:cursor-default"
+                  >
+                    {tNum(d.forNo || "")}
+                  </button>
+                </div>
+              ) : d.cancelled ? (
+                beside(isBn ? "Akatua" : "Payment", isBn ? "Wɔagyae" : "Cancelled")
+              ) : d.due > 0 ? (
+                beside(isBn ? "Aka" : "Owed", formatTaka(d.due))
+              ) : d.returned > 0 ? (
+                beside(isBn ? "Asan aba" : "Returned", formatTaka(d.returned))
+              ) : (
+                beside(isBn ? "Akatua" : "Payment", isBn ? "Wɔatua ne nyinaa" : "Paid in full", "text-em-700")
+              )}
             </div>
-            <button
-              onClick={() => setShowPicker(true)}
-              className="w-full px-4 py-2.5 border-t border-nv-100 flex items-center gap-2 text-left hover:bg-nv-50 rounded-b-2xl cursor-pointer"
-            >
-              <div className="flex-1 min-w-0 text-xs text-ink/55 truncate">
-                <span className="num font-semibold text-ink">{tNum(activeSale.invoiceNo)}</span> · {activeSale.customer} · {d.payment}
-              </div>
-              <span className="text-xs font-semibold text-em-700 flex-shrink-0">{isBn ? "Sesa" : "Change"}</span>
+            <button onClick={() => setShowPicker(true)} className="w-full h-12 border-y border-nv-100 flex items-center justify-between gap-3 text-[15px] text-ink text-left cursor-pointer">
+              <span className="min-w-0 truncate">
+                <span className="num">{tNum(activeSale.invoiceNo)}</span>
+                <span className="text-ink/55">
+                  {" "}
+                  · {activeSale.customer} · {d.payment}
+                </span>
+              </span>
+              <span className={`${greenLink} flex-shrink-0`}>{isBn ? "Sesa" : "Change"}</span>
             </button>
           </div>
 
-          {/* Format */}
-          <div className="flex gap-5 border-b border-nv-200">
-            {(["thermal", "a4"] as const).map(t => (
-              <button
-                key={t}
-                onClick={() => setReceiptType(t)}
-                className={`pb-2 -mb-px text-xs whitespace-nowrap border-b-2 cursor-pointer ${
-                  receiptType === t ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
-                }`}
-              >
-                {t === "thermal" ? (isBn ? "Tekiti 80mm" : "Receipt 80mm") : isBn ? "Invois A4" : "Invoice A4"}
-              </button>
-            ))}
-          </div>
+          <UTabs
+            fit
+            items={[
+              { id: "thermal", label: isBn ? "Tekiti 80mm" : "Receipt 80mm" },
+              { id: "a4", label: isBn ? "Invois A4" : "Invoice A4" },
+            ]}
+            value={receiptType}
+            onChange={setReceiptType}
+          />
 
           {/* Actions */}
-          <div className="space-y-2">
-            <button
-              onClick={openShare}
-              className="w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Share2 size={16} /> {isBn ? "Mane kɔma otɔfoɔ" : "Send to customer"}
-            </button>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={() => window.print()}
-                className="h-11 rounded-xl border border-nv-200 bg-white hover:bg-nv-50 text-sm font-semibold text-ink flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Printer size={15} /> {isBn ? "Tintim" : "Print"}
+          <div className="grid grid-flow-col auto-cols-fr">
+            {actions.map(({ icon: Icon, label, onClick, off }) => (
+              <button key={label} onClick={onClick} disabled={off} className="min-w-0 flex flex-col items-center gap-1.5 py-1 text-[13px] text-ink cursor-pointer disabled:opacity-40">
+                <Icon size={22} strokeWidth={1.6} className="text-em-700" aria-hidden />
+                <span className="max-w-full truncate">{label}</span>
               </button>
-              <button
-                onClick={handleDownloadPDF}
-                disabled={busy !== null}
-                className="h-11 rounded-xl border border-nv-200 bg-white hover:bg-nv-50 text-sm font-semibold text-ink flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
-              >
-                {busy === "pdf" ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} {isBn ? "Twe PDF" : "Download PDF"}
-              </button>
-            </div>
-            {canReturn && (
-              <button
-                onClick={() => setReturning(true)}
-                className="w-full h-11 rounded-xl border border-nv-200 bg-white hover:bg-nv-50 text-sm font-semibold text-ink flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Undo2 size={15} /> {isBn ? "Gye san anaa gyae" : "Return or cancel"}
-              </button>
-            )}
+            ))}
           </div>
         </div>
 
         {/* ── Preview ── */}
         {receiptType === "thermal" ? (
           /* 80mm thermal receipt */
-          <div className="print-area print-thermal bg-white p-5 sm:p-6 rounded-2xl border border-nv-200 max-w-sm mx-auto w-full text-xs text-ink leading-relaxed">
+          <div className="print-area print-thermal bg-white p-5 sm:p-6 rounded-2xl border border-nv-200 max-w-sm mx-5 sm:mx-auto text-xs text-ink leading-relaxed">
             <div className="text-center pb-3 border-b border-dashed border-nv-300">
               <h2 className="font-bold text-lg text-ink">{shopName}</h2>
               <div className="text-[11px] text-ink/60">{settings.address}</div>
@@ -306,7 +281,7 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
           </div>
         ) : (
           /* A4 invoice */
-          <div className="print-area print-a4 bg-white p-5 sm:p-10 rounded-2xl border border-nv-200 space-y-5 sm:space-y-6">
+          <div className="print-area print-a4 bg-white p-5 sm:p-10 rounded-2xl border border-nv-200 mx-5 lg:mx-0 space-y-5 sm:space-y-6">
             <div className="flex flex-col sm:flex-row justify-between items-start gap-4 pb-5 border-b border-nv-200">
               <div className="min-w-0">
                 <h2 className="font-display text-xl sm:text-2xl font-bold text-ink break-words">{shopName}</h2>
@@ -418,42 +393,27 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
       {returning && canReturn && <ReturnSheet key={activeSale.id} sale={activeSale} isBn={isBn} onClose={() => setReturning(false)} />}
 
       {/* Pick another receipt */}
-      <BottomSheet
-        open={showPicker}
-        onClose={() => setShowPicker(false)}
-        title={isBn ? "Tekiti foforɔ" : "Recent receipts"}
-      >
-        <div className="-mx-1 divide-y divide-nv-100">
-          {recent.map(s => {
-            const active = s.id === activeSale.id;
-            return (
-              <button
-                key={s.id}
-                onClick={() => {
-                  setCurrentInvoice(s);
-                  setShowPicker(false);
-                }}
-                className={`w-full px-2 py-3 flex items-center gap-3 text-left rounded-lg cursor-pointer ${active ? "bg-em-50" : "hover:bg-nv-50"}`}
-              >
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-semibold text-ink truncate">{s.customer}</div>
-                  <div className="text-xs text-ink/50 truncate">
-                    <span className="num">{tNum(s.invoiceNo)}</span> · {s.date} {s.time}
-                  </div>
-                </div>
-                <div className="text-right flex-shrink-0">
-                  <div className={`num text-sm font-bold ${marks.get(s.id) === "all" ? "text-ink/45" : "text-ink"}`}>{formatTaka(s.grandTotal)}</div>
-                  {isReturn(s) || marks.has(s.id) ? (
-                    <div className="text-xs text-ink/50">{returnWord(marks.get(s.id), isBn)}</div>
-                  ) : (
-                    s.due > 0 && <div className="num text-xs text-ink">{isBn ? "Aka" : "Owes"} {formatTaka(s.due)}</div>
-                  )}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </BottomSheet>
+      <PlainSheet open={showPicker} isBn={isBn} onClose={() => setShowPicker(false)} title={isBn ? "Tekiti foforɔ" : "Recent receipts"}>
+        {recent.map(r => {
+          const active = r.id === activeSale.id;
+          const back = isReturn(r) || marks.has(r.id);
+          return (
+            <ListRow
+              key={r.id}
+              tight
+              name={r.customer}
+              sub={`${tNum(r.invoiceNo)} · ${whenText(recordTime(r), isBn)}`}
+              value={formatTaka(r.grandTotal)}
+              valueSub={back ? returnWord(marks.get(r.id), isBn) : r.due > 0 ? `${isBn ? "Aka" : "Owes"} ${formatTaka(r.due)}` : undefined}
+              action={<span className="w-[18px] flex-shrink-0 text-em-700">{active ? <Check size={18} aria-hidden /> : null}</span>}
+              onClick={() => {
+                setCurrentInvoice(r);
+                setShowPicker(false);
+              }}
+            />
+          );
+        })}
+      </PlainSheet>
     </div>
   );
 }

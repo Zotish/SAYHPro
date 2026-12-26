@@ -2,10 +2,9 @@ import { useMemo, useState } from "react";
 import { Check, Star } from "lucide-react";
 import { useApp, ResellProduct } from "../context/AppContext";
 import { useKept } from "../context/Trail";
-import ProductThumb from "../components/ProductThumb";
-import BottomSheet from "../components/BottomSheet";
 import usePageSearch from "../components/PageSearch";
-import PlainPage, { CutBar, Figure, Legend, Thumb, UTabs, counted, plain } from "../components/PlainPage";
+import PlainPage, { CutBar, Figure, Legend, ListRow, Thumb, UTabs, counted, plain } from "../components/PlainPage";
+import PlainSheet, { Field, Row, mainButton, rawAmount } from "../components/SheetKit";
 import TitleBar, { BarChoice } from "../components/TitleBar";
 
 interface ResellingProps {
@@ -13,9 +12,6 @@ interface ResellingProps {
   setScreen: (s: string) => void;
   onBack?: () => void;
 }
-
-const field =
-  "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
 
 /**
  * Wholesale items you can sell without holding stock: pick one, set your
@@ -60,7 +56,7 @@ export default function Reselling({ lang }: ResellingProps) {
 
   const openItem = (p: ResellProduct) => {
     setOpenId(p.id);
-    setPrice(String(sellPrice(p)));
+    setPrice(rawAmount(sellPrice(p)));
   };
 
   return (
@@ -147,19 +143,19 @@ export default function Reselling({ lang }: ResellingProps) {
       )}
 
       {/* Item */}
-      <BottomSheet
-        open={!!open}
-        onClose={() => setOpenId(null)}
-        title={open ? (isBn ? open.nameBn : open.name) : ""}
-        footer={
-          open ? (
+      {open ? (
+        <PlainSheet
+          isBn={isBn}
+          onClose={() => setOpenId(null)}
+          title={isBn ? open.nameBn : open.name}
+          footer={
             open.isAddedToStore ? (
               <button
                 onClick={() => {
                   toggleResellProduct(open.id);
                   setOpenId(null);
                 }}
-                className="w-full h-11 rounded-xl border border-nv-200 bg-white hover:bg-nv-50 text-sm font-bold text-ink cursor-pointer"
+                className={`${plain.side} w-full`}
               >
                 {isBn ? "Yi fi me dukan mu" : "Remove from my store"}
               </button>
@@ -170,64 +166,37 @@ export default function Reselling({ lang }: ResellingProps) {
                   setOpenId(null);
                 }}
                 disabled={priceNum <= open.wholesalePrice}
-                className="w-full h-11 rounded-xl bg-em-700 hover:bg-em-800 text-white text-sm font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                className={mainButton}
               >
                 {isBn ? "Fa gu me dukan mu" : "Add to my store"}
               </button>
             )
-          ) : null
-        }
-      >
-        {open && (
-          <div className="space-y-4">
-            <div className="flex items-center gap-3">
-              <ProductThumb
-                src={open.image}
-                alt={open.name}
-                className="w-14 h-14 rounded-2xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
-                sizeClass="text-3xl"
-              />
-              <div className="text-sm text-ink/60 space-y-0.5">
-                <div className="flex items-center gap-1">
-                  <Star size={13} className="text-em-600 fill-em-600" />
-                  {isBn ? "Nsɛm" : "Rating"} <span className="num font-bold text-ink">{tNum(open.rating)}</span>
-                </div>
-                <div>
-                  {isBn ? "Ɛwɔ hɔ" : "In stock"} <span className="num font-bold text-ink">{tNum(open.stock)}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-nv-200 divide-y divide-nv-100">
-              {[
-                { l: isBn ? "Agorɔfoɔ" : "Supplier", v: open.supplier },
-                { l: isBn ? "Wo tɔ boɔ" : "Your cost", v: formatTaka(open.wholesalePrice) },
-                { l: isBn ? "Boɔ a wɔkamfo" : "Suggested price", v: formatTaka(open.suggestedRetailPrice) },
-                ...(open.isAddedToStore ? [{ l: isBn ? "Wo boɔ" : "Your price", v: formatTaka(sellPrice(open)) }] : []),
-              ].map(r => (
-                <div key={r.l} className="flex items-center justify-between gap-4 px-3.5 py-2.5 text-sm">
-                  <span className="text-ink/60 whitespace-nowrap">{r.l}</span>
-                  <span className="num font-bold text-ink min-w-0 truncate">{r.v}</span>
-                </div>
-              ))}
-            </div>
-
-            {!open.isAddedToStore && (
-              <div>
-                <label className="block text-xs font-semibold text-ink/70 mb-1.5">{isBn ? "Wo boɔ (₵)" : "Your price (₵)"}</label>
-                <input type="number" inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} className={field} />
-              </div>
-            )}
-
-            <div className="rounded-xl bg-em-50 border border-em-200 px-3.5 py-3 flex items-center justify-between gap-4 text-sm">
-              <span className="text-ink">{isBn ? "Mfasoɔ biara" : "Profit each"}</span>
-              <span className="num font-bold text-em-700">
-                {formatTaka(open.isAddedToStore ? profit(open) : Math.max(0, priceNum - open.wholesalePrice))}
+          }
+        >
+          <ListRow
+            tight
+            pic={<Thumb src={open.image} size={56} />}
+            name={
+              <span className="flex items-center gap-1.5">
+                <Star size={14} className="text-em-700 fill-em-700" aria-hidden />
+                {isBn ? "Nsɛm" : "Rating"} <span className="num font-medium">{tNum(open.rating)}</span>
               </span>
-            </div>
-          </div>
-        )}
-      </BottomSheet>
+            }
+            sub={`${isBn ? "Ɛwɔ hɔ" : "In stock"} ${tNum(open.stock)}`}
+          />
+          <Row label={isBn ? "Agorɔfoɔ" : "Supplier"}>{open.supplier}</Row>
+          <Row label={isBn ? "Wo tɔ boɔ" : "Your cost"}>{formatTaka(open.wholesalePrice)}</Row>
+          <Row label={isBn ? "Boɔ a wɔkamfo" : "Suggested price"}>{formatTaka(open.suggestedRetailPrice)}</Row>
+          {open.isAddedToStore ? (
+            <Row label={isBn ? "Wo boɔ" : "Your price"}>{formatTaka(sellPrice(open))}</Row>
+          ) : (
+            <Field label={isBn ? "Wo boɔ" : "Your price"} money value={price} onChange={setPrice} />
+          )}
+          <Row label={isBn ? "Mfasoɔ biara" : "Profit each"} end>
+            <span className="font-medium text-em-700">{formatTaka(open.isAddedToStore ? profit(open) : Math.max(0, priceNum - open.wholesalePrice))}</span>
+          </Row>
+        </PlainSheet>
+      ) : null}
     </PlainPage>
   );
 }

@@ -7,8 +7,9 @@
  */
 
 import type { Customer, Product, Sale, SaleItem } from "../context/AppContext";
+import { mixIn } from "./averageCost.ts";
 import { itemMatchesProduct } from "./erpCalculations.ts";
-import { r3, type BatchPart } from "./stock.ts";
+import { r3, stockStatus, type BatchPart } from "./stock.ts";
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 /** Below zero, but never "-0". */
@@ -75,13 +76,15 @@ export interface ReturnPlan {
   total: number;
   offDue: number;
   money: number;
-  /** Units that go back on the shelf. */
-  shelf: Map<number, number>;
+  /** Units that go back on the shelf, and what they are worth there. */
+  shelf: Map<number, { units: number; value: number }>;
   batches: BatchPart[];
   /** What these goods had cost, taken back out of the cost of goods sold. */
   cost: number;
-  /** What they are worth on the shelf at today's buying price. */
+  /** What they are worth on the shelf, which is what they had cost. */
   worth: number;
+  /** The part of `worth` that was sold when nobody knew what it had cost. */
+  gift: number;
   /** Nothing of the sale is left after this. */
   last: boolean;
 }
@@ -113,10 +116,11 @@ export function planReturn(
     return last ? rest : Math.min(rest, r2(all * share));
   };
 
-  const shelf = new Map<number, number>();
+  const shelf: ReturnPlan["shelf"] = new Map();
   const batches: BatchPart[] = [];
   let cost = 0;
   let worth = 0;
+  let gift = 0;
   const items = back
     .filter(l => l.take > 0)
     .map(({ item, line, take, qty: open, free }): SaleItem => {
@@ -126,9 +130,15 @@ export function planReturn(
       const product = item.menuItemId === undefined ? data.products.find(p => itemMatchesProduct(item, p)) : undefined;
       const fromBatches: BatchPart[] = [];
       if (product && product.type !== "service" && !damaged) {
-        shelf.set(product.id, r3((shelf.get(product.id) || 0) + units));
-        cost += units * (item.buyPrice ?? product.buyPrice ?? 0);
-        worth += units * (product.buyPrice || 0);
+        const today = product.buyPrice || 0;
+        const paid = item.buyPrice ?? today;
+        // A cost far from today's was a mistake that has been put right since, or was not known yet
+        const each = today > 0 && (paid < today / 2 || paid > today * 2) ? today : paid;
+        const there = shelf.get(product.id) || { units: 0, value: 0 };
+        shelf.set(product.id, { units: r3(there.units + units), value: there.value + units * each });
+        cost += units * paid;
+        worth += units * each;
+        if (!(paid > 0)) gift += units * each;
         // Back to the batches they came from, the last one taken first
         const done = earlier.flatMap(s => s.items).filter(i => i.line === line).flatMap(i => i.batches || []);
         let rest = units;
@@ -176,9 +186,19 @@ export function planReturn(
     // Never more than the sale had booked: it can have sold units that were not on record
     cost: Math.min(cost, Math.max(0, (sale.cogs || 0) + earlier.reduce((n, s) => n + (s.cogs || 0), 0))),
     worth,
+    gift,
     last,
   };
 }
+
+/** The stock list once the goods are back, mixed with what is on the shelf. */
+export const putBack = (products: Product[], plan: Pick<ReturnPlan, "shelf">): Product[] =>
+  products.map(p => {
+    const back = plan.shelf.get(p.id);
+    if (!back || !(back.units > 0)) return p;
+    const { stock, buyPrice } = mixIn(p, back.units, back.value / back.units);
+    return { ...p, stock, buyPrice, status: stockStatus(stock, p.min, p.type) };
+  });
 
 /** The return as it is written down: every amount of the plan, below zero. */
 export function returnRecord(plan: ReturnPlan, offDue = plan.offDue) {

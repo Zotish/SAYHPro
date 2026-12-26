@@ -1,23 +1,26 @@
-import { useMemo, useState, type MutableRefObject, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { useLayoutEffect, useMemo, useState, type MutableRefObject, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 import { useApp } from "../context/AppContext";
-import { useBack, useKept } from "../context/Trail";
+import { useKept } from "../context/Trail";
 import { useBooks } from "../context/useBooks";
 import BottomSheet from "./BottomSheet";
 import CustomPeriodSheet, { daysText } from "./CustomPeriodSheet";
 import { lastDays, type Period } from "./PeriodSheet";
 import PeriodWords, { underTabs } from "./PeriodWords";
-import { BarRow, UTabs, plain } from "./PlainPage";
+import { BarRow, ListRow, UTabs, plain } from "./PlainPage";
+import PlainSheet, { Field, HeroField, Part, Row, Words, mainButton, rawAmount, type PickList } from "./SheetKit";
 import {
   buildProfitAndLoss,
   buildBalanceSheet,
   buildCashFlow,
+  moneyInAndOut,
   statementRange,
   loanBalances,
   assetValue,
   type StatementPeriod,
 } from "../utils/financialStatements";
-import { recordTime } from "../utils/erpCalculations";
+import { recordTime, type DateRange } from "../utils/erpCalculations";
+import { expenseName } from "../utils/expenseNames";
 
 export type StatementKind = "pl" | "balance" | "cash";
 export type StatementExport = () => { name: string; rows: Array<Array<string | number>> };
@@ -26,16 +29,11 @@ interface FinancialStatementsProps {
   lang: "en" | "bn";
   /** Reports puts its Download button's CSV builder here for whichever statement is open. */
   exportRef?: MutableRefObject<StatementExport | null>;
+  /** Told which days the statement shows, for the figures above it. */
+  onSpan?: (span: { range: DateRange | null; name: string }) => void;
 }
 
 type Sheet = null | "custom" | "pl" | "equipment" | "loans" | "capital" | "bills" | "vat";
-
-const field =
-  "w-full h-11 px-3 bg-nv-50 border border-nv-200 rounded-xl text-sm text-ink focus:bg-white focus:border-em-600 focus:outline-hidden";
-const labelCls = "block text-xs font-semibold text-ink/70 mb-1.5";
-const primaryBtn =
-  "w-full h-12 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 disabled:bg-nv-200 disabled:text-ink/40 text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed";
-const softBtn = "h-9 px-3 rounded-lg bg-em-50 border border-em-200 text-em-800 text-xs font-semibold cursor-pointer whitespace-nowrap";
 
 /** Shares of one total as a thin ring, with the total in the middle. */
 function Ring({ parts, total, label, value }: { parts: Array<{ label: string; value: number; stroke: string }>; total: number; label: string; value: string }) {
@@ -150,7 +148,7 @@ function Waterfall({ steps, format }: { steps: Array<{ label: string; value: num
  * Profit & Loss, the balance sheet (Assets = Liabilities + Capital) and the
  * cash flow statement (operating, investing, financing).
  */
-export default function FinancialStatements({ lang, exportRef }: FinancialStatementsProps) {
+export default function FinancialStatements({ lang, exportRef, onSpan }: FinancialStatementsProps) {
   const {
     accounts,
     expenses,
@@ -215,6 +213,16 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
             ? spanFmt(range.start, range.end - 1)
             : "";
 
+  const spanWord =
+    period === "all"
+      ? isBn ? "nyinaa" : "all time"
+      : period === "year"
+        ? String(new Date().getFullYear())
+        : period === "custom"
+          ? daysText(custom, isBn)
+          : monthOf(period === "lastMonth" ? 1 : 0).toLocaleDateString("en-US", { month: "short" });
+  useLayoutEffect(() => onSpan?.({ range, name: spanWord }), [range, spanWord]);
+
   // ---------- CSV for the Download button ----------
   if (exportRef) {
     exportRef.current = () => {
@@ -228,6 +236,7 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
             ["Receivables (customers owe)", bs.receivables],
             ["Stock at cost", bs.stock],
             ["Equipment", bs.equipment],
+            ...(bs.jobMaterial > 0 ? [["Job materials", bs.jobMaterial] as Array<string | number>] : []),
             ...(bs.vatAhead > 0 ? [["VAT paid ahead", bs.vatAhead] as Array<string | number>] : []),
             ["Total assets", bs.totalAssets],
             ["LIABILITIES", ""],
@@ -235,6 +244,7 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
             ["Bills to pay", bs.billsToPay],
             ["VAT to pay", bs.vatToPay],
             ["Loans", bs.loans],
+            ...(bs.deposits > 0 ? [["Job deposits", bs.deposits] as Array<string | number>] : []),
             ["Total liabilities", bs.totalLiabilities],
             ["CAPITAL", ""],
             ["Capital at start", bs.openingCapital],
@@ -307,36 +317,15 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
   }
 
   // ---------- small building blocks ----------
-  const row = (
-    label: ReactNode,
-    value: string,
-    opts: { total?: boolean; muted?: boolean; tone?: string; onClick?: () => void; note?: ReactNode } = {}
-  ) => {
-    const body = (
-      <>
-        <span className={`text-sm min-w-0 ${opts.total ? "font-semibold text-ink" : opts.muted ? "text-ink/55" : "text-ink/80"}`}>
-          <span className="inline-flex items-center gap-1">
-            {label}
-            {opts.onClick ? <ChevronRight size={15} className="text-ink/30 flex-shrink-0" /> : null}
-          </span>
-          {opts.note ? <span className="block text-xs font-normal text-ink/50 mt-0.5">{opts.note}</span> : null}
-        </span>
-        <span className={`num text-sm flex-shrink-0 ${opts.total ? "font-semibold" : "font-medium"} ${opts.tone || "text-ink"}`}>{value}</span>
-      </>
-    );
-    return opts.onClick ? (
-      <button
-        onClick={opts.onClick}
-        className="flex items-center justify-between gap-3 py-2.5 text-left cursor-pointer hover:bg-nv-50 -mx-2 px-2 rounded-lg"
-        style={{ width: "calc(100% + 1rem)" }}
-      >
-        {body}
-      </button>
-    ) : (
-      <div className="flex items-center justify-between gap-3 py-2.5">{body}</div>
-    );
-  };
-  const heading = (text: string) => <div className="pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink/45">{text}</div>;
+  const row = (label: ReactNode, value: string, opts: { total?: boolean; tone?: string; note?: ReactNode } = {}) => (
+    <div className="flex items-baseline justify-between gap-4 py-3 border-b border-nv-100 text-base sm:text-[15px]">
+      <span className={`min-w-0 ${opts.total ? "text-ink" : "text-ink/55"}`}>
+        {label}
+        {opts.note ? <span className="block text-[13px] leading-[18px] text-ink/55 mt-0.5">{opts.note}</span> : null}
+      </span>
+      <span className={`num flex-shrink-0 ${opts.total ? "text-lg leading-6 font-medium" : ""} ${opts.tone || "text-ink"}`}>{value}</span>
+    </div>
+  );
   // ---------- forms shared by the sheets ----------
   const [amount, setAmount] = useState("");
   const [amount2, setAmount2] = useState("");
@@ -346,7 +335,8 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
   const [life, setLife] = useState(5);
   const [mode, setMode] = useState<"list" | "add">("list");
   const [pickId, setPickId] = useState<string | null>(null);
-  useBack(sheet && mode === "add" ? 1 : 0, () => setMode("list"));
+  /** Set while an account is being chosen: for which line, and what that line is called. */
+  const [picking, setPicking] = useState<null | { of: "account" | "paidFrom"; label: string }>(null);
   const num = (v: string) => Math.max(0, Number(v) || 0);
 
   const openSheet = (s: Sheet) => {
@@ -358,35 +348,49 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
     setLife(5);
     setMode("list");
     setPickId(null);
-    if (s === "vat") setAmount(String(bs.vatToPay || ""));
+    setPicking(null);
+    if (s === "vat") setAmount(rawAmount(bs.vatToPay));
     setSheet(s);
   };
-  const amountInput = (value: string, onChange: (v: string) => void, name: string) => (
-    <div className="relative">
-      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink/45">₵</span>
-      <input
-        type="number"
-        inputMode="decimal"
-        min="0"
-        step="any"
-        value={value}
-        onChange={e => onChange(e.target.value)}
-        placeholder="0"
-        aria-label={name}
-        className={`num ${field} pl-7 font-medium`}
-      />
-    </div>
+  const already = isBn ? "Mewɔ dedaw" : "Already owned";
+  const accountName = (id: string) => {
+    const account = accounts.find(a => a.id === id);
+    return id === "owner" ? already : account ? (isBn ? account.nameBn : account.name) : "";
+  };
+  /** The line that says into or from which account; a tap opens the list of them. */
+  const accountRow = (label: string, of: "account" | "paidFrom" = "account") => (
+    <Row label={label} onClick={() => setPicking({ of, label })}>
+      {accountName(of === "account" ? accountId : paidFrom)}
+    </Row>
   );
-  const accountSelect = (value: string, onChange: (v: string) => void, name: string, extra?: { value: string; label: string }) => (
-    <select value={value} onChange={e => onChange(e.target.value)} aria-label={name} className={`${field} cursor-pointer`}>
-      {extra ? <option value={extra.value}>{extra.label}</option> : null}
-      {accounts.map(a => (
-        <option key={a.id} value={a.id}>
-          {(isBn ? a.nameBn : a.name) + " · " + formatTaka(a.balance)}
-        </option>
-      ))}
-    </select>
-  );
+  const accountList: PickList | null = picking && {
+    title: picking.label,
+    value: picking.of === "account" ? accountId : paidFrom,
+    items: [
+      ...(picking.of === "paidFrom" ? [{ id: "owner", label: already }] : []),
+      ...accounts.map(a => ({ id: a.id, label: isBn ? a.nameBn : a.name, value: formatTaka(a.balance) })),
+    ],
+    onPick: id => {
+      if (picking.of === "account") setAccountId(id);
+      else setPaidFrom(id);
+      setPicking(null);
+    },
+  };
+  /** What every one of these sheets has: closing it, one step back from its form, and the list of accounts. */
+  const frame = {
+    isBn,
+    onClose: () => setSheet(null),
+    onBack: mode === "add" ? () => setMode("list") : undefined,
+    list: accountList,
+    onPickClose: () => setPicking(null),
+  };
+  const startAdding = () => {
+    setPickId(null);
+    setText("");
+    setAmount("");
+    setMode("add");
+  };
+  const nothing = (text: string) => <p className="py-8 text-center text-sm text-ink/55">{text}</p>;
 
   const now = Date.now();
   const equipment = fixedAssets.filter(a => !a.soldAt);
@@ -427,12 +431,9 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
       />
     );
   };
-  const seg = (active: boolean) =>
-    `py-1.5 rounded-xl border text-xs text-center whitespace-nowrap cursor-pointer ${active ? "border-em-600 bg-em-50 text-ink font-medium" : "border-nv-200 bg-white text-ink/70"}`;
-
   // Profit & loss: every cost below gross profit, largest first
   const costLines = [
-    ...pl.expenseLines,
+    ...pl.expenseLines.map(e => ({ ...e, label: expenseName(e.label, isBn) })),
     ...(pl.depreciation > 0.005 ? [{ label: isBn ? "Adwinnadeɛ so teɛ" : "Wear on equipment", amount: pl.depreciation, unpaid: 0 }] : []),
     ...(pl.loanInterest > 0 ? [{ label: isBn ? "Bosea so mfɛntom" : "Loan interest", amount: pl.loanInterest, unpaid: 0 }] : []),
     ...(pl.badDebts > 0 ? [{ label: isBn ? "Aka a ɛrentua" : "Bad debts", amount: pl.badDebts, unpaid: 0 }] : []),
@@ -449,6 +450,7 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
     { label: isBn ? "Akorae" : "Stock", value: bs.stock, bg: "bg-em-400", stroke: "stroke-em-400" },
     { label: isBn ? "Adwinnadeɛ" : "Equipment", value: bs.equipment, bg: "bg-em-300", stroke: "stroke-em-300", onClick: () => openSheet("equipment") },
     { label: isBn ? "Atɔfoɔ aka" : "Receivables", value: bs.receivables, bg: "bg-em-200", stroke: "stroke-em-200" },
+    ...(bs.jobMaterial > 0 ? [{ label: isBn ? "Adwuma nneɛma" : "Job materials", value: bs.jobMaterial, bg: "bg-em-500", stroke: "stroke-em-500" }] : []),
     ...(bs.vatAhead > 0 ? [{ label: isBn ? "VAT a woatua dedaw" : "VAT paid ahead", value: bs.vatAhead, bg: "bg-em-100", stroke: "stroke-em-100" }] : []),
   ];
   const oweParts: KeyPart[] = [
@@ -456,6 +458,7 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
     { label: isBn ? "Bosea" : "Loans", value: bs.loans, bg: "bg-nv-500", stroke: "", onClick: () => openSheet("loans") },
     { label: isBn ? "Agorɔfoɔ ka & ka foforɔ" : "Payables & bills", value: bs.payables + bs.billsToPay, bg: "bg-nv-300", stroke: "", onClick: () => openSheet("bills") },
     ...(bs.vatToPay > 0 ? [{ label: isBn ? "VAT a wobɛtua" : "VAT to pay", value: bs.vatToPay, bg: "bg-nv-400", stroke: "", onClick: () => openSheet("vat") }] : []),
+    ...(bs.deposits > 0 ? [{ label: isBn ? "Adwuma akatua a aba" : "Job deposits", value: bs.deposits, bg: "bg-nv-200", stroke: "" }] : []),
   ];
   /** One line of a picture's key: its shade, name and amount. Lines that open a sheet carry an arrow. */
   const keyRow = (part: KeyPart) => {
@@ -481,9 +484,7 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
   };
 
   // Cash flow: everything that came in, and everything that went out
-  const moneyIn = cf.fromCustomers + cf.otherIncome + cf.equipmentSold + cf.ownerIn + cf.loansIn + Math.max(0, cf.drawerDiff);
-  const moneyOut =
-    cf.toSuppliers + cf.expensesPaid + cf.vatPaid + cf.interestPaid + cf.equipmentBought + cf.ownerOut + cf.loansRepaid + Math.max(0, -cf.drawerDiff);
+  const { in: moneyIn, out: moneyOut } = moneyInAndOut(cf);
 
   return (
     <div className="space-y-5">
@@ -722,58 +723,49 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
 
       {/* ---------------- Profit & loss, every line ---------------- */}
       <BottomSheet open={sheet === "pl"} onClose={() => setSheet(null)} title={isBn ? "Mfasoɔ & Nkogu Nkontaa" : "Profit & loss account"} size="lg">
-        <div className="text-[13px] font-medium text-ink/55 -mt-1 mb-1">{periodLabel}</div>
-        <div className="divide-y divide-nv-100">
-          <div>
-            {heading(isBn ? "Sika a ɛbaeɛ" : "Income")}
-            {row(isBn ? "Tɔn" : "Sales", money(pl.sales), {
-              note: pl.vatCollected > 0 ? <>VAT <span className="num">{money(pl.vatCollected)}</span> {isBn ? "yɛ GRA de" : "is held for GRA"}</> : undefined,
+        <div className="text-[13px] text-ink/55">{periodLabel}</div>
+        <Part>{isBn ? "Sika a ɛbaeɛ" : "Income"}</Part>
+        {row(isBn ? "Tɔn" : "Sales", money(pl.sales), {
+          note: pl.vatCollected > 0 ? <>VAT <span className="num">{money(pl.vatCollected)}</span> {isBn ? "yɛ GRA de" : "is held for GRA"}</> : undefined,
+        })}
+        {pl.creditGiven > 0 && row(isBn ? "Aka a wɔkyerɛwee" : "Dues written by hand", money(pl.creditGiven))}
+        {pl.otherIncome > 0 && row(isBn ? "Sika foforɔ" : "Other income", money(pl.otherIncome))}
+        {pl.assetGain > 0 && row(isBn ? "Adwinnadeɛ tɔn mfasoɔ" : "Gain on equipment sold", money(pl.assetGain))}
+        {row(isBn ? "Nneɛma no boɔ" : "Cost of goods sold", less(pl.costOfGoods))}
+        {Math.abs(pl.stockLosses) > 0.005 && row(isBn ? "Akorae nsakraeɛ" : "Stock lost or re-priced", less(pl.stockLosses))}
+        {pl.purchasesExpensed > 0 && row(isBn ? "Nneɛma a ɛnni akorae mu" : "Goods not on the stock list", less(pl.purchasesExpensed))}
+        {row(isBn ? "Mfasoɔ nyinaa" : "Gross profit", money(pl.grossProfit), { total: true })}
+
+        <Part>{isBn ? "Dukan ka" : "Expenses"}</Part>
+        {pl.expenseLines.map(e => (
+          <div key={e.label}>
+            {row(expenseName(e.label, isBn), less(e.amount), {
+              note: e.unpaid > 0 ? <>{isBn ? "Wontuaeɛ" : "Not paid"} <span className="num">{money(e.unpaid)}</span></> : undefined,
             })}
-            {pl.creditGiven > 0 && row(isBn ? "Aka a wɔkyerɛwee" : "Dues written by hand", money(pl.creditGiven))}
-            {pl.otherIncome > 0 && row(isBn ? "Sika foforɔ" : "Other income", money(pl.otherIncome))}
-            {pl.assetGain > 0 && row(isBn ? "Adwinnadeɛ tɔn mfasoɔ" : "Gain on equipment sold", money(pl.assetGain))}
-            {row(isBn ? "Nneɛma no boɔ" : "Cost of goods sold", less(pl.costOfGoods), { muted: true })}
-            {Math.abs(pl.stockLosses) > 0.005 && row(isBn ? "Akorae nsakraeɛ" : "Stock lost or re-priced", less(pl.stockLosses), { muted: true })}
-            {pl.purchasesExpensed > 0 && row(isBn ? "Nneɛma a ɛnni akorae mu" : "Goods not on the stock list", less(pl.purchasesExpensed), { muted: true })}
-            {row(isBn ? "Mfasoɔ nyinaa" : "Gross profit", money(pl.grossProfit), { total: true })}
           </div>
-          <div>
-            {heading(isBn ? "Dukan ka" : "Expenses")}
-            {pl.expenseLines.map(e => (
-              <div key={e.label}>
-                {row(e.label, less(e.amount), {
-                  muted: true,
-                  note: e.unpaid > 0 ? <>{isBn ? "Wontuaeɛ" : "Not paid"} <span className="num">{money(e.unpaid)}</span></> : undefined,
-                })}
-              </div>
-            ))}
-            {pl.depreciation > 0.005 && row(isBn ? "Adwinnadeɛ so teɛ" : "Wear on equipment", less(pl.depreciation), { muted: true })}
-            {pl.loanInterest > 0 && row(isBn ? "Bosea so mfɛntom" : "Loan interest", less(pl.loanInterest), { muted: true })}
-            {pl.badDebts > 0 && row(isBn ? "Aka a ɛrentua" : "Bad debts", less(pl.badDebts), { muted: true })}
-            {pl.assetLoss > 0 && row(isBn ? "Adwinnadeɛ tɔn nkogu" : "Loss on equipment sold", less(pl.assetLoss), { muted: true })}
-            {pl.drawerShort !== 0 &&
-              row(pl.drawerShort > 0 ? (isBn ? "Sika adaka no asua" : "Drawer short") : isBn ? "Sika adaka no aboro so" : "Drawer over", less(pl.drawerShort), { muted: true })}
-            {pl.totalExpenses === 0 && <p className="text-sm text-ink/50 py-2.5">{isBn ? "Ka biara nni hɔ" : "No expenses in this period"}</p>}
-            {row(isBn ? "Ka nyinaa" : "Total expenses", less(pl.totalExpenses), { total: true })}
-          </div>
-          <div className="py-1">
-            {row(
-              <>
-                {isBn ? "Mfasoɔ pɔtee" : "Net profit"}{" "}
-                <span className="num text-xs font-normal text-ink/45">{pl.income > 0 ? `${((pl.netProfit / pl.income) * 100).toFixed(1)}%` : ""}</span>
-              </>,
-              money(pl.netProfit),
-              { total: true, tone: pl.netProfit > 0.005 ? "text-em-700" : "text-ink" }
-            )}
-          </div>
-          <div>
-            {row(isBn ? "Wura sika a oyii" : "Owner drawings", less(pl.drawings), { muted: true })}
-            {row(isBn ? "Mfasoɔ a aka dukan mu" : "Profit kept in the business", money(pl.retained), { total: true })}
-          </div>
-        </div>
+        ))}
+        {pl.depreciation > 0.005 && row(isBn ? "Adwinnadeɛ so teɛ" : "Wear on equipment", less(pl.depreciation))}
+        {pl.loanInterest > 0 && row(isBn ? "Bosea so mfɛntom" : "Loan interest", less(pl.loanInterest))}
+        {pl.badDebts > 0 && row(isBn ? "Aka a ɛrentua" : "Bad debts", less(pl.badDebts))}
+        {pl.assetLoss > 0 && row(isBn ? "Adwinnadeɛ tɔn nkogu" : "Loss on equipment sold", less(pl.assetLoss))}
+        {pl.drawerShort !== 0 && row(pl.drawerShort > 0 ? (isBn ? "Sika adaka no asua" : "Drawer short") : isBn ? "Sika adaka no aboro so" : "Drawer over", less(pl.drawerShort))}
+        {pl.totalExpenses === 0 && nothing(isBn ? "Ka biara nni hɔ" : "No expenses in this period")}
+        {row(isBn ? "Ka nyinaa" : "Total expenses", less(pl.totalExpenses), { total: true })}
+
+        <div className="h-3" />
+        {row(
+          <>
+            {isBn ? "Mfasoɔ pɔtee" : "Net profit"}{" "}
+            <span className="num text-[13px] text-ink/55">{pl.income > 0 ? `${((pl.netProfit / pl.income) * 100).toFixed(1)}%` : ""}</span>
+          </>,
+          money(pl.netProfit),
+          { total: true, tone: pl.netProfit > 0.005 ? "text-em-700" : undefined }
+        )}
+        {row(isBn ? "Wura sika a oyii" : "Owner drawings", less(pl.drawings))}
+        {row(isBn ? "Mfasoɔ a aka dukan mu" : "Profit kept in the business", money(pl.retained), { total: true })}
         {pl.linesWithoutCost > 0 && (
-          <p className="text-xs text-ink/50 mt-3">
-            {isBn ? "Nneɛma a yɛnnim ne boɔ" : "Sold items with no buying price"} <span className="num font-medium text-ink">{tNum(pl.linesWithoutCost)}</span>
+          <p className="text-[13px] text-ink/55 mt-3">
+            {isBn ? "Nneɛma a yɛnnim ne boɔ" : "Sold items with no buying price"} <span className="num text-ink">{tNum(pl.linesWithoutCost)}</span>
           </p>
         )}
       </BottomSheet>
@@ -793,164 +785,124 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
       )}
 
       {/* ---------------- Equipment ---------------- */}
-      <BottomSheet
-        open={sheet === "equipment"}
-        onClose={() => setSheet(null)}
-        title={mode === "add" ? (isBn ? "Adwinnadeɛ foforɔ" : "Add equipment") : isBn ? "Adwinnadeɛ" : "Equipment"}
-        footer={
-          mode === "add" ? (
-            <button
-              disabled={!text.trim() || num(amount) <= 0}
-              onClick={() =>
-                askIfShort(paidFrom, paidFrom === "owner" ? 0 : num(amount), () => {
-                  addFixedAsset({ name: text, cost: num(amount), lifeYears: life, paidFrom });
-                  setMode("list");
-                  setText("");
-                  setAmount("");
-                })
-              }
-              className={primaryBtn}
-            >
-              <Check size={18} /> {isBn ? "Kora" : "Save"}
-            </button>
+      {sheet === "equipment" ? (
+        <PlainSheet
+          {...frame}
+          title={mode === "add" ? (isBn ? "Adwinnadeɛ foforɔ" : "Add equipment") : isBn ? "Adwinnadeɛ" : "Equipment"}
+          footer={
+            mode === "add" ? (
+              <button
+                disabled={!text.trim() || num(amount) <= 0}
+                onClick={() =>
+                  askIfShort(paidFrom, paidFrom === "owner" ? 0 : num(amount), () => {
+                    addFixedAsset({ name: text, cost: num(amount), lifeYears: life, paidFrom });
+                    setMode("list");
+                    setText("");
+                    setAmount("");
+                  })
+                }
+                className={mainButton}
+              >
+                {isBn ? "Kora" : "Save"}
+              </button>
+            ) : (
+              <button onClick={() => startAdding()} className={mainButton}>
+                {isBn ? "Adwinnadeɛ foforɔ" : "Add equipment"}
+              </button>
+            )
+          }
+        >
+          {mode === "add" ? (
+            <>
+              <Field label={isBn ? "Din" : "Name"} value={text} onChange={setText} placeholder="Fridge" autoFocus />
+              <Field label={isBn ? "Ne boɔ" : "Value"} money value={amount} onChange={setAmount} />
+              {accountRow(isBn ? "Tua fi" : "Paid from", "paidFrom")}
+              <Part>{isBn ? "Mfeɛ a ɛbɛkyɛ" : "Years it will last"}</Part>
+              <Words fit items={[2, 5, 10, 20].map(y => ({ id: String(y), label: tNum(y) }))} value={String(life)} onChange={y => setLife(Number(y))} />
+            </>
+          ) : equipment.length === 0 ? (
+            nothing(isBn ? "Adwinnadeɛ biara nni hɔ" : "No equipment yet")
           ) : (
-            <button onClick={() => setMode("add")} className={primaryBtn}>
-              <Plus size={18} /> {isBn ? "Adwinnadeɛ foforɔ" : "Add equipment"}
-            </button>
-          )
-        }
-      >
-        {mode === "add" ? (
-          <div className="space-y-4">
-            <div>
-              <label className={labelCls}>{isBn ? "Din" : "Name"}</label>
-              <input value={text} onChange={e => setText(e.target.value)} placeholder="e.g. Fridge" aria-label={isBn ? "Din" : "Name"} className={field} autoFocus />
-            </div>
-            <div>
-              <label className={labelCls}>{isBn ? "Ne boɔ" : "Value"}</label>
-              {amountInput(amount, setAmount, isBn ? "Ne boɔ" : "Value")}
-            </div>
-            <div>
-              <label className={labelCls}>{isBn ? "Tua fi" : "Paid from"}</label>
-              {accountSelect(paidFrom, setPaidFrom, isBn ? "Tua fi" : "Paid from", { value: "owner", label: isBn ? "Mewɔ dedaw" : "Already owned" })}
-            </div>
-            <div>
-              <label className={labelCls}>{isBn ? "Mfeɛ a ɛbɛkyɛ" : "Years it will last"}</label>
-              <div className="grid grid-cols-4 gap-2">
-                {[2, 5, 10, 20].map(y => (
-                  <button key={y} onClick={() => setLife(y)} className={seg(life === y)}>
-                    {tNum(y)}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        ) : equipment.length === 0 ? (
-          <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Adwinnadeɛ biara nni hɔ" : "No equipment yet"}</p>
-        ) : (
-          <div className="divide-y divide-nv-100 -my-1">
-            {equipment.map(a => (
-              <div key={a.id} className="py-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-ink truncate">{a.name}</div>
-                    <div className="text-xs text-ink/50 mt-0.5">
-                      {isBn ? "Ne boɔ mfitiaseɛ" : "Cost"} <span className="num">{formatTaka(a.cost)}</span> · {isBn ? "Mfeɛ" : "Years"} <span className="num">{tNum(a.lifeYears)}</span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <span className="num text-sm font-medium text-ink">{money(Math.round(assetValue(a, now) * 100) / 100)}</span>
-                    <button onClick={() => { setPickId(pickId === a.id ? null : a.id); setAmount(""); }} className={softBtn}>
+            equipment.map(a => (
+              <div key={a.id}>
+                <ListRow
+                  tight
+                  name={a.name}
+                  sub={`${isBn ? "Ne boɔ mfitiaseɛ" : "Cost"} ${formatTaka(a.cost)} · ${isBn ? "Mfeɛ" : "Years"} ${tNum(a.lifeYears)}`}
+                  value={money(Math.round(assetValue(a, now) * 100) / 100)}
+                  action={
+                    <button onClick={() => { setPickId(pickId === a.id ? null : a.id); setAmount(""); }} className={plain.act}>
                       {isBn ? "Tɔn" : "Sell"}
                     </button>
-                  </div>
-                </div>
+                  }
+                />
                 {pickId === a.id && (
-                  <div className="mt-3 space-y-3">
-                    <div>
-                      <label className={labelCls}>{isBn ? "Sika a wonyaeɛ" : "Money received"}</label>
-                      {amountInput(amount, setAmount, isBn ? "Sika a wonyaeɛ" : "Money received")}
-                    </div>
-                    <div>
-                      <label className={labelCls}>{isBn ? "Kɔ akawnt" : "Into account"}</label>
-                      {accountSelect(accountId, setAccountId, isBn ? "Kɔ akawnt" : "Into account")}
-                    </div>
+                  <div className="pb-4">
+                    <Field label={isBn ? "Sika a wonyaeɛ" : "Money received"} money value={amount} onChange={setAmount} />
+                    {accountRow(isBn ? "Kɔ akawnt" : "Into account")}
                     <button
                       onClick={() => {
                         sellFixedAsset(a.id, num(amount), accountId);
                         setPickId(null);
                       }}
-                      className="w-full h-11 rounded-xl bg-em-50 border border-em-200 text-em-800 text-sm font-semibold cursor-pointer"
+                      className={`${plain.side} w-full mt-3`}
                     >
                       {num(amount) > 0 ? (isBn ? "Tɔn" : "Sell for") + " " + formatTaka(num(amount)) : isBn ? "Yi fi hɔ (₵0)" : "Remove (sold for ₵0)"}
                     </button>
                   </div>
                 )}
               </div>
-            ))}
-          </div>
-        )}
-      </BottomSheet>
+            ))
+          )}
+        </PlainSheet>
+      ) : null}
 
       {/* ---------------- Loans ---------------- */}
-      <BottomSheet
-        open={sheet === "loans"}
-        onClose={() => setSheet(null)}
-        title={mode === "add" ? (isBn ? "Bosea foforɔ" : "Add a loan") : isBn ? "Bosea" : "Loans"}
-        footer={
-          mode === "add" ? (
-            <button
-              disabled={!text.trim() || num(amount) <= 0}
-              onClick={() => {
-                addCashDeposit(accountId, num(amount), text.trim(), "loan");
-                setMode("list");
-                setText("");
-                setAmount("");
-              }}
-              className={primaryBtn}
-            >
-              <Check size={18} /> {isBn ? "Kora" : "Save"}
-            </button>
+      {sheet === "loans" ? (
+        <PlainSheet
+          {...frame}
+          title={mode === "add" ? (isBn ? "Bosea foforɔ" : "Add a loan") : isBn ? "Bosea" : "Loans"}
+          footer={
+            mode === "add" ? (
+              <button
+                disabled={!text.trim() || num(amount) <= 0}
+                onClick={() => {
+                  addCashDeposit(accountId, num(amount), text.trim(), "loan");
+                  setMode("list");
+                  setText("");
+                  setAmount("");
+                }}
+                className={mainButton}
+              >
+                {isBn ? "Kora" : "Save"}
+              </button>
+            ) : (
+              <button onClick={() => startAdding()} className={mainButton}>
+                {isBn ? "Bosea foforɔ" : "Add a loan"}
+              </button>
+            )
+          }
+        >
+          {mode === "add" ? (
+            <>
+              <Field label={isBn ? "Deɛ ɔbɔɔ wo bosea" : "Lender"} value={text} onChange={setText} placeholder="Ecobank" autoFocus />
+              <Field label={isBn ? "Sika dodoɔ" : "Amount received"} money value={amount} onChange={setAmount} />
+              {accountRow(isBn ? "Kɔ akawnt" : "Into account")}
+            </>
+          ) : loans.length === 0 ? (
+            nothing(isBn ? "Bosea biara nni hɔ" : "No loans")
           ) : (
-            <button onClick={() => setMode("add")} className={primaryBtn}>
-              <Plus size={18} /> {isBn ? "Bosea foforɔ" : "Add a loan"}
-            </button>
-          )
-        }
-      >
-        {mode === "add" ? (
-          <div className="space-y-4">
-            <div>
-              <label className={labelCls}>{isBn ? "Deɛ ɔbɔɔ wo bosea" : "Lender"}</label>
-              <input value={text} onChange={e => setText(e.target.value)} placeholder="e.g. Ecobank" aria-label={isBn ? "Deɛ ɔbɔɔ wo bosea" : "Lender"} className={field} autoFocus />
-            </div>
-            <div>
-              <label className={labelCls}>{isBn ? "Sika dodoɔ" : "Amount received"}</label>
-              {amountInput(amount, setAmount, isBn ? "Sika dodoɔ" : "Amount received")}
-            </div>
-            <div>
-              <label className={labelCls}>{isBn ? "Kɔ akawnt" : "Into account"}</label>
-              {accountSelect(accountId, setAccountId, isBn ? "Kɔ akawnt" : "Into account")}
-            </div>
-          </div>
-        ) : loans.length === 0 ? (
-          <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Bosea biara nni hɔ" : "No loans"}</p>
-        ) : (
-          <div className="divide-y divide-nv-100 -my-1">
-            {loans.map(l => {
+            loans.map(l => {
               const offer = smeLoanOffers.find(o => o.id === l.ref && o.status === "disbursed");
+              const due = Math.min(num(amount), l.outstanding) + num(amount2);
               return (
-                <div key={l.ref} className="py-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-ink truncate">{l.lender}</div>
-                      <div className="text-xs text-ink/50 mt-0.5">
-                        {isBn ? "Wogyeeɛ" : "Received"} <span className="num">{formatTaka(l.received)}</span> · {isBn ? "Mfɛntom" : "Interest paid"}{" "}
-                        <span className="num">{formatTaka(l.interestPaid)}</span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 flex-shrink-0">
-                      <span className="num text-sm font-medium text-ink">{money(l.outstanding)}</span>
+                <div key={l.ref}>
+                  <ListRow
+                    tight
+                    name={l.lender}
+                    sub={`${isBn ? "Wogyeeɛ" : "Received"} ${formatTaka(l.received)} · ${isBn ? "Mfɛntom" : "Interest paid"} ${formatTaka(l.interestPaid)}`}
+                    value={money(l.outstanding)}
+                    action={
                       <button
                         onClick={() => {
                           setPickId(pickId === l.ref ? null : l.ref);
@@ -958,197 +910,159 @@ export default function FinancialStatements({ lang, exportRef }: FinancialStatem
                           const total = offer ? offer.totalInstallments || offer.tenureMonths : 0;
                           const part = offer && total > 0 ? Math.min(l.outstanding, Math.round((l.received / total) * 100) / 100) : 0;
                           const scale = offer && offer.eligibleAmount > 0 ? l.received / offer.eligibleAmount : 1;
-                          setAmount(part ? String(part) : "");
-                          setAmount2(offer ? String(Math.max(0, Math.round((offer.monthlyEMI * scale - part) * 100) / 100)) : "");
+                          setAmount(rawAmount(part));
+                          setAmount2(offer ? rawAmount(Math.round((offer.monthlyEMI * scale - part) * 100) / 100) : "");
                         }}
-                        className={softBtn}
+                        className={plain.act}
                       >
                         {isBn ? "Tua" : "Repay"}
                       </button>
-                    </div>
-                  </div>
+                    }
+                  />
                   {pickId === l.ref && (
-                    <div className="mt-3 space-y-2">
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className={labelCls}>{isBn ? "Bosea no fa" : "Loan part"}</label>
-                          {amountInput(amount, setAmount, isBn ? "Bosea no fa" : "Loan part")}
-                        </div>
-                        <div>
-                          <label className={labelCls}>{isBn ? "Mfɛntom" : "Interest"}</label>
-                          {amountInput(amount2, setAmount2, isBn ? "Mfɛntom" : "Interest")}
-                        </div>
-                      </div>
-                      {accountSelect(accountId, setAccountId, isBn ? "Tua fi" : "Pay from")}
+                    <div className="pb-4">
+                      <Field label={isBn ? "Bosea no fa" : "Loan part"} money value={amount} onChange={setAmount} />
+                      <Field label={isBn ? "Mfɛntom" : "Interest"} money value={amount2} onChange={setAmount2} />
+                      {accountRow(isBn ? "Tua fi" : "Pay from")}
                       <button
-                        disabled={num(amount) + num(amount2) <= 0}
+                        disabled={due <= 0}
                         onClick={() =>
-                          askIfShort(accountId, Math.min(num(amount), l.outstanding) + num(amount2), () => {
+                          askIfShort(accountId, due, () => {
                             repayLoan(l.ref, num(amount), num(amount2), accountId);
                             setPickId(null);
                           })
                         }
-                        className="w-full h-11 rounded-xl bg-em-50 border border-em-200 text-em-800 text-sm font-semibold cursor-pointer disabled:opacity-40"
+                        className={`${plain.side} w-full mt-3 disabled:opacity-40`}
                       >
-                        {isBn ? "Tua" : "Pay"} {formatTaka(Math.min(num(amount), l.outstanding) + num(amount2))}
+                        {isBn ? "Tua" : "Pay"} {formatTaka(due)}
                       </button>
                     </div>
                   )}
                 </div>
               );
-            })}
-          </div>
-        )}
-      </BottomSheet>
+            })
+          )}
+        </PlainSheet>
+      ) : null}
 
       {/* ---------------- Owner's money ---------------- */}
-      <BottomSheet
-        open={sheet === "capital"}
-        onClose={() => setSheet(null)}
-        title={mode === "add" ? (isBn ? "Fa sika hyɛ mu" : "Put money in") : isBn ? "Wura sika" : "Capital"}
-        footer={
-          mode === "add" ? (
-            <button
-              disabled={num(amount) <= 0}
-              onClick={() => {
-                addCashDeposit(accountId, num(amount), text.trim() || "Owner added money", "capital");
-                setMode("list");
-                setText("");
-                setAmount("");
-              }}
-              className={primaryBtn}
-            >
-              <Check size={18} /> {isBn ? "Kora" : "Save"}
-            </button>
+      {sheet === "capital" ? (
+        <PlainSheet
+          {...frame}
+          title={mode === "add" ? (isBn ? "Fa sika hyɛ mu" : "Put money in") : isBn ? "Wura sika" : "Capital"}
+          footer={
+            mode === "add" ? (
+              <button
+                disabled={num(amount) <= 0}
+                onClick={() => {
+                  addCashDeposit(accountId, num(amount), text.trim() || "Owner added money", "capital");
+                  setMode("list");
+                  setText("");
+                  setAmount("");
+                }}
+                className={mainButton}
+              >
+                {isBn ? "Kora" : "Save"}
+              </button>
+            ) : (
+              <button onClick={() => startAdding()} className={mainButton}>
+                {isBn ? "Fa sika hyɛ mu" : "Put money in"}
+              </button>
+            )
+          }
+        >
+          {mode === "add" ? (
+            <>
+              <HeroField label={isBn ? "Sika dodoɔ" : "Amount"} value={amount} onChange={setAmount} autoFocus />
+              {accountRow(isBn ? "Kɔ akawnt" : "Into account")}
+              <Field label={isBn ? "Nkyerɛkyerɛmu" : "Note"} value={text} onChange={setText} placeholder={isBn ? "sɛ ɛwɔ hɔ" : "optional"} />
+            </>
           ) : (
-            <button onClick={() => setMode("add")} className={primaryBtn}>
-              <Plus size={18} /> {isBn ? "Fa sika hyɛ mu" : "Put money in"}
-            </button>
-          )
-        }
-      >
-        {mode === "add" ? (
-          <div className="space-y-4">
-            <div>
-              <label className={labelCls}>{isBn ? "Sika dodoɔ" : "Amount"}</label>
-              {amountInput(amount, setAmount, isBn ? "Sika dodoɔ" : "Amount")}
-            </div>
-            <div>
-              <label className={labelCls}>{isBn ? "Kɔ akawnt" : "Into account"}</label>
-              {accountSelect(accountId, setAccountId, isBn ? "Kɔ akawnt" : "Into account")}
-            </div>
-            <div>
-              <label className={labelCls}>
-                {isBn ? "Nkyerɛkyerɛmu" : "Note"} <span className="font-normal text-ink/40">({isBn ? "sɛ ɛwɔ hɔ" : "optional"})</span>
-              </label>
-              <input value={text} onChange={e => setText(e.target.value)} aria-label={isBn ? "Nkyerɛkyerɛmu" : "Note"} className={field} />
-            </div>
-          </div>
-        ) : (
-          <div className="-my-1">
-            {row(isBn ? "Mfitiaseɛ sika" : "Capital at start", money(bs.openingCapital))}
-            {row(isBn ? "Sika a wode baeɛ" : "Money put in", money(bs.capitalIn))}
-            {row(isBn ? "Mfasoɔ" : "Profit so far", money(bs.profitToDate))}
-            {row(isBn ? "Deɛ wura no yiiɛ" : "Taken out by owner", less(bs.drawings))}
-            {bs.difference !== 0 && row(isBn ? "Deɛ wɔnkyerɛwee" : "Not recorded", money(bs.difference))}
-            <div className="border-t border-nv-100">{row(isBn ? "Nyinaa" : "Total capital", money(bs.capital), { total: true })}</div>
-            {capitalMoves.length > 0 && (
-              <>
-                {heading(isBn ? "Sika a wode baeɛ" : "Money put in")}
-                <div className="divide-y divide-nv-100">
+            <>
+              {row(isBn ? "Mfitiaseɛ sika" : "Capital at start", money(bs.openingCapital))}
+              {row(isBn ? "Sika a wode baeɛ" : "Money put in", money(bs.capitalIn))}
+              {row(isBn ? "Mfasoɔ" : "Profit so far", money(bs.profitToDate))}
+              {row(isBn ? "Deɛ wura no yiiɛ" : "Taken out by owner", less(bs.drawings))}
+              {bs.difference !== 0 && row(isBn ? "Deɛ wɔnkyerɛwee" : "Not recorded", money(bs.difference))}
+              {row(isBn ? "Nyinaa" : "Total capital", money(bs.capital), { total: true })}
+              {capitalMoves.length > 0 && (
+                <>
+                  <Part>{isBn ? "Sika a wode baeɛ" : "Money put in"}</Part>
                   {capitalMoves.slice(0, 40).map(e => (
-                    <div key={e.id} className="py-3 flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-sm text-ink truncate">{e.note || (isBn ? "Wura sika" : "Owner's money")}</div>
-                        <div className="text-xs text-ink/50 mt-0.5">{dayFmt(new Date(e.at).getTime())}</div>
-                      </div>
-                      <span className="num text-sm font-medium text-ink flex-shrink-0">{money(e.amount)}</span>
-                    </div>
+                    <ListRow key={e.id} tight name={e.note || (isBn ? "Wura sika" : "Owner's money")} sub={dayFmt(new Date(e.at).getTime())} value={money(e.amount)} />
                   ))}
-                </div>
-              </>
-            )}
-          </div>
-        )}
-      </BottomSheet>
+                </>
+              )}
+            </>
+          )}
+        </PlainSheet>
+      ) : null}
 
       {/* ---------------- Bills to pay ---------------- */}
-      <BottomSheet open={sheet === "bills"} onClose={() => setSheet(null)} title={isBn ? "Agorɔfoɔ ka & ka foforɔ" : "Payables & bills"}>
-        <div className="-mt-1">
+      {sheet === "bills" ? (
+        <PlainSheet {...frame} title={isBn ? "Agorɔfoɔ ka & ka foforɔ" : "Payables & bills"}>
           {row(isBn ? "Agorɔfoɔ ka" : "Payables", money(bs.payables))}
           {row(isBn ? "Ka a wontuaeɛ" : "Bills to pay", money(bs.billsToPay))}
-        </div>
-        {bills.length === 0 ? (
-          <p className="py-6 text-center text-sm text-ink/55 border-t border-nv-100">{isBn ? "Ka biara nni hɔ" : "No unpaid bills"}</p>
-        ) : (
-          <div className="divide-y divide-nv-100 border-t border-nv-100">
-            {bills.map(b => (
-              <div key={b.id} className="py-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-ink truncate">{b.category}</div>
-                    <div className="text-xs text-ink/50 truncate mt-0.5">{[b.date, b.note].filter(Boolean).join(" · ")}</div>
-                  </div>
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <span className="num text-sm font-medium text-ink">{formatTaka(b.amount)}</span>
-                    <button onClick={() => setPickId(pickId === b.id ? null : b.id)} className={softBtn}>
-                      {isBn ? "Tua" : "Pay"}
-                    </button>
-                  </div>
+          {bills.length === 0
+            ? nothing(isBn ? "Ka biara nni hɔ" : "No unpaid bills")
+            : bills.map(b => (
+                <div key={b.id}>
+                  <ListRow
+                    tight
+                    name={expenseName(b.category, isBn)}
+                    sub={[b.date, b.note].filter(Boolean).join(" · ")}
+                    value={formatTaka(b.amount)}
+                    action={
+                      <button onClick={() => setPickId(pickId === b.id ? null : b.id)} className={plain.act}>
+                        {isBn ? "Tua" : "Pay"}
+                      </button>
+                    }
+                  />
+                  {pickId === b.id && (
+                    <div className="pb-4">
+                      {accountRow(isBn ? "Tua fi" : "Pay from")}
+                      <button
+                        onClick={() =>
+                          askIfShort(accountId, b.amount, () => {
+                            payExpense(b.id, accountId);
+                            setPickId(null);
+                          })
+                        }
+                        className={`${plain.side} w-full mt-3`}
+                      >
+                        {isBn ? "Tua" : "Pay"} {formatTaka(b.amount)}
+                      </button>
+                    </div>
+                  )}
                 </div>
-                {pickId === b.id && (
-                  <div className="mt-3 space-y-2">
-                    {accountSelect(accountId, setAccountId, isBn ? "Tua fi" : "Pay from")}
-                    <button
-                      onClick={() =>
-                        askIfShort(accountId, b.amount, () => {
-                          payExpense(b.id, accountId);
-                          setPickId(null);
-                        })
-                      }
-                      className="w-full h-11 rounded-xl bg-em-50 border border-em-200 text-em-800 text-sm font-semibold cursor-pointer"
-                    >
-                      {isBn ? "Tua" : "Pay"} {formatTaka(b.amount)}
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </BottomSheet>
+              ))}
+        </PlainSheet>
+      ) : null}
 
       {/* ---------------- VAT ---------------- */}
-      <BottomSheet
-        open={sheet === "vat"}
-        onClose={() => setSheet(null)}
-        title={isBn ? "Tua VAT" : "Pay VAT"}
-        footer={
-          <button
-            disabled={num(amount) <= 0}
-            onClick={() =>
-              askIfShort(accountId, num(amount), () => {
-                payVat(num(amount), accountId);
-                setSheet(null);
-              })
-            }
-            className={primaryBtn}
-          >
-            <Check size={18} /> {isBn ? "Tua" : "Pay"} {formatTaka(num(amount))}
-          </button>
-        }
-      >
-        <div className="space-y-4">
-          <div>
-            <label className={labelCls}>{isBn ? "Sika dodoɔ" : "Amount"}</label>
-            {amountInput(amount, setAmount, isBn ? "Sika dodoɔ" : "Amount")}
-          </div>
-          <div>
-            <label className={labelCls}>{isBn ? "Tua fi" : "Paid from"}</label>
-            {accountSelect(accountId, setAccountId, isBn ? "Tua fi" : "Paid from")}
-          </div>
-        </div>
-      </BottomSheet>
+      {sheet === "vat" ? (
+        <PlainSheet
+          {...frame}
+          title={isBn ? "Tua VAT" : "Pay VAT"}
+          footer={
+            <button
+              disabled={num(amount) <= 0}
+              onClick={() =>
+                askIfShort(accountId, num(amount), () => {
+                  payVat(num(amount), accountId);
+                  setSheet(null);
+                })
+              }
+              className={mainButton}
+            >
+              {isBn ? "Tua" : "Pay"} {formatTaka(num(amount))}
+            </button>
+          }
+        >
+          <HeroField label={isBn ? "Sika dodoɔ" : "Amount"} value={amount} onChange={setAmount} />
+          {accountRow(isBn ? "Tua fi" : "Paid from")}
+        </PlainSheet>
+      ) : null}
     </div>
   );
 }

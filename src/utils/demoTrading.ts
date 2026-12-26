@@ -19,7 +19,8 @@
  * switch it off (do this before real shops use the app).
  */
 
-import type { Sale, SaleItem, Expense, Purchase, PurchaseItem, Product, CashAccount, Customer } from "../context/AppContext";
+import type { Sale, SaleItem, Expense, Purchase, PurchaseItem, Product, CashAccount, Customer, Supplier } from "../context/AppContext";
+import { customerAt, isNamed } from "./debts.ts";
 import { recordTime } from "./erpCalculations.ts";
 
 /** Switch for the whole module. */
@@ -31,6 +32,9 @@ export const DEMO_TRADING = true;
  * those days again under the new rules.
  */
 export const DEMO_BUILD = 3;
+
+/** The demo's books are opened this many days before the day it starts on. */
+export const BOOKS_BEFORE_DEMO = 62;
 
 /** The wholesaler the shop buys its daily replacements from. */
 export const DEMO_SUPPLIER = "Makola Market Wholesale";
@@ -574,6 +578,39 @@ export function addRestocks(purchases: Purchase[], run: DemoRun): Purchase[] {
   const ids = new Set(run.purchases.map(p => p.id));
   return [...run.purchases, ...purchases.filter(p => !ids.has(p.id))];
 }
+
+/** The market wholesaler is on the supplier list as well, with everything bought there. `more`: what was bought since that was last counted. */
+export function withMarket(suppliers: Supplier[], purchases: Purchase[], more = 0): Supplier[] {
+  if (suppliers.some(s => s.name === DEMO_SUPPLIER))
+    return more ? suppliers.map(s => (s.name === DEMO_SUPPLIER ? { ...s, totalPurchases: r2(s.totalPurchases + more), paid: r2(s.paid + more) } : s)) : suppliers;
+  const orders = purchases.filter(p => p.supplier === DEMO_SUPPLIER);
+  if (!orders.length) return suppliers;
+  const sum = (of: (p: Purchase) => number) => r2(orders.reduce((n, p) => n + of(p), 0));
+  return [
+    ...suppliers,
+    {
+      id: 6, name: DEMO_SUPPLIER, nameBn: DEMO_SUPPLIER, contact: "030 266 1180", nextPayment: "—", avatar: "M", category: "Wholesale Market",
+      totalPurchases: sum(p => p.total), paid: sum(p => p.paid), due: sum(p => p.due),
+    },
+  ];
+}
+/** What a customer has bought and how often they came is never less than the sales to them on record. */
+export function withBought(customers: Customer[], sales: Sale[]): Customer[] {
+  const on = customers.map(() => ({ bought: 0, visits: 0 }));
+  for (const s of sales) {
+    const mine = isNamed(s) ? on[customerAt(customers, s)] : undefined;
+    if (!mine) continue;
+    mine.bought += s.grandTotal;
+    if (!s.returnOf) mine.visits++;
+  }
+  return customers.map((c, i) => {
+    const totalPurchases = Math.max(c.totalPurchases, r2(on[i].bought));
+    const visits = Math.max(c.visits, on[i].visits);
+    return totalPurchases > c.totalPurchases || visits > c.visits ? { ...c, totalPurchases, visits } : c;
+  });
+}
+/** What the demo has bought at the market by itself, in all. */
+export const marketTotal = (purchases: Purchase[]) => r2(purchases.reduce((sum, p) => sum + (isDemoRestock(p) ? p.total : 0), 0));
 
 export function moveMoney(accounts: CashAccount[], run: DemoRun): CashAccount[] {
   return accounts.map(a => {
