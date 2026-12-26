@@ -1,16 +1,17 @@
 import { useState, useMemo } from "react";
 import {
   Plus, Receipt, Home, Zap, Users, Bus, Utensils, Wrench, Megaphone, Grid,
-  Trash2, Search, HeartHandshake, GraduationCap, AlertCircle, Check, Wallet, Ellipsis, type LucideIcon,
+  Trash2, HeartHandshake, GraduationCap, AlertCircle, Check, Wallet, Ellipsis, type LucideIcon,
 } from "lucide-react";
 import { useApp, Expense } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import { summarizeNonOperationalExpenses, monthRange, inRange, recordTime, startOfDay } from "../utils/erpCalculations";
 import BottomSheet from "../components/BottomSheet";
 import { dayStart, daysInRange, shortDay } from "../components/DateRangeCalendar";
-import DonutBreakdown from "../components/DonutBreakdown";
+import usePageSearch from "../components/PageSearch";
 import PeriodSheet, { lastDays, periodLabel, periodRange, type Period } from "../components/PeriodSheet";
-import { UTabs } from "../components/PlainPage";
+import PlainPage, { HBar, ListRow, UTabs, counted, plain } from "../components/PlainPage";
+import RingList, { RingTotal } from "../components/RingList";
 import PlainSheet, { Field, Icons, NumberPad, PadAmount, Pair, Words, mainButton } from "../components/SheetKit";
 import TitleBar, { BarIcon, BarPeriod } from "../components/TitleBar";
 
@@ -66,6 +67,7 @@ export default function Expenses({ lang }: ExpensesProps) {
 
   const [filterType, setFilterType] = useKept<"all" | "operational" | "non-operational">("expenses.filter", "all");
   const [search, setSearch] = useKept("expenses.search", "");
+  const { searchIcon, searchBelow, searchField } = usePageSearch({ isBn, value: search, onChange: setSearch, placeholder: isBn ? "Hwehwɛ ka" : "Search expenses" });
   const [openId, setOpenId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -89,41 +91,40 @@ export default function Expenses({ lang }: ExpensesProps) {
     [monthExpenses, monthRevenue, limit]
   );
 
-  // Period shown in the summary card and the "Where it went" chart
+  // The days the page shows. A search looks through every day
   const [period, setPeriod] = useKept<Period>("expenses.period", () => lastDays(30));
   const [showPeriod, setShowPeriod] = useState(false);
-  const periodExpenses = useMemo(() => expenses.filter(e => inRange(recordTime(e), periodRange(period))), [expenses, period]);
-  const card = useMemo(
-    () => summarizeNonOperationalExpenses({ expenses: periodExpenses, totalRevenue: 0, monthlyThreshold: limit }),
-    [periodExpenses, limit]
+  const q = search.trim().toLowerCase();
+  const found = useMemo(
+    () =>
+      q
+        ? expenses.filter(e => e.category.toLowerCase().includes(q) || e.note.toLowerCase().includes(q))
+        : expenses.filter(e => inRange(recordTime(e), periodRange(period))),
+    [expenses, period, q]
   );
-  // The limit row always follows this calendar month, same as the limit popup
-  const personalPct = Math.min(100, (summary.totalNonOpAmount / Math.max(1, summary.threshold)) * 100);
-  const personalBar = summary.isThresholdReached ? "bg-ink" : summary.isThresholdApproached ? "bg-em-300" : "bg-em-600";
+  const totalOf = (list: Expense[]) => list.reduce((sum, e) => sum + e.amount, 0);
+  const total = totalOf(found);
+  const personalTotal = totalOf(found.filter(isPersonal));
 
-  // Where the money went in the chosen period
-  const byCategory = useMemo(() => {
-    const totals = new Map<string, { name: string; value: number; personal: boolean }>();
-    periodExpenses.forEach(e => {
+  // The limit always follows this calendar month, same as the limit popup
+  const personalPct = Math.min(100, (summary.totalNonOpAmount / Math.max(1, summary.threshold)) * 100);
+
+  // Under a tab: its own costs, newest first
+  const filtered = found
+    .filter(e => filterType === "all" || isPersonal(e) === (filterType === "non-operational"))
+    .sort((a, b) => (recordTime(b) || 0) - (recordTime(a) || 0));
+
+  // Where the money went. A name has the same colour on every tab, the one of its place among all costs
+  const byCategory = (list: Expense[]) => {
+    const totals = new Map<string, { name: string; value: number }>();
+    list.forEach(e => {
       const cat = findCategory(e.category);
       const key = cat?.id || e.category;
-      const name = cat ? (isBn ? cat.labelBn : cat.label) : e.category;
-      const prev = totals.get(key);
-      totals.set(key, { name, value: (prev?.value || 0) + e.amount, personal: isPersonal(e) });
+      totals.set(key, { name: cat ? (isBn ? cat.labelBn : cat.label) : e.category, value: (totals.get(key)?.value || 0) + e.amount });
     });
     return [...totals.values()].sort((a, b) => b.value - a.value);
-  }, [periodExpenses, isBn]);
-  const monthTotal = byCategory.reduce((s, c) => s + c.value, 0);
-
-  // List, newest first, grouped by day
-  const q = search.toLowerCase();
-  const filtered = expenses
-    .filter(e => {
-      const personal = isPersonal(e);
-      const typeOk = filterType === "all" || (filterType === "non-operational" ? personal : !personal);
-      return typeOk && (e.category.toLowerCase().includes(q) || e.note.toLowerCase().includes(q));
-    })
-    .sort((a, b) => (recordTime(b) || 0) - (recordTime(a) || 0));
+  };
+  const shownTotal = formatTaka(filterType === "all" ? total : filterType === "non-operational" ? personalTotal : total - personalTotal);
 
   const today = startOfDay(new Date()).getTime();
   const dayLabel = (e: Expense) => {
@@ -149,161 +150,112 @@ export default function Expenses({ lang }: ExpensesProps) {
 
   const CatIcon = ({ e, size = 18 }: { e: Expense; size?: number }) => {
     const Icon = findCategory(e.category)?.icon || Receipt;
-    return <Icon size={size} />;
+    return <Icon size={size} strokeWidth={1.75} />;
   };
 
   return (
-    <div className="p-3 sm:p-6 space-y-4 sm:space-y-5 pb-6 lg:pb-8">
+    <PlainPage wide>
       <TitleBar>
+        {searchIcon}
         <BarPeriod period={period} isBn={isBn} onClick={() => setShowPeriod(true)} />
         <BarIcon icon={Plus} label={isBn ? "Ka Foforɔ" : "Add Expense"} onClick={() => setShowForm(true)} />
       </TitleBar>
-      <div className="hidden lg:grid grid-cols-2 gap-2 w-96 ml-auto">
-        <button
-          onClick={() => setShowForm(true)}
-          className="h-10 px-3 flex items-center justify-center gap-2 bg-em-50 hover:bg-em-100 active:bg-em-200 border border-em-200 text-em-800 rounded-xl text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap"
-        >
-          <Plus size={16} strokeWidth={2.5} /> {isBn ? "Ka Foforɔ" : "Add Expense"}
+      {searchBelow}
+      <div className="hidden lg:flex items-center gap-2">
+        <div className="flex-1">{searchField}</div>
+        <button onClick={() => setShowPeriod(true)} aria-label={`${isBn ? "Bere" : "Period"}: ${periodLabel(period, isBn)}`} className={plain.side}>
+          <span className="num">{periodLabel(period, isBn)}</span>
         </button>
-        <button
-          onClick={() => setShowPeriod(true)}
-          aria-label={isBn ? "Bere" : "Period"}
-          className="h-10 px-3 flex items-center justify-center bg-em-50 hover:bg-em-100 active:bg-em-200 border border-em-200 text-em-800 rounded-xl text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap"
-        >
-          <span className="truncate num">{periodLabel(period, isBn, true)}</span>
+        <button onClick={() => setShowForm(true)} className={`${plain.btn} w-auto! px-5`}>
+          {isBn ? "Ka Foforɔ" : "Add Expense"}
         </button>
       </div>
 
-      {/* Shop costs vs family & personal for the chosen period (with its limit) */}
-      <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden">
-        <div className="grid grid-cols-2 divide-x divide-nv-100">
-          {([
-            { id: "operational", l: isBn ? "Dukan ka" : "Shop costs", v: card.totalOperatingAmount },
-            { id: "non-operational", l: isBn ? "Abusua & wo ho" : "Family & personal", v: card.totalNonOpAmount },
-          ] as const).map(c => (
-            <button
-              key={c.id}
-              onClick={() => setFilterType(filterType === c.id ? "all" : c.id)}
-              className="p-4 sm:p-5 min-w-0 text-left hover:bg-nv-50 cursor-pointer"
-            >
-              <div className="text-[13px] font-medium text-ink/60">{c.l}</div>
-              <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(c.v)}</div>
-            </button>
-          ))}
-        </div>
-        <div className="flex items-center gap-3 px-4 sm:px-5 py-2.5 border-t border-nv-100 text-xs">
-          <span className={`whitespace-nowrap ${summary.isThresholdReached || summary.isThresholdApproached ? "text-ink font-semibold" : "text-ink/55"}`}>
-            {summary.isThresholdReached ? (
-              isBn ? "Woaduru botae no" : "Limit reached"
-            ) : (
-              <>
-                {isBn ? "Botae" : "Limit"} <span className="num font-bold text-ink">{formatTaka(limit)}</span>
-              </>
-            )}
-          </span>
-          <div className="flex-1 h-1.5 rounded-full bg-nv-100 overflow-hidden min-w-8">
-            <div className={`h-full rounded-full ${personalBar}`} style={{ width: `${personalPct}%` }} />
-          </div>
-          <button
-            onClick={() => {
-              setTempLimit(String(limit));
-              setShowLimit(true);
-            }}
-            className="-mr-2 h-7 px-2 rounded-lg hover:bg-nv-50 flex-shrink-0 font-semibold text-em-700 hover:text-em-800 cursor-pointer whitespace-nowrap"
-          >
-            {isBn ? "Sesa" : "Edit"}
-          </button>
-        </div>
-      </div>
+      <UTabs
+        fit
+        items={[
+          { id: "all", label: counted(isBn ? "Nyinaa" : "All", formatTaka(total)) },
+          { id: "operational", label: counted(isBn ? "Dukan" : "Shop", formatTaka(total - personalTotal)) },
+          { id: "non-operational", label: counted(isBn ? "Wo ho" : "Personal", formatTaka(personalTotal)) },
+        ]}
+        value={filterType}
+        onChange={setFilterType}
+      />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5 items-start">
-        {/* Where the money went */}
-        <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs p-4 sm:p-5 min-w-0">
-          <div className="flex items-center justify-between mb-3.5">
-            <h3 className="font-display font-bold text-ink text-sm">{isBn ? "Sika no kɔɔ he" : "Where it went"}</h3>
-            <span className="text-[11px] text-ink/50 num">{periodLabel(period, isBn)}</span>
-          </div>
-          <DonutBreakdown
-            items={byCategory}
-            order={byCategory.map(c => c.name)}
-            centerLabel={isBn ? "Nyinaa" : "Total"}
-            centerValue={formatTaka(monthTotal)}
-            format={v => formatTaka(v)}
-            otherLabel={isBn ? "Afoforɔ" : "Other"}
-            emptyText={isBn ? "Ka biara nni saa bere yi mu." : "No expenses in this period."}
-          />
-        </div>
+      <div className={q ? "" : "flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:gap-x-10 lg:items-start"}>
+        {q ? null : (
+          <div className="min-w-0 flex flex-col gap-5">
+            {filtered.length > 0 ? (
+              <RingList
+                size={128}
+                items={byCategory(filtered)}
+                order={byCategory(found).map(c => c.name)}
+                format={formatTaka}
+                otherLabel={isBn ? "Afoforɔ" : "Other"}
+              >
+                <RingTotal>{shownTotal}</RingTotal>
+              </RingList>
+            ) : null}
 
-        {/* All expenses */}
-        <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden min-w-0">
-          <div className="border-b border-nv-100">
-            <h3 className="hidden lg:block px-4 pt-3.5 font-display font-bold text-sm text-ink">{isBn ? "Ka" : "Expenses"}</h3>
-            <UTabs
-              fit
-              className="px-4 pt-3"
-              items={[
-                { id: "all", label: isBn ? "Nyinaa" : "All" },
-                { id: "operational", label: isBn ? "Dukan" : "Shop" },
-                { id: "non-operational", label: isBn ? "Wo ho" : "Personal" },
-              ]}
-              value={filterType}
-              onChange={setFilterType}
-            />
-            <div className="relative m-3 sm:m-4">
-              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/45" />
-              <input
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                type="text"
-                placeholder={isBn ? "Hwehwɛ ka..." : "Search expenses"}
-                className="w-full h-10 pl-10 pr-3 text-sm bg-nv-50 border border-nv-200 rounded-xl focus:bg-white focus:border-em-600 focus:outline-hidden"
-              />
+            {/* This month's family and personal spending against its limit */}
+            <div className="flex flex-col gap-2">
+              <div className="flex items-baseline justify-between gap-3 text-sm">
+                <span className="text-ink/60">{summary.isThresholdReached ? (isBn ? "Woaduru botae no" : "Limit reached") : isBn ? "Abusua botae" : "Family limit"}</span>
+                <span className="whitespace-nowrap">
+                  <span className="num font-medium text-ink">{formatTaka(summary.totalNonOpAmount)}</span>{" "}
+                  <span className="text-ink/55">
+                    {isBn ? "wɔ" : "of"} <span className="num">{formatTaka(limit)}</span>
+                  </span>
+                  <button
+                    onClick={() => {
+                      setTempLimit(String(limit));
+                      setShowLimit(true);
+                    }}
+                    className={`${plain.link} -my-2 -mr-2 py-2 pl-3 pr-2`}
+                  >
+                    {isBn ? "Sesa" : "Edit"}
+                  </button>
+                </span>
+              </div>
+              <HBar share={personalPct} tone={summary.isThresholdReached ? "bg-ink" : undefined} />
             </div>
           </div>
+        )}
 
+        {/* The costs, day by day */}
+        <div className="min-w-0 flex flex-col gap-4">
           {groups.length === 0 ? (
-            <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Ka biara nni hɔ." : "No expenses here."}</div>
+            <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Ka biara nni hɔ" : "No expenses here"}</p>
           ) : (
             groups.map(g => (
-              <div key={g.label}>
-                <div className="flex items-center justify-between px-4 py-2 bg-nv-50/70 border-b border-nv-100 text-[11px] font-semibold text-ink/55">
-                  <span>{g.label}</span>
+              <section key={g.label}>
+                <div className="flex justify-between gap-3 pb-2 border-b border-nv-100 text-[13px] leading-5 text-ink/55">
+                  <h2>{g.label}</h2>
                   <span className="num">{formatTaka(g.total)}</span>
                 </div>
-                <div className="divide-y divide-nv-100 border-b border-nv-100 last:border-b-0">
-                  {g.items.map(e => {
-                    const personal = isPersonal(e);
-                    const cat = findCategory(e.category);
-                    return (
-                      <button
-                        key={e.id}
-                        onClick={() => {
-                          setOpenId(e.id);
-                          setConfirmDelete(false);
-                        }}
-                        className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 active:bg-nv-50 cursor-pointer"
-                      >
-                        <div
-                          className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${
-                            "bg-white border border-nv-200 text-ink/60"
-                          }`}
-                        >
-                          <CatIcon e={e} />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="text-sm font-semibold text-ink truncate">{cat ? (isBn ? cat.labelBn : cat.label) : e.category}</div>
-                          <div className="text-xs text-ink/50 truncate mt-0.5">
-                            {personal && <span className="font-semibold text-ink">{isBn ? "Ankasa" : "Personal"} · </span>}
-                            {e.unpaid && <span className="font-semibold text-ink">{isBn ? "Wontuaeɛ" : "Not paid"} · </span>}
-                            {[e.note, e.paidFrom].filter(Boolean).join(" · ")}
-                          </div>
-                        </div>
-                        <div className="num text-sm font-bold text-ink flex-shrink-0">{formatTaka(e.amount)}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+                {g.items.map(e => {
+                  const cat = findCategory(e.category);
+                  return (
+                    <ListRow
+                      key={e.id}
+                      tight
+                      pic={
+                        <span className={plain.avatar}>
+                          <CatIcon e={e} size={17} />
+                        </span>
+                      }
+                      name={cat ? (isBn ? cat.labelBn : cat.label) : e.category}
+                      sub={[filterType === "all" && isPersonal(e) ? (isBn ? "Ankasa" : "Personal") : "", e.note].filter(Boolean).join(" · ")}
+                      value={formatTaka(e.amount)}
+                      valueSub={e.unpaid ? (isBn ? "Wontuaeɛ" : "Not paid") : e.paidFrom}
+                      onClick={() => {
+                        setOpenId(e.id);
+                        setConfirmDelete(false);
+                      }}
+                    />
+                  );
+                })}
+              </section>
             ))
           )}
         </div>
@@ -474,7 +426,7 @@ export default function Expenses({ lang }: ExpensesProps) {
           </div>
         </div>
       </BottomSheet>
-    </div>
+    </PlainPage>
   );
 }
 

@@ -1,13 +1,11 @@
-import { useMemo, useState } from "react";
-import { ShoppingBag } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useApp, cleanProductName, type NewPurchase } from "../context/AppContext";
 import { useKept } from "../context/Trail";
-import ProductThumb from "../components/ProductThumb";
 import { daysInRange } from "../components/DateRangeCalendar";
 import PeriodSheet, { lastDays, periodLabel, periodRange, type Period } from "../components/PeriodSheet";
-import { UTabs } from "../components/PlainPage";
+import PlainPage, { Figure, ListRow, Thumb, UTabs, counted, plain } from "../components/PlainPage";
 import PlainSheet, { AmountInput, Row, TickBox, mainButton } from "../components/SheetKit";
-import TitleBar, { BarIcon, BarPeriod } from "../components/TitleBar";
+import TitleBar, { BarPeriod } from "../components/TitleBar";
 import { calculateRestockAdvisory, inRange, recordTime, type RestockAdvice, type RestockTier } from "../utils/erpCalculations";
 import { itemKey, usualSuppliers } from "../utils/purchaseHistory";
 
@@ -17,16 +15,13 @@ interface BuyAdvisoryProps {
   onBack?: () => void;
 }
 
-const TIER_TEXT: Record<RestockTier, { en: string; bn: string; tone: string }> = {
-  urgent: { en: "Buy now", bn: "Tɔ seesei", tone: "text-ink" },
-  soon: { en: "This week", bn: "Dapɛn yi", tone: "text-ink" },
-  safe: { en: "Enough", bn: "Ɛdɔɔso", tone: "text-ink/45" },
-  slow: { en: "Selling slowly", bn: "Ɛkɔ brɛoo", tone: "text-ink/45" },
-};
+const pesewas = (n: number) => Math.round(n * 100) / 100;
+const costOf = (list: RestockAdvice[]) => pesewas(list.reduce((sum, a) => sum + a.budget, 0));
 
 /**
  * "What to buy next" — every stocked item ranked by how soon it runs out at its
- * real selling rate, with a suggested quantity and budget.
+ * real selling rate, with a suggested quantity and cost. What can not wait is
+ * ticked already; the button buys all that is ticked.
  */
 export default function BuyAdvisory({ lang }: BuyAdvisoryProps) {
   const { products, sales, formatTaka, tNum } = useApp();
@@ -46,113 +41,102 @@ export default function BuyAdvisory({ lang }: BuyAdvisoryProps) {
   const soonest = (a: RestockAdvice, b: RestockAdvice) => rank[a.tier] - rank[b.tier] || (a.daysLeft ?? 9999) - (b.daysLeft ?? 9999);
   const toBuy = advice.filter(a => a.tier === "urgent" || a.tier === "soon").sort(soonest);
   const shown = filter === "buy" ? toBuy : advice.filter(a => a.tier === filter).sort(soonest);
-  const budget = toBuy.reduce((s, a) => s + a.budget, 0);
-  const urgentCount = toBuy.filter(a => a.tier === "urgent").length;
+  const urgent = toBuy.filter(a => a.tier === "urgent");
+  const soon = toBuy.filter(a => a.tier === "soon");
+
+  // Only what the owner ticked or unticked is kept: the rest follows the advice
+  const [ticks, setTicks] = useKept<Record<number, boolean>>("advisory.ticks", {});
+  const isTicked = (a: RestockAdvice) => ticks[a.productId] ?? (urgent.length === 0 || a.tier === "urgent");
+  const ticked = toBuy.filter(isTicked);
+
+  const row = (a: RestockAdvice) => {
+    const p = products.find(x => x.id === a.productId);
+    const lasts = a.daysLeft === null ? (isBn ? "ɛntɔn" : "no recent sales") : isBn ? `nna ${tNum(a.daysLeft)}` : `${tNum(a.daysLeft)} ${a.daysLeft === 1 ? "day" : "days"}`;
+    const left = `${isBn ? `Aka ${tNum(pesewas(a.stock))}` : `${tNum(pesewas(a.stock))} left`} · ${lasts}`;
+    if (filter !== "buy") {
+      return (
+        <ListRow key={a.productId} pic={<Thumb src={p?.image} />} name={cleanProductName(a.productName)} sub={left} value={`${tNum(a.perWeek)}/${isBn ? "dapɛn" : "wk"}`} />
+      );
+    }
+    const packs = p?.packSize && p.packSize > 1 ? Math.ceil(a.suggestedQty / p.packSize) : 0;
+    const on = isTicked(a);
+    return (
+      <ListRow
+        key={a.productId}
+        ticked={on}
+        onClick={() => setTicks(prev => ({ ...prev, [a.productId]: !on }))}
+        pic={
+          <>
+            <TickBox on={on} />
+            <Thumb src={p?.image} size={34} />
+          </>
+        }
+        // On a narrow phone a long name takes two lines
+        name={<span className="text-sm leading-[18px] whitespace-normal line-clamp-2">{cleanProductName(a.productName)}</span>}
+        sub={a.stock <= 0 ? (isBn ? "Asa" : "Out of stock") : left}
+        value={`${isBn ? "Tɔ" : "Buy"} ${tNum(a.suggestedQty)}`}
+        valueSub={[packs ? `${tNum(packs)} ${p?.packLabel || "packs"}` : "", formatTaka(a.budget)].filter(Boolean).join(" · ")}
+      />
+    );
+  };
+  const group = (title: ReactNode, list: RestockAdvice[]) =>
+    list.length > 0 && (
+      <section>
+        <div className={plain.section}>
+          <h2>{title}</h2>
+          <span className="num text-ink">{formatTaka(costOf(list))}</span>
+        </div>
+        <div className={`${plain.list} mt-2.5`}>{list.map(row)}</div>
+      </section>
+    );
 
   return (
-    <div className="max-w-3xl mx-auto p-3 sm:p-5 space-y-4 pb-6 lg:pb-8">
+    <PlainPage
+      pinned
+      footer={
+        filter === "buy" && toBuy.length > 0 ? (
+          <button onClick={() => setBuying(true)} disabled={ticked.length === 0} className={plain.btn}>
+            {isBn ? "Tɔ" : "Buy"}
+            {ticked.length > 0 ? <span className="num -ml-1">{`${tNum(ticked.length)} · ${formatTaka(costOf(ticked))}`}</span> : null}
+          </button>
+        ) : null
+      }
+    >
       <TitleBar>
         <BarPeriod period={period} isBn={isBn} onClick={() => setShowPeriod(true)} />
-        <BarIcon icon={ShoppingBag} label={isBn ? "Hyɛ ase tɔ" : "Start purchase"} onClick={() => setBuying(true)} disabled={toBuy.length === 0} />
       </TitleBar>
-      <div className="hidden lg:grid grid-cols-2 gap-2">
-        <button
-          onClick={() => setBuying(true)}
-          disabled={toBuy.length === 0}
-          className="h-11 px-3 flex items-center justify-center gap-2 bg-em-50 hover:bg-em-100 active:bg-em-200 border border-em-200 text-em-800 rounded-xl text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <ShoppingBag size={16} /> {isBn ? "Hyɛ ase tɔ" : "Start purchase"}
-        </button>
-        <button
-          onClick={() => setShowPeriod(true)}
-          className="h-11 px-3 flex items-center justify-center bg-em-50 hover:bg-em-100 active:bg-em-200 border border-em-200 text-em-800 rounded-xl text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap"
-        >
-          <span className="truncate num">{periodLabel(period, isBn, true)}</span>
+      <div className="hidden lg:flex justify-end">
+        <button onClick={() => setShowPeriod(true)} className={plain.side}>
+          <span className="num">{periodLabel(period, isBn, true)}</span>
         </button>
       </div>
 
-      {/* Summary */}
-      <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden">
-        <div className="grid grid-cols-2 divide-x divide-nv-100">
-          <div className="p-4 sm:p-5 min-w-0">
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Sika a ɛhia" : "Restock cost"}</div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(Math.round(budget))}</div>
-          </div>
-          <div className="p-4 sm:p-5 min-w-0">
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Wobɛtɔ" : "To buy"}</div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1">{tNum(toBuy.length)}</div>
-          </div>
-        </div>
-        {urgentCount > 0 && (
-          <div className="flex items-center gap-3 px-4 sm:px-5 py-3 border-t border-nv-100 text-xs text-ink/55">
-            <span>
-              {isBn ? "Tɔ seesei" : "Buy now"} <span className="num font-bold text-ink">{tNum(urgentCount)}</span>
-            </span>
-          </div>
-        )}
-      </div>
+      <UTabs
+        fit
+        items={[
+          { id: "buy", label: counted(isBn ? "Tɔ" : "To buy", tNum(toBuy.length)) },
+          { id: "safe", label: counted(isBn ? "Ɛdɔɔso" : "Enough", tNum(advice.filter(a => a.tier === "safe").length)) },
+          { id: "slow", label: counted(isBn ? "Brɛoo" : "Slow", tNum(advice.filter(a => a.tier === "slow").length)) },
+        ]}
+        value={filter}
+        onChange={setFilter}
+      />
 
-      {/* List */}
-      <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-        <h3 className="hidden lg:block px-4 pt-3.5 font-display font-bold text-sm text-ink">{isBn ? "Nneɛma" : "Items"}</h3>
-        <UTabs
-          fit
-          className="px-4 pt-3"
-          items={[
-            { id: "buy", label: isBn ? "Tɔ" : "To buy" },
-            { id: "safe", label: isBn ? "Ɛdɔɔso" : "Enough" },
-            { id: "slow", label: isBn ? "Brɛoo" : "Slow" },
-          ]}
-          value={filter}
-          onChange={setFilter}
-        />
-
-        {shown.length === 0 ? (
-          <div className="p-10 text-center text-sm text-ink/55">
-            {filter === "buy" ? (isBn ? "Biribiara nhia seesei." : "Nothing needs buying right now.") : isBn ? "Biribiara nni ha." : "No items here."}
-          </div>
-        ) : (
-          <div className="divide-y divide-nv-100">
-            {shown.map(a => {
-              const p = products.find(x => x.id === a.productId);
-              const t = TIER_TEXT[a.tier];
-              const packs = p?.packSize && p.packSize > 1 && a.suggestedQty > 0 ? Math.ceil(a.suggestedQty / p.packSize) : 0;
-              return (
-                <div key={a.productId} className="px-4 py-3 flex items-center gap-3">
-                  <ProductThumb
-                    src={p?.image}
-                    alt={a.productName}
-                    className="w-11 h-11 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
-                    sizeClass="text-xl"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-semibold text-ink truncate">{cleanProductName(a.productName)}</div>
-                    <div className="text-xs text-ink/50 truncate mt-0.5">
-                      <span className={`font-semibold ${t.tone}`}>{isBn ? t.bn : t.en}</span> · {isBn ? "Aka" : "Left"} {tNum(Math.round(a.stock * 10) / 10)} ·{" "}
-                      {a.daysLeft === null ? (isBn ? "ɛntɔn" : "no recent sales") : `~${tNum(a.daysLeft)} ${isBn ? "nna" : a.daysLeft === 1 ? "day" : "days"}`}
-                    </div>
-                  </div>
-                  {a.suggestedQty > 0 && (filter === "buy" || a.tier === "urgent" || a.tier === "soon") ? (
-                    <div className="text-right flex-shrink-0">
-                      <div className="num text-sm font-bold text-ink">
-                        {isBn ? "Tɔ" : "Buy"} {tNum(a.suggestedQty)}
-                      </div>
-                      <div className="num text-xs text-ink/50">
-                        {packs ? `${tNum(packs)} ${p?.packLabel || "packs"} · ` : ""}
-                        {formatTaka(Math.round(a.budget))}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="num text-xs text-ink/45 text-right flex-shrink-0">
-                      {tNum(a.perWeek)}/{isBn ? "dapɛn" : "wk"}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      {shown.length === 0 ? (
+        <p className="py-8 text-center text-sm text-ink/55">
+          {filter === "buy" ? (isBn ? "Biribiara nhia seesei" : "Nothing needs buying right now") : isBn ? "Biribiara nni ha" : "No items here"}
+        </p>
+      ) : filter === "buy" ? (
+        <>
+          <Figure big label={isBn ? "Sika a ɛhia" : "Restock cost"}>
+            {formatTaka(costOf(toBuy))}
+          </Figure>
+          {group(isBn ? "Tɔ seesei" : "Buy now", urgent)}
+          {group(isBn ? "Dapɛn yi" : "This week", soon)}
+        </>
+      ) : (
+        <div className="-mt-5">{shown.map(row)}</div>
+      )}
       {showPeriod && (
         <PeriodSheet
           isBn={isBn}
@@ -166,26 +150,25 @@ export default function BuyAdvisory({ lang }: BuyAdvisoryProps) {
           onClose={() => setShowPeriod(false)}
         />
       )}
-      {buying && <BuyStockSheet advice={toBuy} isBn={isBn} onClose={() => setBuying(false)} />}
-    </div>
+      {buying && <BuyStockSheet advice={ticked} isBn={isBn} onClose={() => setBuying(false)} />}
+    </PlainPage>
   );
 }
 
-/** What to buy, the soonest to run out first and already ticked. Paid from one account, booked per supplier. */
+/** What was ticked on the page, to set how many and pay. Paid from one account, booked per supplier. */
 function BuyStockSheet({ advice, isBn, onClose }: { advice: RestockAdvice[]; isBn: boolean; onClose: () => void }) {
   const { products, purchases, accounts, addPurchases, askIfShort, formatTaka, tNum } = useApp();
-  const [lines, setLines] = useState(() => {
-    const urgent = advice.some(a => a.tier === "urgent");
-    return advice.map(a => ({
+  const [lines, setLines] = useState(() =>
+    advice.map(a => ({
       id: a.productId,
       name: a.productName,
       qty: String(a.suggestedQty),
       cost: products.find(p => p.id === a.productId)?.buyPrice || 0,
       daysLeft: a.stock > 0 ? a.daysLeft : 0,
       out: a.stock <= 0,
-      on: !urgent || a.tier === "urgent",
-    }));
-  });
+      on: true,
+    }))
+  );
   const [accountId, setAccountId] = useState(accounts[0]?.id || "cash");
   const [picking, setPicking] = useState(false);
 

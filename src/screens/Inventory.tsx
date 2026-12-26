@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { ChevronDown, Search, Download, FileUp, X, Plus, Minus, PackagePlus } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ChevronDown, Download, FileUp, X, Plus, Minus, PackagePlus } from "lucide-react";
 import { useApp, Product } from "../context/AppContext";
 import { useBack, useKept } from "../context/Trail";
 import AddStockSheet from "../components/AddStockSheet";
@@ -8,19 +8,41 @@ import ImportItemsSheet from "../components/ImportItemsSheet";
 import ItemSheet from "../components/ItemSheet";
 import RestockSheet from "../components/RestockSheet";
 import ProductThumb from "../components/ProductThumb";
-import DonutBreakdown from "../components/DonutBreakdown";
+import usePageSearch from "../components/PageSearch";
+import PlainPage, { Figure, ListRow, Thumb, UTabs, counted, plain } from "../components/PlainPage";
+import RingList from "../components/RingList";
 import TitleBar, { BarAdd, BarIcon } from "../components/TitleBar";
 import { toast } from "../components/Toast";
 import { exportItems } from "../utils/itemImport";
 import { downloadBlob } from "../utils/pdf";
-import { daysToExpiry, inSellingOrder, r3, stockStatus, typeExpiry } from "../utils/stock";
+import { daysToExpiry, inSellingOrder, r3, typeExpiry } from "../utils/stock";
 
 /** Batches with a date this near are listed apart. */
 const SOON_DAYS = 60;
+/** The lists above the stock itself start with this many lines. */
+const FIRST_LINES = 5;
 
 interface InventoryProps {
   lang: "en" | "bn";
   onBack?: () => void;
+}
+
+/** The first lines of a list; the word beside its heading opens the rest. */
+function ShortList({ isBn, title, lines }: { isBn: boolean; title: string; lines: ReactNode[] }) {
+  const [all, setAll] = useState(false);
+  return (
+    <section className="min-w-0">
+      <div className={plain.section}>
+        <h2>{title}</h2>
+        {!all && lines.length > FIRST_LINES ? (
+          <button onClick={() => setAll(true)} className={plain.link}>
+            {isBn ? "Hwɛ nyinaa" : "See all"} <span className="num">{lines.length}</span>
+          </button>
+        ) : null}
+      </div>
+      <div className={`${plain.list} mt-2.5`}>{all ? lines : lines.slice(0, FIRST_LINES)}</div>
+    </section>
+  );
 }
 
 export default function Inventory({ lang, onBack }: InventoryProps) {
@@ -28,6 +50,7 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
   const isBn = lang === "bn";
 
   const [search, setSearch] = useKept("stock.search", "");
+  const { searchIcon, searchBelow, searchField } = usePageSearch({ isBn, value: search, onChange: setSearch, placeholder: isBn ? "Hwehwɛ akorae mu" : "Search item or SKU" });
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [adjustType, setAdjustType] = useState<"in" | "damage" | "return">("in");
   const [adjustQty, setAdjustQty] = useState("");
@@ -59,13 +82,14 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
   };
 
   const totalValue = products.reduce((s, i) => s + i.sellPrice * i.stock, 0);
-  const lowItems = products.filter(i => i.status === "low-stock" || i.status === "out-of-stock");
-
   const goods = products.filter(p => p.type !== "service");
+  // The emptiest shelf first
+  const level = (p: Product) => p.stock / Math.max(1, p.min);
+  const lowItems = goods.filter(p => p.status !== "in-stock").sort((a, b) => level(a) - level(b));
   const countBy = (status: Product["status"]) => goods.filter(p => p.status === status).length;
   const [statusFilter, setStatusFilter] = useKept<"all" | "in-stock" | "low-stock" | "out-of-stock">("stock.filter", "all");
 
-  // Quantity per category, largest first (drawn as simple aligned bars)
+  // Quantity per category, largest first
   const categoryStockData = Array.from(new Set(goods.map(p => p.category)))
     .map(cat => ({ name: cat, value: goods.filter(p => p.category === cat).reduce((s, p) => s + p.stock, 0) }))
     .sort((a, b) => b.value - a.value);
@@ -79,11 +103,9 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
   );
 
   const qty = (n: number) => tNum(Math.round(n * 10) / 10);
-  const STATUS_META = {
-    "in-stock": { label: "In stock", labelBn: "Ɛwɔ hɔ", dot: "bg-em-600", text: "text-em-800", chip: "bg-em-50 text-em-800" },
-    "low-stock": { label: "Low", labelBn: "Ɛso aba fam", dot: "bg-em-300", text: "text-ink", chip: "bg-em-50 text-ink" },
-    "out-of-stock": { label: "Out", labelBn: "Asa", dot: "bg-ink", text: "text-ink", chip: "bg-nv-100 text-ink font-semibold" },
-  } as const;
+  const left = (n: number) => (n > 0 ? `${qty(n)} ${isBn ? "aka" : "left"}` : isBn ? "Asa" : "Out");
+  /** A tab or a search asks for some of the items: then the page is only their list. */
+  const narrowed = !!search.trim() || statusFilter !== "all";
 
   const handleAdjustStockSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -132,12 +154,10 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
     const stock = r3(items.reduce((sum, p) => sum + p.stock, 0));
     const prices = items.map(p => p.sellPrice);
     const [low, high] = [Math.min(...prices), Math.max(...prices)];
-    const worst = items.every(p => p.stock <= 0) ? "out-of-stock" : items.some(p => stockStatus(p.stock, p.min) !== "in-stock") ? "low-stock" : "in-stock";
     const only = (part: "size" | "colour") => items.every(p => (part === "size" ? p.size && !p.colour : p.colour && !p.size));
     return {
       name: items[0].groupName || items[0].name,
       stock,
-      meta: STATUS_META[worst],
       price: low === high ? formatTaka(low) : `${formatTaka(low)}–${tNum(high)}`,
       value: items.reduce((sum, p) => sum + p.sellPrice * p.stock, 0),
       kinds: `${tNum(items.length)} ${only("size") ? (isBn ? "kɛseɛ" : "sizes") : only("colour") ? (isBn ? "kɔla" : "colours") : isBn ? "ahodoɔ" : "kinds"}`,
@@ -146,402 +166,241 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
     };
   };
 
-  /** One item on a phone. `inside` is one size or colour, under the item's own line. */
-  const phoneRow = (p: Product, inside = false) => {
-    const m = p.type === "service" ? null : STATUS_META[p.status as keyof typeof STATUS_META];
-    return (
-      <div key={p.id} className={`pr-3.5 flex items-center gap-3 ${inside ? "pl-[74px] py-2 bg-nv-50/60" : "pl-3.5 py-3"}`}>
-        <button onClick={() => setItemSheet({ id: p.id })} className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer">
-          {inside ? null : (
-            <ProductThumb
-              src={p.image}
-              alt={p.name}
-              className="w-12 h-12 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
-              sizeClass="text-2xl"
-            />
-          )}
-          <span className="block flex-1 min-w-0">
-            <span className={`block text-sm text-ink truncate ${inside ? "" : "font-bold"}`}>{inside ? kindOf(p) : isBn ? p.nameBn : p.name}</span>
-            <span className="flex items-center gap-1.5 mt-1 text-[11px] text-ink/60 min-w-0">
-              {m ? <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${m.dot}`} /> : null}
-              <span className={`num font-semibold flex-shrink-0 ${m ? m.text : "text-ink/70"}`}>
-                {p.type === "service" ? (isBn ? "Adwuma" : "Service") : `${qty(p.stock)} ${isBn ? "aka" : "left"}`}
-              </span>
-              <span className="flex-shrink-0">·</span>
-              <span className="num flex-shrink-0">{formatTaka(p.sellPrice)}</span>
-              {inside ? null : (
-                <>
-                  <span className="flex-shrink-0">·</span>
-                  <span className="truncate">{p.category}</span>
-                </>
-              )}
-            </span>
-          </span>
-        </button>
-        <div className="flex flex-col items-end gap-1 flex-shrink-0">
-          {inside ? null : <span className="num text-sm font-bold text-ink">{formatTaka(Math.round(p.sellPrice * p.stock))}</span>}
-          {p.type === "service" ? null : (
-            <button onClick={() => openAdjust(p)} className="h-7 px-2.5 bg-nv-100 active:bg-nv-200 text-ink rounded-lg text-[11px] font-semibold cursor-pointer">
-              {isBn ? "Siesie" : "Adjust"}
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  };
+  const nameOf = (p: Product) => (isBn ? p.nameBn : p.name);
+  const openLine = (p: Product) => () => setItemSheet({ id: p.id });
 
+  /** An item to buy again: what is left beside its minimum, and the way to add more. */
+  const lowRow = (p: Product) => (
+    <ListRow
+      key={p.id}
+      pic={<Thumb src={p.image} />}
+      name={nameOf(p)}
+      sub={`${left(p.stock)} · Min ${qty(p.min)}`}
+      onClick={openLine(p)}
+      action={
+        <button onClick={() => setAddStockFor(p.id)} aria-label={`${isBn ? "Fa ka ho" : "Add"}: ${nameOf(p)}`} className={plain.act}>
+          {isBn ? "Fa ka ho" : "Add"}
+        </button>
+      }
+    />
+  );
+
+  /** One item on a phone. `inside` is one size or colour, under the item's own line. */
+  const phoneRow = (p: Product, inside = false) => (
+    <ListRow
+      key={p.id}
+      pic={inside ? undefined : <Thumb src={p.image} />}
+      name={inside ? kindOf(p) : nameOf(p)}
+      sub={`${p.type === "service" ? (isBn ? "Adwuma" : "Service") : left(p.stock)} · ${formatTaka(p.sellPrice)}`}
+      value={p.type === "service" ? undefined : formatTaka(Math.round(p.sellPrice * p.stock))}
+      onClick={openLine(p)}
+      className={inside ? "pl-[52px]" : ""}
+    />
+  );
+
+  const cell = "py-2.5 pl-3 num text-right whitespace-nowrap";
   /** The same on a computer. */
   const tableRow = (p: Product, inside = false) => (
-    <tr key={p.id} className={`hover:bg-nv-50 transition-fast ${inside ? "bg-nv-50/60" : ""}`}>
-      <td className="px-4 py-3">
-        <button onClick={() => setItemSheet({ id: p.id })} className={`flex items-center gap-3 text-left cursor-pointer ${inside ? "pl-14" : ""}`}>
-          {inside ? null : (
-            <ProductThumb
-              src={p.image}
-              alt={p.name}
-              className="w-11 h-11 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
-              sizeClass="text-2xl"
-            />
-          )}
-          <span className="block">
-            <span className={`block text-ink ${inside ? "" : "font-bold"}`}>{inside ? kindOf(p) : isBn ? p.nameBn : p.name}</span>
-            <span className="block text-[10px] text-ink font-mono">{p.sku}</span>
+    <tr key={p.id} className="border-b border-nv-100">
+      <td className="py-2.5 max-w-0 w-full">
+        <button onClick={openLine(p)} className={`w-full flex items-center gap-3 text-left cursor-pointer ${inside ? "pl-[52px]" : ""}`}>
+          {inside ? null : <Thumb src={p.image} />}
+          <span className="min-w-0">
+            <span className="block truncate">{inside ? kindOf(p) : nameOf(p)}</span>
+            <span className={`block truncate ${plain.sub}`}>{p.sku}</span>
           </span>
         </button>
       </td>
-      <td className="px-4 py-3 text-xs text-ink">{inside ? "" : p.category}</td>
-      <td className="px-4 py-3">
-        {p.type === "service" ? (
-          <span className="text-xs font-semibold text-ink/60">{isBn ? "Adwuma" : "Service"}</span>
-        ) : (
-          <span className="num font-bold text-sm text-ink">
-            {tNum(p.stock)} {p.unit.split("/")[0]}
-          </span>
-        )}
-      </td>
-      <td className="px-4 py-3 num text-ink">{formatTaka(p.sellPrice)}</td>
-      <td className="px-4 py-3 num font-bold text-ink">{formatTaka(p.sellPrice * p.stock)}</td>
-      <td className="px-4 py-3 text-right">
+      <td className="py-2.5 pl-3 text-ink/55 whitespace-nowrap">{inside ? "" : p.category}</td>
+      <td className={cell}>{p.type === "service" ? (isBn ? "Adwuma" : "Service") : `${tNum(p.stock)} ${p.unit.split("/")[0]}`}</td>
+      <td className={cell}>{formatTaka(p.sellPrice)}</td>
+      <td className={`${cell} font-medium`}>{p.type === "service" ? "" : formatTaka(p.sellPrice * p.stock)}</td>
+      <td className="pl-4 text-right">
         {p.type === "service" ? null : (
-          <button onClick={() => openAdjust(p)} className="px-3 py-1.5 bg-nv-100 hover:bg-em-100 text-ink hover:text-ink rounded-lg text-xs font-semibold transition-fast">
-            {isBn ? "Siesie Nnoɔma Dodoɔ" : "Adjust Stock"}
+          <button onClick={() => openAdjust(p)} aria-label={`${isBn ? "Siesie" : "Adjust"}: ${nameOf(p)}`} className={plain.link}>
+            {isBn ? "Siesie" : "Adjust"}
           </button>
         )}
       </td>
     </tr>
   );
+  const more = (open: boolean) => <ChevronDown size={14} className={`inline-block ml-0.5 -mt-px transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />;
+
+  const units = tNum(Math.round(totalUnits));
+  const actions = {
+    export: { icon: Download, label: isBn ? "Export" : "Export CSV", onClick: handleExportCSV },
+    restock: { icon: PackagePlus, label: isBn ? "San fa ka ho" : "Restock", onClick: () => setRestockOpen(true) },
+    add: { icon: Plus, label: isBn ? "Adeɛ foforɔ" : "New product", onClick: () => setAddStockFor(null) },
+    import: { icon: FileUp, label: isBn ? "Fa firi fael mu" : "Import", onClick: () => setImporting(true) },
+  };
 
   return (
-    <div className="p-3 sm:p-6 space-y-3 sm:space-y-5 pb-6 lg:pb-8">
+    <PlainPage wide>
       <TitleBar>
-        <BarIcon icon={Download} label={isBn ? "Export" : "Export CSV"} onClick={handleExportCSV} />
-        <BarAdd
-          items={[
-            { icon: PackagePlus, label: isBn ? "San fa ka ho" : "Restock", onClick: () => setRestockOpen(true) },
-            { icon: Plus, label: isBn ? "Adeɛ foforɔ" : "New product", onClick: () => setAddStockFor(null) },
-            { icon: FileUp, label: isBn ? "Fa firi fael mu" : "Import", onClick: () => setImporting(true) },
-          ]}
-        />
+        {searchIcon}
+        <BarIcon {...actions.export} />
+        <BarAdd items={[actions.restock, actions.add, actions.import]} />
       </TitleBar>
-      <div className="hidden lg:flex items-center justify-end gap-2">
-        <button
-          onClick={() => setRestockOpen(true)}
-          className="h-9 px-4 flex items-center justify-center gap-1.5 bg-em-700 hover:bg-em-800 active:bg-em-900 text-white rounded-xl text-sm font-bold shadow-xs transition-fast cursor-pointer whitespace-nowrap order-3"
-        >
-          <PackagePlus size={17} /> {isBn ? "San fa ka ho" : "Restock"}
-        </button>
-        <button
-          onClick={() => setAddStockFor(null)}
-          className="h-9 px-4 flex items-center justify-center gap-1.5 bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink rounded-xl text-sm font-semibold transition-fast cursor-pointer whitespace-nowrap order-2"
-        >
-          <Plus size={16} /> {isBn ? "Adeɛ foforɔ" : "New Product"}
-        </button>
-        <button
-          onClick={handleExportCSV}
-          aria-label={isBn ? "Export" : "Export CSV"}
-          title={isBn ? "Export" : "Export CSV"}
-          className="h-9 px-3 flex items-center justify-center gap-1.5 bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink rounded-xl text-sm font-semibold transition-fast cursor-pointer flex-shrink-0 order-1"
-        >
-          <Download size={16} />
-          {isBn ? "Export" : "Export CSV"}
-        </button>
-        <button
-          onClick={() => setImporting(true)}
-          className="h-9 px-3 flex items-center justify-center gap-1.5 bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink rounded-xl text-sm font-semibold transition-fast cursor-pointer flex-shrink-0 order-1"
-        >
-          <FileUp size={16} />
-          {isBn ? "Fa firi fael mu" : "Import"}
-        </button>
-      </div>
-
-      {/* Summary — stock value, then status tiles that filter the list below */}
-      <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs p-4 sm:p-5">
-        <div className="flex items-end justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Akorae boɔ" : "Stock value"}</div>
-            <div className="num text-xl sm:text-2xl font-medium tracking-tight text-ink truncate mt-0.5">{formatTaka(Math.round(totalValue))}</div>
-          </div>
-          <button
-            onClick={() => setStatusFilter("all")}
-            className={`text-right flex-shrink-0 rounded-xl px-2.5 py-1.5 cursor-pointer transition-fast ${statusFilter === "all" ? "bg-nv-100" : "hover:bg-nv-50"}`}
-          >
-            <div className="num text-lg font-bold text-ink leading-tight">{tNum(products.length)}</div>
-            <div className="text-[11px] text-ink/60">{isBn ? "nneɛma" : "products"}</div>
+      {searchBelow}
+      <div className="hidden lg:flex items-center gap-2">
+        <div className="flex-1 min-w-0">{searchField}</div>
+        {[actions.export, actions.import, actions.add].map(({ icon: Icon, label, onClick }) => (
+          <button key={label} onClick={onClick} className={plain.side}>
+            <Icon size={16} /> {label}
           </button>
-        </div>
-        <div className="grid grid-cols-3 gap-2 mt-4">
-          {(["in-stock", "low-stock", "out-of-stock"] as const).map(st => {
-            const m = STATUS_META[st];
-            const active = statusFilter === st;
-            return (
-              <button
-                key={st}
-                onClick={() => setStatusFilter(active ? "all" : st)}
-                className={`rounded-xl border px-3 py-2.5 text-left transition-fast cursor-pointer ${
-                  active ? "border-em-500 ring-2 ring-em-500/15 bg-white" : "border-nv-200 bg-nv-50 hover:bg-white"
-                }`}
-              >
-                <div className="text-[11px] font-semibold text-ink/70 truncate">{isBn ? m.labelBn : m.label}</div>
-                <div className={`num text-xl font-bold mt-0.5 ${countBy(st) > 0 && st !== "in-stock" ? m.text : "text-ink"}`}>{tNum(countBy(st))}</div>
-              </button>
-            );
-          })}
-        </div>
+        ))}
+        <button onClick={actions.restock.onClick} className={`${plain.btn} w-auto! px-5`}>
+          {actions.restock.label}
+        </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-5">
-        {/* Stock by category — aligned label · bar · quantity rows */}
-        <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs p-4 sm:p-5 min-w-0">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="font-display font-bold text-ink text-sm">{isBn ? "Akorae wɔ nkyekyɛmu mu" : "Stock by category"}</h3>
-            <span className="text-[11px] text-ink/50">{isBn ? "dodoɔ" : "units"}</span>
-          </div>
-          <DonutBreakdown
-            items={categoryStockData}
-            order={categoryOrder}
-            centerLabel={isBn ? "Nyinaa" : "Total"}
-            centerValue={`${tNum(Math.round(totalUnits))}`}
-            format={v => `${tNum(Math.round(v))}`}
-            otherLabel={isBn ? "Afoforɔ" : "Other"}
-            emptyText={isBn ? "Akorae biara nni hɔ" : "No stock yet"}
-          />
-        </div>
+      <UTabs
+        fit
+        value={statusFilter}
+        onChange={setStatusFilter}
+        items={[
+          { id: "all", label: counted(isBn ? "Nyinaa" : "All", tNum(products.length)) },
+          { id: "in-stock", label: counted(isBn ? "Ɛwɔ hɔ" : "In stock", tNum(countBy("in-stock"))) },
+          { id: "low-stock", label: counted(isBn ? "Ɛso aba fam" : "Low", tNum(countBy("low-stock"))) },
+          { id: "out-of-stock", label: counted(isBn ? "Asa" : "Out", tNum(countBy("out-of-stock"))) },
+        ]}
+      />
 
-        {/* Low stock alerts */}
-        <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden flex flex-col min-w-0">
-          <div className="flex items-center justify-between px-4 py-3.5 border-b border-nv-100">
-            <h3 className="font-display font-bold text-ink text-sm">{isBn ? "Akorae a ɛso aba fam" : "Low stock alerts"}</h3>
-            <span className="text-xs font-semibold text-ink/55">
-              {isBn ? "Nneɛma" : "Items"} {tNum(lowItems.length)}
-            </span>
+      {narrowed ? null : (
+        <>
+          <div className={`flex flex-col gap-5 ${lowItems.length ? "lg:grid lg:grid-cols-2 lg:gap-x-10 lg:items-start" : ""}`}>
+            <div className="min-w-0 flex flex-col gap-4">
+              <Figure big label={isBn ? "Akorae boɔ" : "Stock value"}>
+                {formatTaka(Math.round(totalValue))}
+              </Figure>
+              {totalUnits > 0 ? (
+                <RingList
+                  size={132}
+                  items={categoryStockData}
+                  order={categoryOrder}
+                  format={v => tNum(Math.round(v))}
+                  otherLabel={isBn ? "Afoforɔ" : "Other"}
+                >
+                  <span className={`num font-medium text-ink ${units.length > 7 ? "text-base leading-5" : "text-xl leading-6"}`}>{units}</span>
+                  <span className="text-xs text-ink/55">{isBn ? "dodoɔ" : "units"}</span>
+                </RingList>
+              ) : (
+                <p className="py-6 text-center text-sm text-ink/55">{isBn ? "Akorae biara nni hɔ" : "No stock yet"}</p>
+              )}
+            </div>
+            {lowItems.length ? <ShortList isBn={isBn} title={isBn ? "Akorae a ɛso aba fam" : "Running low"} lines={lowItems.map(lowRow)} /> : null}
           </div>
 
-          <div className="divide-y divide-nv-100 overflow-y-auto max-h-72">
-            {lowItems.map(item => {
-              const m = STATUS_META[item.status as keyof typeof STATUS_META] ?? STATUS_META["low-stock"];
-              const pct = item.min > 0 ? Math.min(100, (item.stock / item.min) * 100) : 0;
-              return (
-                <div key={item.id} className="px-4 py-3 flex items-center gap-3">
-                  <ProductThumb
-                    src={item.image}
-                    alt={item.name}
-                    className="w-11 h-11 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
-                    sizeClass="text-2xl"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-sm text-ink truncate">{isBn ? item.nameBn : item.name}</span>
-                      <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold flex-shrink-0 ${m.chip}`}>{isBn ? m.labelBn : m.label}</span>
-                    </div>
-                    <div className="flex items-center gap-2 mt-1.5">
-                      <div className="h-1.5 flex-1 max-w-28 rounded-full bg-nv-100 overflow-hidden">
-                        <div className={`h-full rounded-full ${m.dot}`} style={{ width: `${pct}%` }} />
-                      </div>
-                      <span className="text-[11px] text-ink/60 whitespace-nowrap">
-                        {isBn ? "Aka" : "Left"} <span className="num font-bold text-ink">{qty(item.stock)}</span> · Min {qty(item.min)}
+          {/* Goods whose date is near or past. A shop without dated goods never sees this. */}
+          {datedSoon.length ? (
+            <ShortList
+              isBn={isBn}
+              title={isBn ? "Ɛrebɛsɛe" : "Expiring soon"}
+              lines={datedSoon.map(b => (
+                <ListRow
+                  key={b.id}
+                  pic={<Thumb src={b.item.image} />}
+                  name={nameOf(b.item)}
+                  sub={`${batchText(b)} · ${left(b.qty)}`}
+                  onClick={openLine(b.item)}
+                  action={
+                    b.days < 0 ? (
+                      <button onClick={() => adjustStock(b.productId, -b.qty, "Expired", { id: b.id })} aria-label={`${isBn ? "Yi fi hɔ" : "Take out"}: ${nameOf(b.item)}`} className={plain.act}>
+                        {isBn ? "Yi fi hɔ" : "Take out"}
+                      </button>
+                    ) : (
+                      <span className="num text-[13px] text-ink/55 whitespace-nowrap flex-shrink-0">
+                        {b.days === 0 ? (isBn ? "ɛnnɛ" : "today") : isBn ? `nna ${tNum(b.days)}` : `${tNum(b.days)} ${b.days === 1 ? "day" : "days"}`}
                       </span>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => setAddStockFor(item.id)}
-                    className="h-9 px-3 flex items-center gap-1 bg-em-50 hover:bg-em-100 active:bg-em-200 text-em-800 border border-em-200 rounded-lg text-xs font-bold transition-fast whitespace-nowrap flex-shrink-0 cursor-pointer"
-                  >
-                    <Plus size={13} /> {isBn ? "Fa ka ho" : "Add"}
-                  </button>
-                </div>
-              );
-            })}
-            {lowItems.length === 0 && (
-              <div className="p-8 text-center text-ink/60 text-xs font-medium">
-                {isBn ? "Nnoɔma nyinaa dɔɔso wɔ akorae pɛpɛɛpɛ!" : "All products have enough stock."}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Goods whose date is near or past. A shop without dated goods never sees this. */}
-      {datedSoon.length > 0 && (
-        <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-3.5 border-b border-nv-100">
-            <h3 className="font-display font-bold text-ink text-sm">{isBn ? "Ɛrebɛsɛe" : "Expiring soon"}</h3>
-            <span className="text-xs font-semibold text-ink/55">
-              {isBn ? "Batch" : "Batches"} {tNum(datedSoon.length)}
-            </span>
-          </div>
-          <div className="divide-y divide-nv-100 overflow-y-auto max-h-72">
-            {datedSoon.map(b => (
-              <div key={b.id} className="px-4 py-3 flex items-center gap-3">
-                <ProductThumb
-                  src={b.item.image}
-                  alt={b.item.name}
-                  className="w-11 h-11 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
-                  sizeClass="text-2xl"
+                    )
+                  }
                 />
-                <div className="flex-1 min-w-0">
-                  <div className="font-bold text-sm text-ink truncate">{isBn ? b.item.nameBn : b.item.name}</div>
-                  <div className="num text-[11px] text-ink/60 truncate mt-1">
-                    {batchText(b)} · {qty(b.qty)} {isBn ? "aka" : "left"}
-                  </div>
-                </div>
-                {b.days < 0 ? (
-                  <button
-                    onClick={() => adjustStock(b.productId, -b.qty, "Expired", { id: b.id })}
-                    className="h-9 px-3 flex items-center bg-em-50 hover:bg-em-100 active:bg-em-200 text-em-800 border border-em-200 rounded-lg text-xs font-bold transition-fast whitespace-nowrap flex-shrink-0 cursor-pointer"
-                  >
-                    {isBn ? "Yi fi hɔ" : "Take out"}
-                  </button>
-                ) : (
-                  <span className="num text-xs text-ink/70 whitespace-nowrap flex-shrink-0">
-                    {b.days === 0 ? (isBn ? "ɛnnɛ" : "today") : isBn ? `nna ${tNum(b.days)}` : `${tNum(b.days)} ${b.days === 1 ? "day" : "days"}`}
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
+              ))}
+            />
+          ) : null}
+        </>
       )}
 
-      {/* All items */}
-      <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden">
-        <div className="p-3 sm:p-4 border-b border-nv-100 flex flex-col sm:flex-row sm:items-center gap-2.5">
-          <div className="relative flex-1 sm:max-w-sm">
-            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/50" />
-            <input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              type="text"
-              placeholder={isBn ? "Hwehwɛ akorae mu..." : "Search items or SKU..."}
-              className="w-full h-10 pl-10 pr-3 text-sm bg-nv-50 border border-nv-200 rounded-xl focus:bg-white"
-            />
-          </div>
-          {statusFilter !== "all" && (
-            <button
-              onClick={() => setStatusFilter("all")}
-              className="self-start sm:self-auto h-8 pl-3 pr-2 flex items-center gap-1.5 rounded-full bg-nv-100 text-xs font-semibold text-ink cursor-pointer"
-            >
-              {isBn ? STATUS_META[statusFilter].labelBn : STATUS_META[statusFilter].label}
-              <X size={13} />
-            </button>
-          )}
-        </div>
-
-        {/* Phone: one aligned row per item */}
-        <div className="sm:hidden divide-y divide-nv-100">
-          {lines.map(({ key, items }) => {
-            if (items.length === 1) return phoneRow(items[0]);
-            const g = groupFacts(items);
-            return (
-              <div key={key}>
-                <button onClick={g.toggle} aria-expanded={g.open} className="w-full px-3.5 py-3 flex items-center gap-3 text-left cursor-pointer">
-                  <ProductThumb
-                    src={items.find(p => p.image)?.image}
-                    alt={g.name}
-                    className="w-12 h-12 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
-                    sizeClass="text-2xl"
-                  />
-                  <span className="block flex-1 min-w-0">
-                    <span className="block font-bold text-sm text-ink truncate">{g.name}</span>
-                    <span className="flex items-center gap-1.5 mt-1 text-[11px] text-ink/60 min-w-0">
-                      <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${g.meta.dot}`} />
-                      <span className={`num font-semibold flex-shrink-0 ${g.meta.text}`}>
-                        {qty(g.stock)} {isBn ? "aka" : "left"}
-                      </span>
-                      <span className="flex-shrink-0">·</span>
-                      <span className="num flex-shrink-0">{g.price}</span>
-                      <span className="flex-shrink-0">·</span>
-                      <span className="truncate">{items[0].category}</span>
-                    </span>
-                  </span>
-                  <span className="flex flex-col items-end gap-1 flex-shrink-0">
-                    <span className="num text-sm font-bold text-ink">{formatTaka(Math.round(g.value))}</span>
-                    <span className="num h-7 flex items-center gap-1 text-[11px] font-semibold text-ink/70">
-                      {g.kinds}
-                      <ChevronDown size={14} className={`transition-transform ${g.open ? "rotate-180" : ""}`} />
-                    </span>
-                  </span>
-                </button>
-                {g.open ? <div className="divide-y divide-nv-100 border-t border-nv-100">{items.map(p => phoneRow(p, true))}</div> : null}
-              </div>
-            );
-          })}
-          {filtered.length === 0 && (
-            <div className="p-8 text-center text-xs text-ink/60">{isBn ? "Biribiara nni hɔ." : "No items found."}</div>
-          )}
-        </div>
-
-        <div className="hidden sm:block overflow-x-auto">
-          <table className="w-full text-left text-xs sm:text-sm">
-            <thead>
-              <tr className="bg-nv-50 border-b border-nv-200">
-                <th className="px-4 py-3 font-bold text-ink whitespace-nowrap">{isBn ? "Nnoɔma" : "Product"}</th>
-                <th className="px-4 py-3 font-bold text-ink whitespace-nowrap">{isBn ? "Nkyekyɛmu" : "Category"}</th>
-                <th className="px-4 py-3 font-bold text-ink whitespace-nowrap">{isBn ? "Akorae a Ɛwɔ Hɔ Seesei" : "Current Stock"}</th>
-                <th className="px-4 py-3 font-bold text-ink whitespace-nowrap">{isBn ? "Baako Boɔ" : "Unit Price"}</th>
-                <th className="px-4 py-3 font-bold text-ink whitespace-nowrap">{isBn ? "Nnoɔma Boɔ Nyinaa" : "Total Valuation"}</th>
-                <th className="px-4 py-3 font-bold text-ink whitespace-nowrap text-right">{isBn ? "Dwumadie" : "Action"}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-nv-100">
-              {lines.flatMap(({ key, items }) => {
-                if (items.length === 1) return [tableRow(items[0])];
-                const g = groupFacts(items);
-                return [
-                  <tr key={key} className="hover:bg-nv-50 transition-fast">
-                    <td className="px-4 py-3">
-                      <button onClick={g.toggle} aria-expanded={g.open} className="flex items-center gap-3 text-left cursor-pointer">
-                        <ProductThumb
-                          src={items.find(p => p.image)?.image}
-                          alt={g.name}
-                          className="w-11 h-11 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
-                          sizeClass="text-2xl"
+      {/* The items */}
+      <section>
+        {narrowed ? null : <h2 className={plain.section}>{isBn ? "Nnoɔma nyinaa" : "All items"}</h2>}
+        {filtered.length === 0 ? (
+          <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Biribiara nni hɔ" : "No items found"}</p>
+        ) : (
+          <>
+            <div className={`${narrowed ? "" : `${plain.list} mt-2.5`} lg:hidden`}>
+              {statusFilter === "low-stock" || statusFilter === "out-of-stock"
+                ? [...filtered].sort((a, b) => level(a) - level(b)).map(lowRow)
+                : lines.map(({ key, items }) => {
+                    if (items.length === 1) return phoneRow(items[0]);
+                    const g = groupFacts(items);
+                    return (
+                      <div key={key}>
+                        <ListRow
+                          pic={<Thumb src={items.find(p => p.image)?.image} />}
+                          name={g.name}
+                          sub={`${left(g.stock)} · ${g.price}`}
+                          value={formatTaka(Math.round(g.value))}
+                          valueSub={
+                            <>
+                              {g.kinds}
+                              {more(g.open)}
+                            </>
+                          }
+                          onClick={g.toggle}
+                          expanded={g.open}
                         />
-                        <span className="block">
-                          <span className="block font-bold text-ink">{g.name}</span>
-                          <span className="num flex items-center gap-1 text-[11px] text-ink/60">
-                            {g.kinds}
-                            <ChevronDown size={13} className={`transition-transform ${g.open ? "rotate-180" : ""}`} />
+                        {g.open ? items.map(p => phoneRow(p, true)) : null}
+                      </div>
+                    );
+                  })}
+            </div>
+
+            <table className="hidden lg:table w-full mt-1 text-sm text-ink text-left">
+              <thead>
+                <tr className="border-b border-nv-200 text-[13px] text-ink/55">
+                  <th className="py-2 font-normal">{isBn ? "Nnoɔma" : "Product"}</th>
+                  <th className="py-2 pl-3 font-normal">{isBn ? "Nkyekyɛmu" : "Category"}</th>
+                  <th className="py-2 pl-3 font-normal text-right">{isBn ? "Akorae" : "Stock"}</th>
+                  <th className="py-2 pl-3 font-normal text-right">{isBn ? "Boɔ" : "Price"}</th>
+                  <th className="py-2 pl-3 font-normal text-right">{isBn ? "Ne nyinaa" : "Value"}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {lines.flatMap(({ key, items }) => {
+                  if (items.length === 1) return [tableRow(items[0])];
+                  const g = groupFacts(items);
+                  return [
+                    <tr key={key} className="border-b border-nv-100">
+                      <td className="py-2.5 max-w-0 w-full">
+                        <button onClick={g.toggle} aria-expanded={g.open} className="w-full flex items-center gap-3 text-left cursor-pointer">
+                          <Thumb src={items.find(p => p.image)?.image} />
+                          <span className="min-w-0">
+                            <span className="block truncate">{g.name}</span>
+                            <span className={`block num ${plain.sub}`}>
+                              {g.kinds}
+                              {more(g.open)}
+                            </span>
                           </span>
-                        </span>
-                      </button>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-ink">{items[0].category}</td>
-                    <td className="px-4 py-3">
-                      <span className="num font-bold text-sm text-ink">
+                        </button>
+                      </td>
+                      <td className="py-2.5 pl-3 text-ink/55 whitespace-nowrap">{items[0].category}</td>
+                      <td className={cell}>
                         {qty(g.stock)} {items[0].unit.split("/")[0]}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 num text-ink">{g.price}</td>
-                    <td className="px-4 py-3 num font-bold text-ink">{formatTaka(g.value)}</td>
-                    <td />
-                  </tr>,
-                  ...(g.open ? items.map(p => tableRow(p, true)) : []),
-                ];
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                      </td>
+                      <td className={cell}>{g.price}</td>
+                      <td className={`${cell} font-medium`}>{formatTaka(g.value)}</td>
+                      <td />
+                    </tr>,
+                    ...(g.open ? items.map(p => tableRow(p, true)) : []),
+                  ];
+                })}
+              </tbody>
+            </table>
+          </>
+        )}
+      </section>
 
       {/* Adjust Stock Modal */}
       {selectedProduct && (
@@ -708,6 +567,6 @@ export default function Inventory({ lang, onBack }: InventoryProps) {
           setItemSheet({ start });
         }}
       />
-    </div>
+    </PlainPage>
   );
 }

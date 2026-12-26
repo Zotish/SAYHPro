@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { Search, Plus, Phone, MessageCircle, MessagesSquare, Check, ChevronRight } from "lucide-react";
+import { Plus, Phone, MessageCircle, MessagesSquare, Check } from "lucide-react";
 import { useApp, isReturn, Customer, Sale } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
 import EditDelete from "../components/EditDelete";
-import { UTabs } from "../components/PlainPage";
+import usePageSearch from "../components/PageSearch";
+import PlainPage, { Figure, Legend, UTabs, counted, plain } from "../components/PlainPage";
+import Ring from "../components/Ring";
 import PlainSheet, { Ends, Field, Hero, Stack, mainButton } from "../components/SheetKit";
 import TitleBar, { BarIcon } from "../components/TitleBar";
 import { toast } from "../components/Toast";
@@ -26,6 +28,7 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
   const isBn = lang === "bn";
 
   const [search, setSearch] = useKept("customers.search", "");
+  const { searchIcon, searchBelow, searchField } = usePageSearch({ isBn, value: search, onChange: setSearch, placeholder: isBn ? "Hwehwɛ din anaa fon nɔma" : "Search name or phone" });
   const [filter, setFilter] = useKept<"all" | "owe" | "vip">("customers.filter", "all");
   const [openId, setOpenId] = useKept<number | null>("customers.open", null);
 
@@ -34,117 +37,73 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
   const [editing, setEditing] = useState(false);
 
   const q = search.toLowerCase().replace(/\s/g, "");
-  const filtered = customers
-    .filter(c => (filter === "all" ? true : filter === "owe" ? c.due > 0 : c.status === "vip"))
+  const inTab = customers.filter(c => (filter === "all" ? true : filter === "owe" ? c.due > 0 : c.status === "vip"));
+  const filtered = inTab
     .filter(c => c.name.toLowerCase().replace(/\s/g, "").includes(q) || c.phone.replace(/\s/g, "").includes(q))
     .sort((a, b) => b.due - a.due || b.totalPurchases - a.totalPurchases);
 
   const totalDue = customers.reduce((s, c) => s + c.due, 0);
-  const totalBought = customers.reduce((s, c) => s + c.totalPurchases, 0);
   const owingCount = customers.filter(c => c.due > 0).length;
+  const groups = [
+    { title: isBn ? "Wɔde ka" : "Owe you", people: filtered.filter(c => c.due > 0) },
+    { title: isBn ? "Wɔatua" : "Paid up", people: filtered.filter(c => c.due <= 0) },
+  ].filter(g => g.people.length > 0);
 
   const open = customers.find(c => c.id === openId) || null;
 
   return (
-    <div className="p-3 sm:p-6 space-y-4 sm:space-y-5 pb-6 lg:pb-8">
+    <PlainPage wide>
       <TitleBar>
+        {searchIcon}
         <BarIcon icon={Plus} label={isBn ? "Otɔfoɔ Foforɔ" : "Add Customer"} onClick={() => setShowAdd(true)} />
       </TitleBar>
-      <div className="hidden lg:flex justify-end">
-        <button
-          onClick={() => setShowAdd(true)}
-          className="h-10 px-5 flex items-center justify-center gap-2 bg-em-700 hover:bg-em-800 active:bg-em-900 text-white rounded-xl text-sm font-bold cursor-pointer transition-colors whitespace-nowrap"
-        >
-          <Plus size={18} /> {isBn ? "Otɔfoɔ Foforɔ" : "Add Customer"}
+      {searchBelow}
+      <div className="hidden lg:flex items-center gap-3">
+        <div className="flex-1">{searchField}</div>
+        <button onClick={() => setShowAdd(true)} className={`${plain.btn} w-auto! px-5`}>
+          {isBn ? "Otɔfoɔ Foforɔ" : "Add Customer"}
         </button>
       </div>
 
-      {/* Summary */}
-      <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden">
-        <div className="grid grid-cols-2 divide-x divide-nv-100">
-          <button
-            onClick={() => setFilter(filter === "owe" ? "all" : "owe")}
-            className="p-4 sm:p-5 min-w-0 text-left flex flex-col justify-start hover:bg-nv-50 cursor-pointer"
-          >
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Ka a wobɛgye" : "Receivables"}</div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(totalDue)}</div>
-            <div className="text-xs text-ink/55 mt-1.5 whitespace-nowrap">
-              {isBn ? "Wɔde ka" : "Owing"} <span className="num font-semibold text-ink">{tNum(owingCount)}</span>
-            </div>
-          </button>
-          <div className="p-4 sm:p-5 min-w-0">
-            <div className="text-[13px] font-medium text-ink/60">{isBn ? "Wɔatɔ" : "Bought"}</div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{formatTaka(totalBought)}</div>
-            <div className="text-xs text-ink/55 mt-1.5 whitespace-nowrap">
-              {isBn ? "Atɔfoɔ" : "Customers"} <span className="num font-semibold text-ink">{tNum(customers.length)}</span>
-            </div>
-          </div>
-        </div>
-      </div>
+      <UTabs
+        fit
+        items={[
+          { id: "all", label: counted(isBn ? "Nyinaa" : "All", tNum(customers.length)) },
+          { id: "owe", label: counted(isBn ? "Wɔde ka" : "Owe you", tNum(owingCount)) },
+          { id: "vip", label: counted("VIP", tNum(customers.filter(c => c.status === "vip").length)) },
+        ]}
+        value={filter}
+        onChange={setFilter}
+      />
 
-      {/* List */}
-      <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-        <div className="border-b border-nv-100">
-          <h3 className="hidden lg:block px-4 pt-3.5 font-display font-bold text-sm text-ink">{isBn ? "Atɔfoɔ" : "Customers"}</h3>
-          <UTabs
-            fit
-            className="px-4 pt-3"
+      {q ? null : (
+        <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-1.5">
+            <Figure big label={isBn ? "Ka a wobɛgye" : "Receivables"}>
+              {formatTaka(inTab.reduce((s, c) => s + c.due, 0))}
+            </Figure>
+            <Figure label={isBn ? "Wɔatɔ" : "Bought"}>{formatTaka(inTab.reduce((s, c) => s + c.totalPurchases, 0))}</Figure>
+          </div>
+          <Legend
             items={[
-              { id: "all", label: isBn ? "Nyinaa" : "All" },
-              { id: "owe", label: isBn ? "Wɔde ka" : "Owe you" },
-              { id: "vip", label: "VIP" },
+              { label: isBn ? "Wɔatua" : "Paid", tone: "bg-em-700" },
+              { label: isBn ? "Aka" : "Owes", tone: "bg-em-200" },
             ]}
-            value={filter}
-            onChange={setFilter}
           />
-          <div className="relative m-3 sm:m-4">
-            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/45" />
-            <input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              type="text"
-              placeholder={isBn ? "Hwehwɛ din anaa fon nɔma..." : "Search name or phone"}
-              className="w-full h-10 pl-10 pr-3 text-sm bg-nv-50 border border-nv-200 rounded-xl focus:bg-white focus:border-em-600 focus:outline-hidden"
-            />
-          </div>
         </div>
+      )}
 
-        <div className="divide-y divide-nv-100">
-          {filtered.map(c => (
-            <button
-              key={c.id}
-              onClick={() => setOpenId(c.id)}
-              className="w-full px-4 py-3.5 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer"
-            >
-              <div className="w-10 h-10 rounded-full bg-white border border-nv-200 text-ink/70 flex items-center justify-center text-sm font-semibold flex-shrink-0">
-                {initialsOf(c.name)}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="font-semibold text-sm text-ink truncate">{isBn ? c.nameBn : c.name}</span>
-                  {c.status === "vip" && <span className="text-[10px] font-semibold text-ink/50 border border-nv-200 rounded px-1 flex-shrink-0">VIP</span>}
-                </div>
-                <div className="text-xs text-ink/50 truncate mt-0.5">{c.phone}</div>
-              </div>
-              <div className="text-right flex-shrink-0">
-                {c.due > 0 ? (
-                  <>
-                    <div className="num text-sm font-bold text-ink">{formatTaka(c.due)}</div>
-                    <div className="text-xs text-ink/45 mt-0.5">{isBn ? "aka" : "owes"}</div>
-                  </>
-                ) : (
-                  <>
-                    <div className="num text-sm font-semibold text-ink/70">{formatTaka(c.totalPurchases)}</div>
-                    <div className="text-xs text-ink/45 mt-0.5">{isBn ? "wɔatɔ" : "bought"}</div>
-                  </>
-                )}
-              </div>
-              <ChevronRight size={16} className="hidden sm:block text-ink/25 flex-shrink-0" />
-            </button>
-          ))}
-          {filtered.length === 0 && <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Otɔfoɔ biara nni hɔ." : "No customers here."}</div>}
-        </div>
-      </div>
+      {groups.map(g => (
+        <section key={g.title}>
+          <h2 className={plain.section}>{g.title}</h2>
+          <div className="mt-5 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-x-1 gap-y-4">
+            {g.people.map(c => (
+              <CustomerFace key={c.id} customer={c} name={isBn ? c.nameBn : c.name} amount={formatTaka(c.due || c.totalPurchases)} onClick={() => setOpenId(c.id)} />
+            ))}
+          </div>
+        </section>
+      ))}
+      {filtered.length === 0 && <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Otɔfoɔ biara nni hɔ" : "No customers here"}</p>}
 
       {/* ---------------- One customer ---------------- */}
       {open && !editing && (
@@ -184,7 +143,29 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
       )}
 
       {showAdd && <NewCustomerSheet isBn={isBn} totalDue={totalDue} owingCount={owingCount} onClose={() => setShowAdd(false)} />}
-    </div>
+    </PlainPage>
+  );
+}
+
+/** A customer as a face: of all they bought, the ring is dark for what they paid and light for what they owe. */
+function CustomerFace({ customer, name, amount, onClick }: { customer: Customer; name: string; amount: string; onClick: () => void }) {
+  return (
+    <button onClick={onClick} className="min-w-0 flex flex-col items-center text-center text-ink cursor-pointer">
+      <Ring
+        size={74}
+        stroke={6}
+        gap={0}
+        parts={[
+          { share: Math.max(0, customer.totalPurchases - customer.due), tone: "dark" },
+          { share: customer.due, tone: "light" },
+        ]}
+      >
+        <span className="text-[17px] font-medium text-ink/70">{initialsOf(customer.name)}</span>
+      </Ring>
+      <span className="mt-2 max-w-full truncate text-[13px] max-[380px]:text-xs leading-[18px]">{name}</span>
+      <span className="num text-[15px] leading-5 font-medium">{amount}</span>
+      <span className="h-4 text-xs leading-4 text-ink/50">{customer.status === "vip" ? "VIP" : ""}</span>
+    </button>
   );
 }
 
@@ -317,6 +298,7 @@ function CustomerSheet({
       }
     >
       <div className="space-y-5">
+        <div className="num mb-3 text-sm text-ink/55">{customer.phone}</div>
         <div className="flex gap-2">
           <a href={`tel:${customer.phone.replace(/\s/g, "")}`} className={action}>
             <Phone size={16} /> {isBn ? "Frɛ" : "Call"}

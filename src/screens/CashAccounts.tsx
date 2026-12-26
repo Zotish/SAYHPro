@@ -1,18 +1,19 @@
 import { useMemo, useState } from "react";
 import {
-  ArrowRightLeft, Calculator, Plus, Wallet, Smartphone, Landmark, ArrowDownLeft, ArrowUpRight, Receipt, ChevronRight, FileText, Check,
+  ArrowRightLeft, Calculator, Plus, Wallet, Smartphone, Landmark, ArrowDownLeft, FileText, Check,
   ArrowDown,
 } from "lucide-react";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
-import { useApp, isReturn, paymentLabel } from "../context/AppContext";
+import { useApp, isReturn, paymentLabel, type Sale } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import BottomSheet from "../components/BottomSheet";
-import DonutBreakdown from "../components/DonutBreakdown";
 import DrawerCounts from "../components/DrawerCounts";
 import DrawerSheet from "../components/DrawerSheet";
-import { UTabs } from "../components/PlainPage";
+import PlainPage, { BarRow, Legend, ListRow, UTabs, plain } from "../components/PlainPage";
+import RingList, { RingTotal } from "../components/RingList";
 import PlainSheet, { Bars, Field, HeroField, Row as Line, greenLink, mainButton, rawAmount } from "../components/SheetKit";
+import TapBars from "../components/TapBars";
 import TitleBar, { BarAdd } from "../components/TitleBar";
+import { shortName } from "../utils/avatar";
 import { recordTime, startOfDay } from "../utils/erpCalculations";
 import { returnMarks, returnWord } from "../utils/returns";
 
@@ -31,6 +32,9 @@ const incomeCategories = [
   { id: "Other", label: "Other", labelBn: "Foforɔ" },
 ];
 
+/** Lines of a list before the rest fold behind "See all". */
+const FIRST_LINES = 30;
+
 /** Cash drawer, mobile money wallets and bank each get their own icon. */
 const accountIcon = (id: string) => (id === "cash" ? Wallet : id === "bank" ? Landmark : Smartphone);
 
@@ -47,6 +51,7 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
   const selectedSale = sales.find(s => s.id === saleId) ?? null;
   const marks = useMemo(() => returnMarks(sales), [sales]);
   const [activeTab, setActiveTab] = useKept<"income" | "all" | "drawer">("money.tab", "income");
+  const [showAll, setShowAll] = useKept("money.all", false);
 
   // Shared form state (each sheet resets what it uses when it opens)
   const [amount, setAmount] = useState("");
@@ -58,6 +63,7 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
   const [toId, setToId] = useState(accounts[1]?.id || "bank");
 
   const amountNum = Math.max(0, Number(amount) || 0);
+  const nameOf = (a: { name: string; nameBn: string }) => (isBn ? shortName(a.nameBn) : a.name);
   const totalBalance = accounts.reduce((s, a) => s + a.balance, 0);
   const totalIn = accounts.reduce((s, a) => s + a.in, 0);
   const totalOut = accounts.reduce((s, a) => s + a.out, 0);
@@ -79,6 +85,7 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
         purchases.filter(p => within(new Date(p.date).getTime())).reduce((sum, p) => sum + (p.paidUpfront ?? p.paid), 0);
       const d = new Date(start);
       return {
+        start,
         day: i === 6 ? (isBn ? "Ɛnnɛ" : "Today") : d.toLocaleDateString("en-US", { weekday: "short" }),
         in: Math.round(moneyIn),
         out: Math.round(moneyOut),
@@ -87,6 +94,8 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
   }, [sales, expenses, purchases, isBn]);
   const weekIn = flowData.reduce((s, d) => s + d.in, 0);
   const weekOut = flowData.reduce((s, d) => s + d.out, 0);
+  const net = weekIn - weekOut;
+  const words = { in: isBn ? "Aba" : "In", out: isBn ? "Afiri" : "Out" };
 
   const openSheet = (kind: "income" | "add" | "transfer", preset?: { accountId?: string }) => {
     setAmount("");
@@ -180,8 +189,41 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
     </div>
   );
 
+  /** What a sale brought in, and under it what became of the rest. */
+  const received = (sale: Sale) => {
+    if (isReturn(sale) || marks.has(sale.id)) return { value: isReturn(sale) ? formatTaka(sale.paid) : `+${formatTaka(sale.paid)}`, under: returnWord(marks.get(sale.id), isBn) };
+    if (sale.due > 0 && sale.paid <= 0) return { value: formatTaka(sale.grandTotal), under: isBn ? "Bosea" : "On credit" };
+    return { value: `+${formatTaka(sale.paid ?? sale.grandTotal)}`, under: sale.due > 0 ? `${isBn ? "Aka" : "Due"} ${formatTaka(sale.due)}` : "" };
+  };
+  const midnight = startOfDay(new Date()).getTime();
+  const lines =
+    activeTab === "drawer"
+      ? []
+      : activeTab === "income"
+      ? sales.map(sale => {
+          const { value, under } = received(sale);
+          return (
+            <ListRow
+              key={sale.id}
+              name={sale.customer}
+              sub={[recordTime(sale) >= midnight ? "" : sale.date, sale.time, paymentLabel(sale.paymentMethod)].filter(Boolean).join(" · ")}
+              value={value}
+              valueSub={under}
+              onClick={() => setSaleId(sale.id)}
+            />
+          );
+        })
+      : transactions.map(tx => (
+          <ListRow
+            key={tx.id}
+            name={isBn ? tx.descBn || tx.desc : tx.desc}
+            sub={[accounts.find(a => a.id.toUpperCase() === String(tx.account).toUpperCase())?.name || tx.account, tx.time, tx.by].filter(Boolean).join(" · ")}
+            value={`${tx.type === "in" ? "+" : tx.type === "out" ? "−" : ""}${formatTaka(tx.amount)}`}
+          />
+        ));
+
   return (
-    <div className="p-3 sm:p-6 space-y-4 sm:space-y-5 pb-6 lg:pb-8">
+    <PlainPage wide>
       <TitleBar>
         <BarAdd
           items={[
@@ -193,200 +235,102 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
         />
       </TitleBar>
       <div className="hidden lg:flex justify-end gap-2">
-        <button
-          onClick={() => openSheet("income")}
-          className="h-10 px-4 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-        >
-          <ArrowDownLeft size={16} /> {isBn ? "Sika aba" : "Income"}
+        <button onClick={() => openSheet("income")} className={`${plain.btn} w-auto! px-5`}>
+          {isBn ? "Sika aba" : "Income"}
         </button>
-        <button
-          onClick={() => openSheet("transfer")}
-          className="h-10 px-4 rounded-xl bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-        >
-          <ArrowRightLeft size={15} /> {isBn ? "Mane" : "Transfer"}
+        <button onClick={() => openSheet("transfer")} className={plain.side}>
+          {isBn ? "Mane" : "Transfer"}
         </button>
-        <button
-          onClick={() => openSheet("add")}
-          className="h-10 px-4 rounded-xl bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-        >
-          <Plus size={16} /> {isBn ? "Hyɛ mu" : "Deposit"}
+        <button onClick={() => openSheet("add")} className={plain.side}>
+          {isBn ? "Hyɛ mu" : "Deposit"}
         </button>
         {can("drawer") && (
-          <button
-            onClick={() => setSheet("count")}
-            className="h-10 px-4 rounded-xl bg-white border border-nv-200 hover:bg-nv-50 active:bg-nv-100 text-ink text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-          >
-            <Calculator size={15} /> {isBn ? "Kan sika adaka" : "Count drawer"}
+          <button onClick={() => setSheet("count")} className={plain.side}>
+            {isBn ? "Kan sika adaka" : "Count drawer"}
           </button>
         )}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5 items-start">
-      {/* Total balance — one soft colour, no icons */}
-      <div className="rounded-2xl bg-em-50 border border-em-100 text-ink px-4 py-4 sm:px-5 sm:py-5">
-        <div className="text-[13px] font-medium text-ink/60">{isBn ? "Sika nyinaa" : "Balance"}</div>
-        <div className="num text-xl sm:text-2xl font-medium tracking-tight mt-0.5">{formatTaka(totalBalance)}</div>
-        <div className="grid grid-cols-2 mt-3.5 pt-3 border-t border-em-200/70">
-          <div>
-            <div className="text-[11px] text-ink/50">{isBn ? "Aba mu" : "Money in"}</div>
-            <div className="num text-sm font-semibold mt-0.5">{formatTaka(totalIn)}</div>
-          </div>
-          <div className="pl-4 border-l border-em-200/70">
-            <div className="text-[11px] text-ink/50">{isBn ? "Afiri mu" : "Money out"}</div>
-            <div className="num text-sm font-semibold mt-0.5">{formatTaka(totalOut)}</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Where the money sits */}
-      <div className="bg-white rounded-2xl border border-nv-200">
-        <div className="flex items-baseline justify-between px-4 sm:px-5 pt-4 pb-1">
-          <h3 className="font-display font-bold text-ink text-sm">{isBn ? "Akawnt" : "Accounts"}</h3>
-          <span className="text-xs text-ink/45">{tNum(accounts.length)}</span>
-        </div>
-        <div className="px-4 sm:px-5 pt-2 pb-3">
-          <DonutBreakdown
-            items={accounts.map(a => ({ name: isBn ? a.nameBn : a.name, value: a.balance }))}
-            order={accounts.map(a => (isBn ? a.nameBn : a.name))}
-            centerLabel={isBn ? "Nyinaa" : "Total"}
-            centerValue={formatTaka(totalBalance)}
-            format={v => formatTaka(v)}
+      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:gap-x-10 lg:items-start">
+        {/* Where the money sits. Tap an account to put money in it */}
+        <div className="min-w-0 flex flex-col gap-5">
+          <RingList
+            size={124}
+            items={accounts.map(a => ({ name: nameOf(a), value: a.balance }))}
+            order={accounts.map(nameOf)}
+            format={formatTaka}
+            otherLabel={isBn ? "Afoforɔ" : "Other"}
             showZero
             onSelect={name => {
-              const acc = accounts.find(a => (isBn ? a.nameBn : a.name) === name);
+              const acc = accounts.find(a => nameOf(a) === name);
               if (acc) openSheet("add", { accountId: acc.id });
             }}
-            emptyText={isBn ? "Sika biara nni akawnt mu" : "No money in your accounts yet"}
+          >
+            <RingTotal label={isBn ? "Sika nyinaa" : "Balance"}>{formatTaka(totalBalance)}</RingTotal>
+          </RingList>
+          <div className="flex flex-col gap-3">
+            <BarRow label={isBn ? "Aba mu" : "Money in"} value={formatTaka(totalIn)} share={(totalIn / Math.max(1, totalIn, totalOut)) * 100} />
+            <BarRow label={isBn ? "Afiri mu" : "Money out"} value={formatTaka(totalOut)} share={(totalOut / Math.max(1, totalIn, totalOut)) * 100} light />
+          </div>
+        </div>
+
+        {/* The last 7 days, real figures */}
+        <div className="min-w-0 flex flex-col gap-2.5">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className={`num ${plain.label}`}>{isBn ? "Nna 7 sika akɔneaba" : "Cash flow · 7 days"}</h2>
+            <span className={`num text-[15px] font-medium ${net >= 0 ? "text-em-700" : "text-ink"}`}>
+              {net > 0 ? "+" : net < 0 ? "−" : ""}
+              {formatTaka(Math.abs(net))}
+            </span>
+          </div>
+          <TapBars
+            height={104}
+            tones={["bg-em-700", "bg-em-300"]}
+            bars={flowData.map((d, i) => ({
+              key: d.start,
+              tick: d.day,
+              name: d.day,
+              amount: `${words.in} ${formatTaka(d.in)} · ${words.out} ${formatTaka(d.out)}`,
+              values: [d.in, d.out],
+              now: i === flowData.length - 1,
+            }))}
           />
-        </div>
-      </div>
-
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
-        {/* Cash flow chart — last 7 days, real figures */}
-        <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs p-4 sm:p-5 min-w-0">
-          <div className="flex items-start justify-between gap-3 mb-3">
-            <div>
-              <h3 className="font-display font-bold text-ink text-sm">{isBn ? "Nna 7 sika akɔneaba" : "Cash flow · 7 days"}</h3>
-              <div className="text-xs text-ink/55 mt-0.5">
-                {isBn ? "Ɛkaa" : "Net"}{" "}
-                <span className={`num font-semibold ${weekIn - weekOut >= 0 ? "text-em-700" : "text-ink"}`}>
-                  {weekIn - weekOut >= 0 ? "+" : "−"}
-                  {formatTaka(Math.abs(weekIn - weekOut))}
-                </span>
-              </div>
-            </div>
-            <div className="flex flex-col items-end gap-1 text-[11px] text-ink/60">
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-em-600" /> {isBn ? "Aba" : "In"} <span className="num font-semibold text-ink">{formatTaka(weekIn)}</span>
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm bg-red-300" /> {isBn ? "Afiri" : "Out"} <span className="num font-semibold text-ink">{formatTaka(weekOut)}</span>
-              </span>
-            </div>
-          </div>
-          <div className="h-48">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={flowData} barGap={2} margin={{ top: 4, right: 0, left: -18, bottom: 0 }}>
-                <CartesianGrid vertical={false} stroke="#EEF2F6" />
-                <XAxis dataKey="day" tick={{ fontSize: 10, fill: "#94A3B8" }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 10, fill: "#94A3B8" }} tickFormatter={v => (v >= 1000 ? `${Number((v / 1000).toFixed(1))}k` : String(v))} axisLine={false} tickLine={false} />
-                <Tooltip cursor={{ fill: "#F1F5F9" }} formatter={(v: any, n: any) => [formatTaka(Number(v)), n === "in" ? "In" : "Out"]} />
-                <Bar dataKey="in" fill="#16A34A" radius={[4, 4, 0, 0]} maxBarSize={16} />
-                <Bar dataKey="out" fill="#FCA5A5" radius={[4, 4, 0, 0]} maxBarSize={16} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Income & ledger */}
-        <div className="lg:col-span-2 bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden min-w-0">
-          <h3 className="hidden lg:block px-4 pt-3.5 font-display font-bold text-sm text-ink">{isBn ? "Sika kyerɛw" : "Money register"}</h3>
-          <UTabs
-            fit
-            className="px-4 pt-3"
+          <Legend
             items={[
-              { id: "income", label: isBn ? "Sika aba" : "Income" },
-              { id: "all", label: isBn ? "Nhoma" : "Ledger" },
-              { id: "drawer", label: isBn ? "Sika adaka" : "Drawer" },
+              { label: words.in, tone: "bg-em-700", value: formatTaka(weekIn) },
+              { label: words.out, tone: "bg-em-300", value: formatTaka(weekOut) },
             ]}
-            value={activeTab}
-            onChange={setActiveTab}
           />
-
-          <div className="divide-y divide-nv-100 overflow-y-auto max-h-[440px]">
-            {activeTab === "drawer" ? (
-              <DrawerCounts isBn={isBn} onCount={() => setSheet("count")} />
-            ) : activeTab === "income" ? (
-              sales.length === 0 ? (
-                <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Sika kyerɛw biara nni hɔ" : "No income yet"}</div>
-              ) : (
-                sales.map(sale => (
-                  <button
-                    key={sale.id}
-                    onClick={() => setSaleId(sale.id)}
-                    className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 active:bg-nv-50 cursor-pointer"
-                  >
-                    <div className="w-10 h-10 rounded-full bg-white border border-nv-200 text-ink/60 flex items-center justify-center flex-shrink-0">
-                      <Receipt size={17} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-semibold text-ink truncate">{sale.customer}</div>
-                      <div className="text-xs text-ink/50 truncate mt-0.5">
-                        {sale.date} · {sale.time} · {paymentLabel(sale.paymentMethod)}
-                      </div>
-                    </div>
-                    <div className="text-right flex-shrink-0">
-                      {isReturn(sale) || marks.has(sale.id) ? (
-                        <>
-                          <div className={`num text-sm font-bold ${isReturn(sale) ? "text-ink" : marks.get(sale.id) === "all" ? "text-ink/45" : "text-em-700"}`}>{isReturn(sale) ? formatTaka(sale.paid) : `+${formatTaka(sale.paid)}`}</div>
-                          <div className="text-[11px] font-semibold text-ink">{returnWord(marks.get(sale.id), isBn)}</div>
-                        </>
-                      ) : sale.due > 0 && sale.paid <= 0 ? (
-                        <>
-                          <div className="num text-sm font-bold text-ink/45">{formatTaka(sale.grandTotal)}</div>
-                          <div className="text-[11px] font-semibold text-ink">{isBn ? "Bosea" : "On credit"}</div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="num text-sm font-bold text-em-700">+{formatTaka(sale.paid ?? sale.grandTotal)}</div>
-                          {sale.due > 0 && <div className="num text-[11px] font-semibold text-ink">{isBn ? "Aka" : "Due"} {formatTaka(sale.due)}</div>}
-                        </>
-                      )}
-                    </div>
-                    <ChevronRight size={15} className="hidden sm:block text-ink/40 flex-shrink-0" />
-                  </button>
-                ))
-              )
-            ) : transactions.length === 0 ? (
-              <div className="p-10 text-center text-sm text-ink/55">{isBn ? "Biribiara nni hɔ" : "No entries yet"}</div>
-            ) : (
-              transactions.map(tx => {
-                const Icon = tx.type === "in" ? ArrowDownLeft : tx.type === "out" ? ArrowUpRight : ArrowRightLeft;
-                const tone = "bg-white border border-nv-200 text-ink/60";
-                return (
-                  <div key={tx.id} className="px-4 py-3 flex items-center gap-3">
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${tone}`}>
-                      <Icon size={17} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-semibold text-ink truncate">{isBn ? tx.descBn || tx.desc : tx.desc}</div>
-                      <div className="text-xs text-ink/50 truncate mt-0.5">
-                        {accounts.find(a => a.id.toUpperCase() === String(tx.account).toUpperCase())?.name || tx.account} · {tx.time}
-                        {tx.by ? ` · ${tx.by}` : ""}
-                      </div>
-                    </div>
-                    <div className={`num text-sm font-bold flex-shrink-0 ${tx.type === "in" ? "text-em-700" : tx.type === "out" ? "text-ink" : "text-ink/70"}`}>
-                      {tx.type === "in" ? "+" : tx.type === "out" ? "−" : ""}
-                      {formatTaka(tx.amount)}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
         </div>
+      </div>
+
+      <div>
+        <UTabs
+          fit
+          items={[
+            { id: "income", label: isBn ? "Sika aba" : "Income" },
+            { id: "all", label: isBn ? "Nhoma" : "Ledger" },
+            { id: "drawer", label: isBn ? "Sika adaka" : "Drawer" },
+          ]}
+          value={activeTab}
+          onChange={setActiveTab}
+        />
+        {activeTab === "drawer" ? (
+          <DrawerCounts isBn={isBn} onCount={() => setSheet("count")} />
+        ) : lines.length === 0 ? (
+          <p className="py-8 text-center text-sm text-ink/55">
+            {activeTab === "income" ? (isBn ? "Sika kyerɛw biara nni hɔ" : "No income yet") : isBn ? "Biribiara nni hɔ" : "No entries yet"}
+          </p>
+        ) : (
+          <>
+            {showAll ? lines : lines.slice(0, FIRST_LINES)}
+            {!showAll && lines.length > FIRST_LINES && (
+              <button onClick={() => setShowAll(true)} className={`${plain.link} block py-3`}>
+                {isBn ? "Hwɛ nyinaa" : "See all"} <span className="num">{tNum(lines.length)}</span>
+              </button>
+            )}
+          </>
+        )}
       </div>
 
       {sheet === "income" && <MoneyInSheet isBn={isBn} onClose={() => setSheet(null)} />}
@@ -545,7 +489,7 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
           </div>
         )}
       </BottomSheet>
-    </div>
+    </PlainPage>
   );
 }
 

@@ -1,13 +1,13 @@
 import { useState } from "react";
-import { ChevronRight } from "lucide-react";
-import { BarChart, Bar, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { useApp, cleanProductName, isReturn, paymentLabel } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import PeriodTabs, { type PeriodChoice } from "../components/PeriodTabs";
 import { periodRange } from "../components/PeriodSheet";
 import { daysInRange, rangeText } from "../components/DateRangeCalendar";
 import BottomSheet from "../components/BottomSheet";
-import DonutBreakdown from "../components/DonutBreakdown";
+import PlainPage, { Figure, ListRow, Thumb, plain } from "../components/PlainPage";
+import RingList, { RingTotal } from "../components/RingList";
+import TapBars from "../components/TapBars";
 import { inRange, recordTime, startOfDay, lastDaysRange, isNonOperationalExpense, itemMatchesProduct, DateRange, saleCost as bookedCost, saleVat } from "../utils/erpCalculations";
 import { otherProfitItems } from "../utils/financialStatements";
 import { useBooks } from "../context/useBooks";
@@ -20,6 +20,8 @@ interface BusinessAnalyticsProps {
 
 const TWI_DAYS = ["Kwa", "Dwo", "Bena", "Wuku", "Yaw", "Fi", "Mem"];
 const DAY = 24 * 60 * 60 * 1000;
+/** Every way to pay, in a fixed order, so that each keeps its own colour in the ring. */
+const PAY_ORDER = ["card", "due", "cash", "bkash", "rocket", "nagad"];
 
 /**
  * Sales & profit for a chosen period — every number comes from recorded sales
@@ -46,7 +48,7 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
 
   const income = periodSales.reduce((sum, s) => sum + s.grandTotal, 0);
   const prevIncome = prevSales.reduce((sum, s) => sum + s.grandTotal, 0);
-  const change = prevIncome > 0 ? ((income - prevIncome) / prevIncome) * 100 : null;
+  const change = prevIncome > 0 ? Math.round(((income - prevIncome) / prevIncome) * 100) : null;
   const stockCost = periodSales.reduce((sum, s) => sum + saleCost(s), 0);
   // VAT inside the totals is collected for GRA, so it is not profit
   const vatInSales = periodSales.reduce((sum, s) => sum + saleVat(s), 0);
@@ -70,30 +72,35 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
   const bucket = weekly ? 7 * DAY : DAY;
   const bars = weekly ? Math.ceil(days / 7) : custom && days > 1 ? days : Math.max(7, days);
   const lastStart = range.end - bucket;
+  // With many bars only some have a word under them, counted back from the last
+  const step = Math.ceil(bars / 7);
   const chartData = Array.from({ length: bars }, (_, idx) => {
     const from = lastStart - (bars - 1 - idx) * bucket;
     const end = from + bucket;
     // The first week of picked days can be a short one
     const start = weekly ? Math.max(from, range.start) : from;
     const d = new Date(start);
-    const isToday = start === todayStart;
-    const label = weekly
+    const today = !weekly && start === todayStart;
+    const weekday = isBn ? TWI_DAYS[d.getDay()] : d.toLocaleDateString("en-US", { weekday: "short" });
+    const word = today
+      ? isBn ? "Ɛnnɛ" : "Today"
+      : weekly
       ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })
       : bars === 7
-        ? isToday
-          ? isBn ? "Ɛnnɛ" : "Today"
-          : isBn ? TWI_DAYS[d.getDay()] : d.toLocaleDateString("en-US", { weekday: "short" })
-        : String(d.getDate());
+      ? weekday
+      : String(d.getDate());
+    const amount = Math.round(sales.filter(s => inRange(recordTime(s), { start, end })).reduce((sum, s) => sum + s.grandTotal, 0));
     return {
       key: start,
-      label,
-      sales: Math.round(
-        sales.filter(s => inRange(recordTime(s), { start, end })).reduce((sum, s) => sum + s.grandTotal, 0)
-      ),
-      // The dark bar: the one with today in it, or the one day that was picked
-      isLast: idx === bars - 1 && (end > todayStart || days === 1),
+      tick: (bars - 1 - idx) % step === 0 ? word : "",
+      name: today ? word : weekly ? rangeText(start, end - DAY) : `${weekday}, ${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`,
+      amount: formatTaka(amount),
+      values: [amount],
+      now: today,
     };
   });
+  // The dark bar: the one with today in it, or the one day that was picked
+  const dark = range.end > todayStart || days === 1 ? bars - 1 : undefined;
 
   const productStats = products
     .map(p => {
@@ -106,13 +113,13 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
           revenue += i.price * i.qty;
         })
       );
-      return { id: p.id, name: p.name, nameBn: p.nameBn, category: p.category, qty, revenue };
+      return { id: p.id, name: p.name, nameBn: p.nameBn, image: p.image, category: p.category, qty, revenue };
     })
     .filter(p => p.qty > 0)
     .sort((a, b) => b.revenue - a.revenue);
 
   const itemRevenue = productStats.reduce((sum, p) => sum + p.revenue, 0);
-  const pct = (v: number, of = itemRevenue) => (of > 0 ? Math.round((v / of) * 100) : 0);
+  const pct = (v: number) => (itemRevenue > 0 ? Math.round((v / itemRevenue) * 100) : 0);
   const topProducts = productStats.slice(0, 5);
   const categories = Array.from(
     productStats.reduce((m, p) => m.set(p.category, (m.get(p.category) || 0) + p.revenue), new Map<string, number>())
@@ -132,33 +139,21 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
   )
     .filter(([, v]) => v > 0)
     .sort((a, b) => b[1] - a[1]);
+  const payName = (method: string) => (method === "due" ? (isBn ? "Ɛka" : "On credit") : paymentLabel(method));
 
-  const shortMoney = (v: number) => (v >= 1000 ? `${Number((v / 1000).toFixed(1))}k` : String(v));
   const money = (v: number) => formatTaka(Math.round(v));
   const productName = (p: { name: string; nameBn?: string }) => (isBn ? p.nameBn || cleanProductName(p.name) : cleanProductName(p.name));
-  const empty = (
-    <div className="px-4 py-8 text-center text-sm text-ink/55">{isBn ? "Tɔn biara nni bere yi mu" : "No sales in this period"}</div>
-  );
-  const cardHead = (title: string, right?: React.ReactNode) => (
-    <div className="px-4 py-3 border-b border-nv-100 flex items-center justify-between gap-3">
-      <h3 className="font-display font-bold text-sm text-ink">{title}</h3>
-      {right}
-    </div>
-  );
-  const productRow = (p: (typeof productStats)[number], idx: number) => (
-    <div key={p.id} className="px-4 py-3 flex items-center gap-3">
-      <span className="num w-5 text-xs font-semibold text-ink/40 flex-shrink-0">{tNum(idx + 1)}</span>
-      <div className="flex-1 min-w-0">
-        <div className="text-sm font-semibold text-ink truncate">{productName(p)}</div>
-        <div className="text-xs text-ink/50">
-          {isBn ? "Atɔn" : "Sold"} <span className="num">{tNum(Math.round(p.qty * 10) / 10)}</span>
-        </div>
-      </div>
-      <div className="text-right flex-shrink-0">
-        <div className="num text-sm font-bold text-ink">{money(p.revenue)}</div>
-        <div className="num text-xs text-ink/45">{tNum(pct(p.revenue))}%</div>
-      </div>
-    </div>
+  const productRow = (p: (typeof productStats)[number]) => {
+    const qty = tNum(Math.round(p.qty * 10) / 10);
+    return <ListRow key={p.id} tight pic={<Thumb src={p.image} />} name={productName(p)} sub={isBn ? `Atɔn ${qty}` : `${qty} sold`} value={money(p.revenue)} valueSub={`${tNum(pct(p.revenue))}%`} />;
+  };
+  const ring = (title: string, items: Array<{ name: string; value: number }>, order: string[]) => (
+    <section className="min-w-0">
+      <h2 className={`${plain.label} mb-3`}>{title}</h2>
+      <RingList size={120} items={items} order={order} format={money} otherLabel={isBn ? "Afoforɔ" : "Other"}>
+        <RingTotal>{money(items.reduce((sum, i) => sum + i.value, 0))}</RingTotal>
+      </RingList>
+    </section>
   );
   const plLine = (label: string, value: number, opts: { minus?: boolean; total?: boolean; hint?: string } = {}) => (
     <div className={`flex items-center justify-between gap-3 py-3 ${opts.total ? "" : "border-b border-nv-100"}`}>
@@ -178,8 +173,7 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
   );
 
   return (
-    <div className="max-w-4xl mx-auto p-3 sm:p-5 space-y-4 pb-6 lg:pb-8">
-      {/* Period */}
+    <PlainPage wide>
       <PeriodTabs
         lang={lang}
         value={period}
@@ -191,147 +185,63 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
         ]}
       />
 
-      {/* Summary */}
-      <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden">
-        <div className="grid grid-cols-3 divide-x divide-nv-100">
-          <div className="p-3.5 sm:p-5 min-w-0">
-            <div className="text-[13px] font-medium text-ink/60 truncate">{isBn ? "Tɔn" : "Sales"}</div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{money(income)}</div>
-            <div className="text-xs text-ink/55 mt-1.5 truncate">
-              {isBn ? "Nsakraeɛ" : "Change"}{" "}
-              {change === null ? (
-                <span className="text-ink/40">—</span>
-              ) : (
-                <span className={`num font-semibold ${change >= 0 ? "text-em-700" : "text-ink"}`}>
-                  {change >= 0 ? "+" : "−"}
-                  {tNum(Math.abs(change).toFixed(0))}%
+      <div className="flex flex-col gap-3">
+        <Figure
+          big
+          label={
+            <>
+              {isBn ? "Tɔn" : "Sales"}
+              {custom ? <span className="num"> · {rangeText(custom.from, custom.to)}</span> : null}
+              {/* Against the same number of days before */}
+              {change === null ? null : (
+                <span className={`num ml-1.5 ${change > 0 ? "text-em-700" : ""}`}>
+                  {change > 0 ? "+" : change < 0 ? "−" : ""}
+                  {tNum(Math.abs(change))}%
                 </span>
               )}
-            </div>
-          </div>
-          <button onClick={() => setSheet("profit")} className="p-3.5 sm:p-5 min-w-0 text-left flex flex-col justify-start hover:bg-nv-50 cursor-pointer">
-            <div className="text-[13px] font-medium text-ink/60 flex items-center gap-0.5">
-              <span className="truncate">{isBn ? "Mfasoɔ" : "Profit"}</span>
-              <ChevronRight size={14} className="text-ink/40 flex-shrink-0" />
-            </div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">
-              {profit < 0 ? "−" : ""}
-              {money(Math.abs(profit))}
-            </div>
-            <div className="text-xs text-ink/55 mt-1.5 truncate">
-              {isBn ? "Mfasoɔ %" : "Margin"} <span className="num font-semibold text-ink">{tNum(margin.toFixed(0))}%</span>
-            </div>
-          </button>
-          <div className="p-3.5 sm:p-5 min-w-0">
-            <div className="text-[13px] font-medium text-ink/60 truncate">{isBn ? "Ntɔdeɛ" : "Orders"}</div>
-            <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{tNum(saleCount)}</div>
-            <div className="text-xs text-ink/55 mt-1.5 truncate">
-              {isBn ? "Biara" : "Avg"} <span className="num font-semibold text-ink">{money(avgSale)}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Sales chart */}
-      <div className="bg-white rounded-2xl border border-nv-200 p-4 sm:p-5">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="font-display font-bold text-sm text-ink">
-            {weekly ? (isBn ? "Dapɛn biara tɔn" : "Weekly sales") : isBn ? "Da biara tɔn" : "Daily sales"}
-          </h3>
-          <span className="text-xs text-ink/50">
-            {custom
-              ? rangeText(chartData[0].key, range.end - DAY)
-              : isBn ? `Nna ${bars} a atwam` : `Last ${bars} days`}
-          </span>
-        </div>
-        <div className="h-44 sm:h-52 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData} margin={{ top: 4, right: 0, left: -18, bottom: 0 }}>
-              <XAxis
-                dataKey="label"
-                tick={{ fontSize: 10, fill: "#64748B" }}
-                axisLine={false}
-                tickLine={false}
-                interval={bars <= 7 ? 0 : weekly ? Math.ceil(bars / 7) - 1 : Math.ceil(bars / 8) - 1}
-              />
-              <YAxis tick={{ fontSize: 10, fill: "#94A3B8" }} tickFormatter={shortMoney} axisLine={false} tickLine={false} />
-              <Tooltip
-                cursor={{ fill: "#F1F5F9" }}
-                formatter={(v: any) => [formatTaka(Number(v)), isBn ? "Tɔn" : "Sales"]}
-                contentStyle={{ borderRadius: 10, border: "1px solid #E2E8F0", fontSize: 12 }}
-              />
-              <Bar dataKey="sales" radius={[4, 4, 0, 0]} maxBarSize={28}>
-                {chartData.map(d => (
-                  <Cell key={d.key} fill={d.isLast ? "#15803D" : "#86EFAC"} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-2 items-start">
-        {/* Best sellers */}
-        <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-          {cardHead(isBn ? "Nneɛma a ɛtɔn pa ara" : "Best sellers", <span className="text-xs text-ink/50">{isBn ? "Sika a aba" : "By sales"}</span>)}
-          {topProducts.length === 0 ? (
-            empty
-          ) : (
-            <>
-              <div className="divide-y divide-nv-100">{topProducts.map(productRow)}</div>
-              {productStats.length > topProducts.length && (
-                <button
-                  onClick={() => setSheet("items")}
-                  className="w-full px-4 py-2.5 border-t border-nv-100 text-xs font-semibold text-em-700 hover:bg-nv-50 cursor-pointer"
-                >
-                  {isBn ? `Hwɛ ne nyinaa (${tNum(productStats.length)})` : `See all ${tNum(productStats.length)} items`}
-                </button>
-              )}
             </>
-          )}
-        </div>
-
-        {/* Categories */}
-        <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-          {cardHead(isBn ? "Akuo" : "Categories", <span className="text-xs text-ink/50">{isBn ? "Tɔn mu kyɛfa" : "Share of sales"}</span>)}
-          {categories.length === 0 ? (
-            empty
-          ) : (
-            <div className="px-4 py-4">
-              <DonutBreakdown
-                items={categories.map(([name, rev]) => ({ name, value: rev }))}
-                order={categoryOrder}
-                centerLabel={isBn ? "Tɔn" : "Sales"}
-                centerValue={money(categories.reduce((s, [, rev]) => s + rev, 0))}
-                format={v => money(v)}
-                otherLabel={isBn ? "Afoforɔ" : "Other"}
-              />
-            </div>
-          )}
-        </div>
-
-        {/* How customers paid */}
-        <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-          {cardHead(isBn ? "Sɛdeɛ wɔtuaa ka" : "How customers paid")}
-          {payments.length === 0 ? (
-            empty
-          ) : (
-            <div className="divide-y divide-nv-100">
-              {payments.map(([method, amount]) => (
-                <div key={method} className="px-4 py-3 flex items-center justify-between gap-3">
-                  <span className="text-sm font-medium text-ink truncate">
-                    {method === "due" ? (isBn ? "Ɛka (wɔntuaa ɛ)" : "On credit (not paid yet)") : paymentLabel(method)}
-                  </span>
-                  <span className="num text-sm flex-shrink-0">
-                    <span className={`font-semibold ${method === "due" ? "text-ink" : "text-ink"}`}>{money(amount)}</span>
-                    <span className="text-xs text-ink/45"> · {tNum(pct(amount, income))}%</span>
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+          }
+        >
+          {money(income)}
+        </Figure>
+        <TapBars key={custom ? `${custom.from}-${custom.to}` : days} height={112} bars={chartData} dark={dark} />
       </div>
+
+      <div className={plain.list}>
+        <ListRow
+          tight
+          name={isBn ? "Mfasoɔ" : "Profit"}
+          sub={`${isBn ? "" : "Margin "}${tNum(Math.round(margin))}%`}
+          value={`${profit < 0 ? "−" : ""}${money(Math.abs(profit))}`}
+          onClick={() => setSheet("profit")}
+          leads
+        />
+        <ListRow tight name={isBn ? "Ntɔdeɛ" : "Orders"} sub={`${isBn ? "Biara" : "Average"} ${money(avgSale)}`} value={tNum(saleCount)} action={<span className="w-4" />} />
+      </div>
+
+      {productStats.length === 0 && payments.length === 0 ? (
+        <p className="py-6 text-center text-sm text-ink/55">{isBn ? "Tɔn biara nni bere yi mu" : "No sales in this period"}</p>
+      ) : (
+        <>
+          <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:gap-x-10 lg:items-start">
+            {categories.length > 0 && ring(isBn ? "Akuo" : "Categories", categories.map(([name, value]) => ({ name, value })), categoryOrder)}
+            {payments.length > 0 && ring(isBn ? "Sɛdeɛ wɔtuaa ka" : "How customers paid", payments.map(([method, value]) => ({ name: payName(method), value })), PAY_ORDER.map(payName))}
+          </div>
+          {topProducts.length > 0 && (
+            <section>
+              <div className={plain.section}>
+                <h2>{isBn ? "Nneɛma a ɛtɔn pa ara" : "Best sellers"}</h2>
+                {productStats.length > topProducts.length && (
+                  <button onClick={() => setSheet("items")} className={plain.link}>
+                    {isBn ? "Hwɛ nyinaa" : "See all"} <span className="num">{tNum(productStats.length)}</span>
+                  </button>
+                )}
+              </div>
+              <div className={`${plain.list} mt-2.5`}>{topProducts.map(productRow)}</div>
+            </section>
+          )}
+        </>
+      )}
 
       {/* Profit breakdown */}
       <BottomSheet
@@ -384,8 +294,8 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
         onClose={() => setSheet(null)}
         title={isBn ? "Nneɛma a atɔn" : "Items sold"}
       >
-        <div className="-mx-4 sm:-mx-5 divide-y divide-nv-100">{productStats.map(productRow)}</div>
+        <div className="-my-2.5">{productStats.map(productRow)}</div>
       </BottomSheet>
-    </div>
+    </PlainPage>
   );
 }

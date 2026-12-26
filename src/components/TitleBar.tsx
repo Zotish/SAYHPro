@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, Plus, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, Plus, type LucideIcon } from "lucide-react";
 import { daysText } from "./CustomPeriodSheet";
 import DropMenu, { menuLine } from "./DropMenu";
 import type { Period } from "./PeriodSheet";
@@ -18,11 +18,12 @@ interface BarAction {
   onClick: () => void;
 }
 
-export function BarIcon({ icon: Icon, label, onClick, disabled }: BarAction & { disabled?: boolean }) {
+export function BarIcon({ icon: Icon, label, onClick, disabled, pressed }: BarAction & { disabled?: boolean; pressed?: boolean }) {
   return (
     <button
       onClick={onClick}
       disabled={disabled}
+      aria-pressed={pressed}
       aria-label={label}
       title={label}
       className="w-10 h-10 rounded-full flex items-center justify-center text-ink hover:bg-nv-100 active:bg-nv-100 cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
@@ -43,6 +44,51 @@ export function BarPeriod({ period, isBn, onClick }: { period: Period; isBn: boo
       <span className="num">{daysText(period, isBn)}</span>
       <ChevronDown size={16} />
     </button>
+  );
+}
+
+interface BarChoiceProps<T extends string> {
+  /** What is being chosen, in words. */
+  label: string;
+  items: Array<{ id: T; label: string }>;
+  value: T;
+  onChange: (id: T) => void;
+  /** The button's size and corners where it stands outside the title bar. */
+  shape?: string;
+}
+
+/** One of a few, by the name of the one that is on: "All types". It opens the list of them. */
+export function BarChoice<T extends string>({ label, items, value, onChange, shape = "h-10 px-1.5 rounded-lg" }: BarChoiceProps<T>) {
+  const on = items.find(it => it.id === value)?.label ?? "";
+  return (
+    <DropMenu
+      label={`${label}: ${on}`}
+      shape={shape}
+      icon={
+        <span className="flex items-center gap-[3px] text-sm text-ink/60">
+          <span className="max-w-32 truncate">{on}</span>
+          <ChevronDown size={16} className="flex-shrink-0" />
+        </span>
+      }
+    >
+      {close =>
+        items.map(it => (
+          <button
+            key={it.id}
+            role="menuitemradio"
+            aria-checked={it.id === value}
+            onClick={() => {
+              close();
+              onChange(it.id);
+            }}
+            className={menuLine}
+          >
+            <span className="flex-1 min-w-0 truncate">{it.label}</span>
+            {it.id === value ? <Check size={18} strokeWidth={2} className="text-em-700 flex-shrink-0" /> : null}
+          </button>
+        ))
+      }
+    </DropMenu>
   );
 }
 

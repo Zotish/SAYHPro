@@ -21,9 +21,7 @@ interface PeriodTabsProps {
 
 /**
  * The home screen's Today / Week / Month / Custom row, shared so every period
- * picker in the app looks and behaves the same way. It goes first on a page
- * padded with `p-3 sm:p-5`: on a phone it is white up to the header and its
- * line reaches both edges of the screen, as on the home screen.
+ * picker in the app looks and behaves the same way.
  */
 export default function PeriodTabs({ lang, options, value, onChange }: PeriodTabsProps) {
   const isBn = lang === "bn";
@@ -36,7 +34,6 @@ export default function PeriodTabs({ lang, options, value, onChange }: PeriodTab
     <div>
       <UTabs
         fit
-        className="-mx-3 -mt-3 px-4 pt-3 bg-white sm:-mx-5 sm:-mt-5 sm:px-5 sm:pt-5 md:mx-0 md:mt-0 md:px-0 md:pt-0 md:bg-transparent"
         items={[
           ...options.map(o => ({ id: String(o.days), label: isBn ? o.labelBn : o.label })),
           { id: "custom", label: custom ? daysText(custom, isBn) : isBn ? "Pɔtee" : "Custom" },

@@ -1,17 +1,11 @@
-import { useMemo, useState } from "react";
-import { ChevronRight, Check } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import { Check, Wallet } from "lucide-react";
 import { useApp, cleanProductName, MonitoringRule } from "../context/AppContext";
 import { useKept } from "../context/Trail";
-import ProductThumb from "../components/ProductThumb";
 import BottomSheet from "../components/BottomSheet";
-import {
-  inRange,
-  recordTime,
-  startOfDay,
-  monthRange,
-  
-  summarizeNonOperationalExpenses,
-} from "../utils/erpCalculations";
+import PlainPage, { Figure, ListRow, Thumb, UTabs, counted, plain } from "../components/PlainPage";
+import { initialsOf } from "../utils/avatar";
+import { inRange, recordTime, startOfDay, monthRange, summarizeNonOperationalExpenses } from "../utils/erpCalculations";
 
 interface MonitoringAlertsProps {
   lang: "en" | "bn";
@@ -20,31 +14,11 @@ interface MonitoringAlertsProps {
 }
 
 /** The checks this screen can actually run against the shop's own data. */
-const CHECKS: Record<MonitoringRule["type"], { en: string; bn: string; hintEn: string; hintBn: string }> = {
-  low_stock: {
-    en: "Low stock",
-    bn: "Nneɛma a ɛreyɛ asa",
-    hintEn: "Items at or below their minimum",
-    hintBn: "Nneɛma a aka wɔ fam",
-  },
-  high_due: {
-    en: "Big customer debts",
-    bn: "Aka akɛseɛ",
-    hintEn: "Customers owing more than the limit",
-    hintBn: "Adetɔfoɔ a wɔka boro",
-  },
-  cash_discrepancy: {
-    en: "Money warnings",
-    bn: "Sika ho kɔkɔbɔ",
-    hintEn: "Account below zero or personal spending over limit",
-    hintBn: "Akontaa a ɛkɔ fam anaa ankasa sika a ɛboro so",
-  },
-  daily_profit_sms: {
-    en: "Today's summary",
-    bn: "Ɛnnɛ nsɛm tiawa",
-    hintEn: "Sales and profit so far today",
-    hintBn: "Ɛnnɛ tɔn ne mfasoɔ",
-  },
+const CHECKS: Record<MonitoringRule["type"], { en: string; bn: string }> = {
+  low_stock: { en: "Low stock", bn: "Nneɛma a ɛreyɛ asa" },
+  high_due: { en: "Big customer debts", bn: "Aka akɛseɛ" },
+  cash_discrepancy: { en: "Money warnings", bn: "Sika ho kɔkɔbɔ" },
+  daily_profit_sms: { en: "Today's summary", bn: "Ɛnnɛ nsɛm tiawa" },
 };
 
 const SHOW_MAX = 5;
@@ -117,7 +91,7 @@ export default function MonitoringAlerts({ lang, setScreen }: MonitoringAlertsPr
     if (personal.isThresholdReached || personal.isThresholdApproached) {
       moneyRows.push({
         id: "personal",
-        title: isBn ? "Ankasa ne abusua sika" : "Family & personal spending",
+        title: isBn ? "Ankasa ne abusua sika" : "Family & personal",
         detail: personal.isThresholdReached ? (isBn ? "Aboro botae" : "Over limit") : isBn ? "Abɛn botae" : "Near limit",
         amount: personal.totalNonOpAmount,
         target: "expenses",
@@ -132,7 +106,6 @@ export default function MonitoringAlerts({ lang, setScreen }: MonitoringAlertsPr
   const todayIncome = todaySales.reduce((sum, s) => sum + s.grandTotal, 0);
 
   const attention = lowStock.length + bigDebts.length + moneyRows.length;
-  const outCount = lowStock.filter(p => p.stock <= 0).length;
   const onCount = rules.filter(r => r.enabled).length;
 
   const openLimit = () => {
@@ -153,216 +126,142 @@ export default function MonitoringAlerts({ lang, setScreen }: MonitoringAlertsPr
   const tempNum = Math.round(Number(tempLimit)) || 0;
   const previewCount = tempNum > 0 ? customers.filter(c => c.due >= tempNum).length : 0;
 
-  const sectionHead = (title: string, count: number, right?: { label: string; onClick: () => void }) => (
-    <div className="px-4 py-3 border-b border-nv-100 flex items-center justify-between gap-3">
-      <h3 className="font-display font-bold text-sm text-ink">
-        {title} <span className="num font-medium text-ink/45">· {tNum(count)}</span>
-      </h3>
-      {right && (
-        <button onClick={right.onClick} className="text-xs font-semibold text-em-700 hover:text-em-800 cursor-pointer whitespace-nowrap">
-          {right.label}
-        </button>
-      )}
-    </div>
+  /** A list with its name and how many it holds; `target` is the page with all of them. */
+  const section = (title: string, count: number, lines: ReactNode, target?: string) => (
+    <section className="min-w-0">
+      <div className={plain.section}>
+        <h2>
+          {title} · <span className="num">{tNum(count)}</span>
+        </h2>
+        {target ? (
+          <button onClick={() => setScreen(target)} className={plain.link}>
+            {isBn ? "Hwɛ ne nyinaa" : "See all"}
+          </button>
+        ) : null}
+      </div>
+      <div className={`${plain.list} mt-2.5`}>{lines}</div>
+    </section>
   );
 
-  const seeAll = (target: string) => ({ label: isBn ? "Hwɛ ne nyinaa" : "See all", onClick: () => setScreen(target) });
-
   return (
-    <div className="max-w-5xl mx-auto p-3 sm:p-5 space-y-4 pb-6 lg:pb-8">
-      {/* Summary */}
-      <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden max-w-3xl">
-        <div className="grid grid-cols-3 divide-x divide-nv-100">
-          {[
-            { l: isBn ? "Hwɛ" : "To check", v: tNum(attention) },
-            { l: isBn ? "Asa koraa" : "Out of stock", v: tNum(outCount) },
-            { l: isBn ? "Ɛnnɛ tɔn" : "Sales today", v: formatTaka(Math.round(todayIncome)) },
-          ].map(c => (
-            <div key={c.l} className="p-3.5 sm:p-5 min-w-0">
-              <div className="text-[13px] font-medium text-ink/60 truncate">{c.l}</div>
-              <div className="num text-lg sm:text-xl font-medium tracking-tight text-ink mt-1 truncate">{c.v}</div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Tabs — full width, equal parts */}
-      <div className="flex gap-5 border-b border-nv-200 max-w-3xl">
-        {([
-          { id: "attention", label: isBn ? "Hwɛ" : "To check", n: null },
-          { id: "checks", label: isBn ? "Nhwehwɛmu" : "Checks", n: `${tNum(onCount)}/${tNum(rules.length)}` },
-        ] as const).map(t => (
-          <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className={`pb-2 -mb-px text-xs whitespace-nowrap border-b-2 cursor-pointer ${
-              tab === t.id ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
-            }`}
-          >
-            {t.label} {t.n && <span className="num text-ink/50">{t.n}</span>}
-          </button>
-        ))}
-      </div>
+    <PlainPage wide>
+      <UTabs
+        fit
+        items={[
+          { id: "attention", label: counted(isBn ? "Hwɛ" : "To check", tNum(attention)) },
+          { id: "checks", label: counted(isBn ? "Nhwehwɛmu" : "Checks", `${tNum(onCount)}/${tNum(rules.length)}`) },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
 
       {tab === "attention" ? (
-        <div className="grid gap-4 lg:grid-cols-2 items-start">
+        <>
+          {ruleOn("daily_profit_sms") && (
+            <Figure big label={isBn ? "Ɛnnɛ tɔn" : "Sales today"}>
+              {formatTaka(Math.round(todayIncome))}
+            </Figure>
+          )}
           {attention === 0 && (
-            <div className="bg-white rounded-2xl border border-nv-200 p-10 text-center lg:col-span-2">
-              <div className="text-sm font-semibold text-ink">{isBn ? "Biribiara nhia seesei" : "Nothing needs you right now"}</div>
-              <div className="text-xs text-ink/50 mt-1">
-                {onCount === 0
-                  ? isBn ? "Nhwehwɛmu nyinaa adum." : "All checks are switched off."
-                  : isBn ? "Nneɛma nyinaa wɔ hɔ, aka nyinaa sua." : "Stock is fine, no big debts and money looks okay."}
-              </div>
+            <div className="py-8 text-center">
+              <div className="text-[15px] text-ink">{isBn ? "Biribiara nhia seesei" : "Nothing needs you right now"}</div>
+              {onCount === 0 ? <div className={plain.sub}>{isBn ? "Nhwehwɛmu nyinaa adum" : "All checks are switched off"}</div> : null}
             </div>
           )}
+          <div className="flex flex-col gap-5 empty:hidden lg:grid lg:grid-cols-2 lg:gap-x-10 lg:items-start">
+            {lowStock.length > 0 &&
+              section(
+                isBn ? CHECKS.low_stock.bn : CHECKS.low_stock.en,
+                lowStock.length,
+                lowStock.slice(0, SHOW_MAX).map(p => (
+                  <ListRow
+                    key={p.id}
+                    pic={<Thumb src={p.image} />}
+                    name={cleanProductName(p.name)}
+                    sub={`${p.stock <= 0 ? (isBn ? "Asa koraa" : "Out of stock") : isBn ? `Aka ${tNum(Math.round(p.stock * 10) / 10)}` : `${tNum(Math.round(p.stock * 10) / 10)} left`} · ${isBn ? "Kakra koraa" : "Min"} ${tNum(p.min)}`}
+                    value={<span className="text-sm text-em-700">{isBn ? "Tɔ bi" : "Restock"}</span>}
+                    onClick={() => setScreen("advisory")}
+                  />
+                )),
+                "advisory"
+              )}
 
-          {lowStock.length > 0 && (
-            <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-              {sectionHead(isBn ? "Nneɛma a ɛreyɛ asa" : "Low stock", lowStock.length, seeAll("advisory"))}
-              <div className="divide-y divide-nv-100">
-                {lowStock.slice(0, SHOW_MAX).map(p => {
-                  const out = p.stock <= 0;
-                  return (
-                    <button
-                      key={p.id}
-                      onClick={() => setScreen("advisory")}
-                      className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer"
-                    >
-                      <ProductThumb
-                        src={p.image}
-                        alt={p.name}
-                        className="w-10 h-10 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
-                        sizeClass="text-lg"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <div className="text-sm font-semibold text-ink truncate">{cleanProductName(p.name)}</div>
-                        <div className="text-xs text-ink/50 truncate mt-0.5">
-                          {out ? (
-                            <span className="font-semibold text-ink">{isBn ? "Asa koraa" : "Out of stock"}</span>
-                          ) : (
-                            <>
-                              {isBn ? "Aka" : "Left"} <span className="num">{tNum(Math.round(p.stock * 10) / 10)}</span>
-                            </>
-                          )}{" "}
-                          · {isBn ? "Kakra koraa" : "Min"} <span className="num">{tNum(p.min)}</span>
-                        </div>
-                      </div>
-                      <span className="text-xs font-semibold text-em-700 flex-shrink-0">{isBn ? "Tɔ bi" : "Restock"}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {bigDebts.length > 0 && (
-            <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-              {sectionHead(isBn ? "Aka akɛseɛ" : "Big customer debts", bigDebts.length, seeAll("dues"))}
-              <div className="divide-y divide-nv-100">
-                {bigDebts.slice(0, SHOW_MAX).map(c => (
-                  <button
-                    key={c.id}
-                    onClick={() => setScreen("dues")}
-                    className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer"
-                  >
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-semibold text-ink truncate">{c.name}</div>
-                      <div className="text-xs text-ink/50 truncate mt-0.5">
-                        {c.dueSince ? `${isBn ? "Efi" : "Since"} ${c.dueSince}` : c.phone}
-                      </div>
-                    </div>
-                    <span className="num text-sm font-bold text-ink flex-shrink-0">{formatTaka(Math.round(c.due))}</span>
-                    <ChevronRight size={16} className="text-ink/25 flex-shrink-0" />
-                  </button>
-                ))}
-              </div>
-              <div className="px-4 py-2.5 border-t border-nv-100 text-xs text-ink/55 flex items-center justify-between gap-3">
-                <span className="truncate">
-                  {isBn ? "Nyinaa" : "Together"} <span className="num font-semibold text-ink">{formatTaka(Math.round(bigDebtTotal))}</span> ·{" "}
-                  {isBn ? "Botae" : "Limit"} <span className="num">{formatTaka(dueLimit)}</span>
-                </span>
-                <button onClick={openLimit} className="font-semibold text-em-700 hover:text-em-800 cursor-pointer whitespace-nowrap">
-                  {isBn ? "Sesa" : "Change"}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {moneyRows.length > 0 && (
-            <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-              {sectionHead(isBn ? "Sika" : "Money", moneyRows.length)}
-              <div className="divide-y divide-nv-100">
-                {moneyRows.map(m => (
-                  <button
-                    key={m.id}
-                    onClick={() => setScreen(m.target)}
-                    className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer"
-                  >
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-semibold text-ink truncate">{m.title}</div>
-                      <div className="text-xs text-ink/50 truncate mt-0.5">{m.detail}</div>
-                    </div>
-                    <span className="num text-sm font-bold text-ink flex-shrink-0">
-                      {m.amount < 0 ? "−" : ""}
-                      {formatTaka(Math.round(Math.abs(m.amount)))}
-                    </span>
-                    <ChevronRight size={16} className="text-ink/25 flex-shrink-0" />
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-        </div>
-      ) : (
-        <div className="bg-white rounded-2xl border border-nv-200 divide-y divide-nv-100 overflow-hidden max-w-3xl">
-          {rules.map(rule => {
-            const c = CHECKS[rule.type];
-            const hint =
-              rule.type === "high_due"
-                ? `${isBn ? "Adetɔfoɔ a wɔka" : "Customers owing"} ${formatTaka(dueLimit)}+`
-                : isBn ? c.hintBn : c.hintEn;
-            return (
-              <div key={rule.id}>
-                <button
-                  role="switch"
-                  aria-checked={rule.enabled}
-                  onClick={() => toggleMonitoringRule(rule.id)}
-                  className="w-full px-4 py-3.5 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer"
-                >
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-medium text-ink">{isBn ? c.bn : c.en}</div>
-                    <div className="text-xs text-ink/50 truncate">{hint}</div>
-                  </div>
-                  <span className={`w-10 h-6 rounded-full relative flex-shrink-0 transition-colors ${rule.enabled ? "bg-em-600" : "bg-nv-300"}`}>
-                    <span
-                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
-                        rule.enabled ? "translate-x-4" : ""
-                      }`}
+            {bigDebts.length > 0 &&
+              section(
+                isBn ? CHECKS.high_due.bn : CHECKS.high_due.en,
+                bigDebts.length,
+                <>
+                  {bigDebts.slice(0, SHOW_MAX).map(c => (
+                    <ListRow
+                      key={c.id}
+                      pic={<span className={plain.avatar}>{initialsOf(c.name)}</span>}
+                      name={isBn ? c.nameBn : c.name}
+                      sub={c.dueSince ? `${isBn ? "Efi" : "Since"} ${c.dueSince}` : c.phone}
+                      value={formatTaka(Math.round(c.due))}
+                      onClick={() => setScreen("dues")}
+                      leads
                     />
-                  </span>
-                </button>
-                {rule.type === "high_due" && rule.enabled && (
-                  <button
-                    onClick={openLimit}
-                    className="w-full px-4 py-2.5 -mt-1 flex items-center justify-between gap-3 text-left hover:bg-nv-50 cursor-pointer"
-                  >
-                    <span className="text-xs text-ink/55">{isBn ? "Aka botae" : "Debt limit"}</span>
-                    <span className="flex items-center gap-1 text-xs font-semibold text-ink">
-                      <span className="num">{formatTaka(dueLimit)}</span>
-                      <ChevronRight size={14} className="text-ink/25" />
+                  ))}
+                  <div className="flex items-baseline justify-between gap-3 pt-3 text-[13px] text-ink/60">
+                    <span className="min-w-0 truncate">
+                      {isBn ? "Nyinaa" : "Together"} <span className="num font-medium text-ink">{formatTaka(Math.round(bigDebtTotal))}</span> ·{" "}
+                      {isBn ? "Botae" : "Limit"} <span className="num">{formatTaka(dueLimit)}</span>
                     </span>
-                  </button>
-                )}
-              </div>
-            );
-          })}
-          <div className="px-4 py-3 text-xs text-ink/50 bg-nv-50/60">
-            {isBn
-              ? "Nhwehwɛmu yi fi wo nneɛma, aka, akontaa ne tɔn ankasa mu."
-              : "These checks run on your real stock, dues, accounts and sales every time you open the app."}
+                    <button onClick={openLimit} className={`${plain.link} -my-2 -mr-2 p-2`}>
+                      {isBn ? "Sesa" : "Change"}
+                    </button>
+                  </div>
+                </>,
+                "dues"
+              )}
+
+            {moneyRows.length > 0 &&
+              section(
+                isBn ? "Sika" : "Money",
+                moneyRows.length,
+                moneyRows.map(m => (
+                  <ListRow
+                    key={m.id}
+                    pic={
+                      <span className={plain.avatar}>
+                        <Wallet size={17} strokeWidth={1.75} />
+                      </span>
+                    }
+                    name={m.title}
+                    sub={m.detail}
+                    value={`${m.amount < 0 ? "−" : ""}${formatTaka(Math.round(Math.abs(m.amount)))}`}
+                    onClick={() => setScreen(m.target)}
+                    leads
+                  />
+                ))
+              )}
           </div>
+        </>
+      ) : (
+        <div className="-mt-5">
+          {rules.map(rule => (
+            <div key={rule.id} className="border-b border-nv-100">
+              <button
+                role="switch"
+                aria-checked={rule.enabled}
+                onClick={() => toggleMonitoringRule(rule.id)}
+                className="w-full h-14 flex items-center gap-3 text-left text-[15px] text-ink cursor-pointer"
+              >
+                <span className="flex-1 min-w-0 truncate">{isBn ? CHECKS[rule.type].bn : CHECKS[rule.type].en}</span>
+                <span className={`w-10 h-6 rounded-full p-0.5 flex-shrink-0 transition-colors ${rule.enabled ? "bg-em-700" : "bg-nv-300"}`}>
+                  <span className={`block w-5 h-5 rounded-full bg-white transition-transform ${rule.enabled ? "translate-x-4" : ""}`} />
+                </span>
+              </button>
+              {rule.type === "high_due" && rule.enabled && (
+                <button onClick={openLimit} className="w-full -mt-2 pb-3.5 flex items-center justify-between gap-3 text-[13px] text-ink/60 text-left cursor-pointer">
+                  <span>
+                    {isBn ? "Aka botae" : "Debt limit"} <span className="num ml-1 font-medium text-ink">{formatTaka(dueLimit)}</span>
+                  </span>
+                  <span className={plain.link}>{isBn ? "Sesa" : "Change"}</span>
+                </button>
+              )}
+            </div>
+          ))}
         </div>
       )}
 
@@ -418,6 +317,6 @@ export default function MonitoringAlerts({ lang, setScreen }: MonitoringAlertsPr
           )}
         </div>
       </BottomSheet>
-    </div>
+    </PlainPage>
   );
 }

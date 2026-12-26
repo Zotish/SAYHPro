@@ -69,6 +69,8 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
   const isBn = lang === "bn";
 
   const [step, setStep] = useState<Step>("camera");
+  /** Set up for this opening. Until then an item that is known already is not in place, and the phone must not ask for the camera. */
+  const [ready, setReady] = useState(false);
   const [scan, setScan] = useState<ScanState>({ status: "live" });
   const [cameraState, setCameraState] = useState<"starting" | "on" | "off">("starting");
   const [productId, setProductId] = useState<number | null>(null);
@@ -98,6 +100,7 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
 
   // Reset every time the sheet opens
   useEffect(() => {
+    setReady(isOpen);
     if (!isOpen) return;
     setStep("camera");
     setScan({ status: "live" });
@@ -114,7 +117,7 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
   }, [isOpen, initialProductId]);
 
   // Camera runs only while its live view is on screen
-  const cameraWanted = isOpen && !product && step === "camera" && scan.status === "live";
+  const cameraWanted = isOpen && ready && !product && step === "camera" && scan.status === "live";
   useEffect(() => {
     if (!cameraWanted) return;
     let cancelled = false;

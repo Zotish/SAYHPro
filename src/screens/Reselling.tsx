@@ -1,9 +1,12 @@
 import { useMemo, useState } from "react";
-import { Search, Star } from "lucide-react";
+import { Check, Star } from "lucide-react";
 import { useApp, ResellProduct } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import ProductThumb from "../components/ProductThumb";
 import BottomSheet from "../components/BottomSheet";
+import usePageSearch from "../components/PageSearch";
+import PlainPage, { CutBar, Figure, Legend, Thumb, UTabs, counted, plain } from "../components/PlainPage";
+import TitleBar, { BarChoice } from "../components/TitleBar";
 
 interface ResellingProps {
   lang: "en" | "bn";
@@ -25,24 +28,32 @@ export default function Reselling({ lang }: ResellingProps) {
   const [tab, setTab] = useKept<"all" | "mine">("reselling.tab", "all");
   const [category, setCategory] = useKept("reselling.category", "all");
   const [query, setQuery] = useKept("reselling.search", "");
+  const { searchIcon, searchBelow, searchField } = usePageSearch({ isBn, value: query, onChange: setQuery, placeholder: isBn ? "Hwehwɛ adeɛ anaa agorɔfoɔ" : "Search item or supplier" });
   const [openId, setOpenId] = useState<string | null>(null);
   const [price, setPrice] = useState("");
 
   const mine = resellProducts.filter(p => p.isAddedToStore);
   const categories = useMemo(() => Array.from(new Set(resellProducts.map(p => p.category))).sort(), [resellProducts]);
-  const suppliers = new Set(resellProducts.map(p => p.supplier)).size;
 
   const sellPrice = (p: ResellProduct) => p.mySellingPrice ?? p.suggestedRetailPrice;
   const profit = (p: ResellProduct) => sellPrice(p) - p.wholesalePrice;
-  const avgProfit = mine.length ? mine.reduce((s, p) => s + profit(p), 0) / mine.length : 0;
 
+  const q = query.trim().toLowerCase();
   const shown = (tab === "mine" ? mine : resellProducts).filter(p => {
-    const q = query.trim().toLowerCase();
     return (
       (category === "all" || p.category === category) &&
       (!q || p.name.toLowerCase().includes(q) || p.nameBn.toLowerCase().includes(q) || p.supplier.toLowerCase().includes(q))
     );
   });
+
+  const dearest = Math.max(1, ...resellProducts.map(sellPrice));
+
+  const types = {
+    label: isBn ? "Nkyekyɛmu" : "Type",
+    items: [{ id: "all", label: isBn ? "Nyinaa" : "All types" }, ...categories.map(c => ({ id: c, label: c }))],
+    value: category,
+    onChange: setCategory,
+  };
 
   const open = resellProducts.find(p => p.id === openId) || null;
   const priceNum = Number(price) || 0;
@@ -53,102 +64,87 @@ export default function Reselling({ lang }: ResellingProps) {
   };
 
   return (
-    <div className="max-w-3xl mx-auto p-3 sm:p-5 space-y-4 pb-6 lg:pb-8">
-      {/* Summary — the item count already shows on the "All items" tab */}
-      <div className="bg-white rounded-2xl border border-nv-200 shadow-2xs overflow-hidden">
-        <div className="grid grid-cols-3 divide-x divide-nv-100">
-          {[
-            { l: isBn ? "Wɔ me dukan mu" : "In my store", v: tNum(mine.length), tone: "text-ink" },
-            { l: isBn ? "Mfasoɔ biara" : "Profit each", v: formatTaka(Math.round(avgProfit)), tone: "text-em-700" },
-            { l: isBn ? "Agorɔfoɔ" : "Suppliers", v: tNum(suppliers), tone: "text-ink" },
-          ].map(c => (
-            <div key={c.l} className="p-3.5 sm:p-5 min-w-0">
-              <div className="text-[13px] font-medium text-ink/60 truncate">{c.l}</div>
-              <div className={`num text-lg sm:text-xl font-medium tracking-tight mt-1 truncate ${c.tone}`}>{c.v}</div>
-            </div>
-          ))}
-        </div>
+    <PlainPage>
+      <TitleBar>
+        {searchIcon}
+        {categories.length > 1 && <BarChoice {...types} />}
+      </TitleBar>
+      {searchBelow}
+      <div className="hidden lg:flex items-center gap-2">
+        <div className="flex-1">{searchField}</div>
+        {categories.length > 1 && <BarChoice {...types} shape={plain.side} />}
       </div>
 
-      {/* Filters — on the page, not boxed inside the list */}
-      <div className="space-y-2.5">
-        <div className="flex gap-5 border-b border-nv-200">
-          {([
-            { id: "all", en: "All items", bn: "Nyinaa", n: resellProducts.length },
-            { id: "mine", en: "My store", bn: "Me dukan", n: mine.length },
-          ] as const).map(t => (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={`pb-2 -mb-px text-xs border-b-2 cursor-pointer ${tab === t.id ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"}`}
-            >
-              {isBn ? t.bn : t.en} <span className="num text-ink/50">{tNum(t.n)}</span>
+      <UTabs
+        fit
+        items={[
+          { id: "all", label: counted(isBn ? "Nyinaa" : "All items", tNum(resellProducts.length)) },
+          { id: "mine", label: counted(isBn ? "Me dukan" : "My store", tNum(mine.length)) },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
+
+      {q || shown.length === 0 ? null : (
+        <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-1.5">
+            <Figure big label={isBn ? "Mfasoɔ biara" : "Profit each"}>
+              {formatTaka(Math.round(shown.reduce((s, p) => s + profit(p), 0) / shown.length))}
+            </Figure>
+            <Figure label={isBn ? "Agorɔfoɔ" : "Suppliers"}>{tNum(new Set(shown.map(p => p.supplier)).size)}</Figure>
+          </div>
+          <Legend
+            items={[
+              { label: isBn ? "Tɔ" : "Cost", tone: "bg-em-200" },
+              { label: isBn ? "Mfasoɔ" : "Profit", tone: "bg-em-700" },
+            ]}
+          />
+        </div>
+      )}
+
+      {shown.length === 0 ? (
+        <p className="py-8 text-center text-sm text-ink/55">
+          {tab === "mine" && mine.length === 0
+            ? isBn ? "Wonnya mfaa biribiara nhyɛɛ wo dukan mu" : "Nothing in your store yet"
+            : isBn ? "Biribiara nni ha" : "No items here"}
+        </p>
+      ) : (
+        <div className={`${plain.list} -mt-1`}>
+          {shown.map(p => (
+            <button key={p.id} onClick={() => openItem(p)} className="w-full py-3 flex items-center gap-3 border-b border-nv-100 text-left text-[15px] text-ink cursor-pointer">
+              <Thumb src={p.image} size={44} />
+              <span className="flex-1 min-w-0">
+                <span className="block truncate leading-5">{isBn ? p.nameBn : p.name}</span>
+                {/* As long as the price is high, next to the dearest item */}
+                <span className="block mt-[7px]" style={{ width: `${(sellPrice(p) / dearest) * 100}%` }}>
+                  <CutBar
+                    parts={[
+                      { value: p.wholesalePrice, tone: "bg-em-200" },
+                      { value: profit(p), tone: "bg-em-700" },
+                    ]}
+                  />
+                </span>
+                <span className="num mt-[5px] flex justify-between gap-3 text-[13px] leading-[18px]">
+                  <span className="text-ink/55">
+                    {isBn ? "Tɔ" : "Cost"} {formatTaka(p.wholesalePrice)}
+                  </span>
+                  <span className="font-medium">
+                    {isBn ? "Mfasoɔ" : "Profit"} {formatTaka(profit(p))}
+                  </span>
+                </span>
+              </span>
+              {/* As wide in every line, so that the bars can be compared */}
+              <span className={`${isBn ? "w-14" : "w-9"} flex justify-end flex-shrink-0 whitespace-nowrap`}>
+                {p.isAddedToStore ? (
+                  <Check size={18} strokeWidth={2.25} className="text-em-700" aria-label={isBn ? "Wɔ me dukan mu" : "In my store"} />
+                ) : (
+                  <span className="text-sm font-medium text-em-700">{isBn ? "Fa ka ho" : "Add"}</span>
+                )}
+              </span>
             </button>
           ))}
         </div>
-        <div className="relative">
-          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/45" />
-          <input
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-            placeholder={isBn ? "Hwehwɛ adeɛ anaa agorɔfoɔ" : "Search item or supplier"}
-            className="w-full h-10 pl-10 pr-3 text-sm bg-white border border-nv-200 rounded-xl focus:border-em-600 focus:outline-hidden"
-          />
-        </div>
-        {categories.length > 1 && (
-          <div className="flex gap-1 sm:gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {["all", ...categories].map(c => (
-              <button
-                key={c}
-                onClick={() => setCategory(c)}
-                className={`flex-auto px-2 sm:px-3 h-8 rounded-full border text-[11px] sm:text-xs font-semibold text-center whitespace-nowrap cursor-pointer ${
-                  category === c ? "border-em-600 bg-em-50 text-ink" : "border-nv-200 bg-white text-ink"
-                }`}
-              >
-                {c === "all" ? (isBn ? "Nyinaa" : "All") : c}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* List */}
-      <div className="bg-white rounded-2xl border border-nv-200 overflow-hidden">
-        {shown.length === 0 ? (
-          <div className="p-10 text-center text-sm text-ink/55">
-            {tab === "mine" && mine.length === 0
-              ? isBn ? "Wonnya mfaa biribiara nhyɛɛ wo dukan mu." : "Nothing in your store yet."
-              : isBn ? "Biribiara nni ha." : "No items here."}
-          </div>
-        ) : (
-          <div className="divide-y divide-nv-100">
-            {shown.map(p => (
-              <button key={p.id} onClick={() => openItem(p)} className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-nv-50 cursor-pointer">
-                <ProductThumb
-                  src={p.image}
-                  alt={p.name}
-                  className="w-11 h-11 rounded-xl object-contain bg-nv-50 p-1 border border-nv-200/70 flex-shrink-0"
-                  sizeClass="text-xl"
-                />
-                <div className="flex-1 min-w-0">
-                  <div className="text-sm font-semibold text-ink truncate">{isBn ? p.nameBn : p.name}</div>
-                  <div className="text-xs text-ink/50 truncate mt-0.5">
-                    {p.isAddedToStore ? <span className="font-semibold text-em-700">{isBn ? "Wɔ me dukan mu" : "In my store"}</span> : p.supplier}
-                  </div>
-                </div>
-                <div className="text-right flex-shrink-0">
-                  <div className="text-xs text-ink/50">
-                    {isBn ? "Mfasoɔ" : "Profit"} <span className="num text-sm font-bold text-em-700">{formatTaka(profit(p))}</span>
-                  </div>
-                  <div className="text-xs text-ink/50">
-                    {isBn ? "Tɔ" : "Cost"} <span className="num font-semibold text-ink">{formatTaka(p.wholesalePrice)}</span>
-                  </div>
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      )}
 
       {/* Item */}
       <BottomSheet
@@ -204,13 +200,14 @@ export default function Reselling({ lang }: ResellingProps) {
 
             <div className="rounded-xl border border-nv-200 divide-y divide-nv-100">
               {[
+                { l: isBn ? "Agorɔfoɔ" : "Supplier", v: open.supplier },
                 { l: isBn ? "Wo tɔ boɔ" : "Your cost", v: formatTaka(open.wholesalePrice) },
                 { l: isBn ? "Boɔ a wɔkamfo" : "Suggested price", v: formatTaka(open.suggestedRetailPrice) },
                 ...(open.isAddedToStore ? [{ l: isBn ? "Wo boɔ" : "Your price", v: formatTaka(sellPrice(open)) }] : []),
               ].map(r => (
                 <div key={r.l} className="flex items-center justify-between gap-4 px-3.5 py-2.5 text-sm">
-                  <span className="text-ink/60">{r.l}</span>
-                  <span className="num font-bold text-ink">{r.v}</span>
+                  <span className="text-ink/60 whitespace-nowrap">{r.l}</span>
+                  <span className="num font-bold text-ink min-w-0 truncate">{r.v}</span>
                 </div>
               ))}
             </div>
@@ -231,6 +228,6 @@ export default function Reselling({ lang }: ResellingProps) {
           </div>
         )}
       </BottomSheet>
-    </div>
+    </PlainPage>
   );
 }

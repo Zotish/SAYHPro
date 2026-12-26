@@ -6,7 +6,9 @@ export type RingTone = "dark" | "mid" | "light";
 export interface RingPart {
   /** How much of the ring the piece takes, in any unit: pieces are measured against each other. */
   share: number;
-  tone: RingTone;
+  tone?: RingTone;
+  /** A colour of its own instead, for pieces that each have a name. */
+  color?: string;
 }
 
 const STROKE: Record<RingTone, string> = {
@@ -49,7 +51,8 @@ export default function Ring({ size, stroke, gap, parts, children }: RingProps) 
         cx={centre}
         cy={centre}
         r={radius}
-        className={STROKE[p.tone]}
+        className={p.tone && STROKE[p.tone]}
+        stroke={p.color}
         strokeDasharray={`${Math.max(1, length - cut)} ${around}`}
         strokeDashoffset={-(from + cut / 2)}
       />
@@ -66,7 +69,7 @@ export default function Ring({ size, stroke, gap, parts, children }: RingProps) 
         </g>
       </svg>
       {children !== undefined && (
-        <span className="absolute inset-0 flex items-center justify-center">{children}</span>
+        <span className="absolute inset-0 flex flex-col items-center justify-center text-center">{children}</span>
       )}
     </span>
   );

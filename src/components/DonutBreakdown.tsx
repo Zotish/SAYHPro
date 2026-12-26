@@ -9,6 +9,24 @@ export interface DonutItem {
   value: number;
 }
 
+/**
+ * Cuts a whole into its largest named parts; the rest fold into "Other". `order`
+ * holds every name there can be, so a part keeps its colour when the data changes.
+ */
+export function namedParts(items: DonutItem[], order: string[] = [], max = 6, otherLabel = "Other"): Array<DonutItem & { color: string }> {
+  const positive = items.filter(i => i.value > 0).sort((a, b) => b.value - a.value);
+  const stable = order.length ? order : positive.map(i => i.name);
+  const colorOf = (name: string) => (name === otherLabel ? undefined : SERIES_COLORS[stable.indexOf(name)]) ?? OTHER_COLOR;
+
+  // Names without a slot of their own fold into "Other" together with the tail
+  const named = positive.filter(i => colorOf(i.name) !== OTHER_COLOR).slice(0, max);
+  const rest = positive.filter(i => !named.includes(i));
+  return [
+    ...named.map(i => ({ ...i, color: colorOf(i.name) })),
+    ...(rest.length ? [{ name: otherLabel, value: rest.reduce((s, i) => s + i.value, 0), color: OTHER_COLOR }] : []),
+  ];
+}
+
 interface DonutBreakdownProps {
   items: DonutItem[];
   /** Stable list of every possible name, so a slice keeps its colour when the data changes. */
@@ -42,26 +60,12 @@ export default function DonutBreakdown({
   showZero = false,
   onSelect,
 }: DonutBreakdownProps) {
-  const positive = items.filter(i => i.value > 0).sort((a, b) => b.value - a.value);
-  const total = positive.reduce((s, i) => s + i.value, 0);
+  const slices = namedParts(items, order, max, otherLabel);
+  const total = slices.reduce((s, i) => s + i.value, 0);
 
   if (total <= 0) {
     return <div className="py-10 text-center text-sm text-ink/55">{emptyText}</div>;
   }
-
-  const stable = order && order.length ? order : positive.map(i => i.name);
-  const colorOf = (name: string) => {
-    const idx = stable.indexOf(name);
-    return idx >= 0 && idx < SERIES_COLORS.length ? SERIES_COLORS[idx] : OTHER_COLOR;
-  };
-
-  // Names without a slot of their own fold into "Other" together with the tail.
-  const named = positive.filter(i => colorOf(i.name) !== OTHER_COLOR).slice(0, max);
-  const rest = positive.filter(i => !named.includes(i));
-  const slices = [
-    ...named.map(i => ({ ...i, color: colorOf(i.name) })),
-    ...(rest.length ? [{ name: otherLabel, value: rest.reduce((s, i) => s + i.value, 0), color: OTHER_COLOR }] : []),
-  ];
 
   return (
     <div className="@container">

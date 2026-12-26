@@ -1,6 +1,7 @@
 import { useApp, type DrawerCount } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import { MONEY, moneyName } from "./DrawerSheet";
+import { ListRow, plain } from "./PlainPage";
 import PlainSheet, { Hero, Row } from "./SheetKit";
 
 /** The counts already made, newest first. */
@@ -16,10 +17,10 @@ export default function DrawerCounts({ isBn, onCount }: { isBn: boolean; onCount
 
   if (drawerCounts.length === 0) {
     return (
-      <div className="p-10 text-center text-sm text-ink/55">
+      <div className="py-8 text-center text-sm text-ink/55">
         <div>{isBn ? "Wonkanee da" : "Not counted yet"}</div>
         {can("drawer") && (
-          <button type="button" onClick={onCount} className="mt-2 py-1.5 text-[13px] font-medium text-em-700 cursor-pointer">
+          <button type="button" onClick={onCount} className={`${plain.link} mt-1 py-2 px-3`}>
             {isBn ? "Kan sika adaka no" : "Count drawer"}
           </button>
         )}
@@ -31,18 +32,14 @@ export default function DrawerCounts({ isBn, onCount }: { isBn: boolean; onCount
       {drawerCounts.map(c => {
         const off = offOf(c);
         return (
-          <button key={c.id} type="button" onClick={() => setOpenId(c.id)} className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-nv-50 cursor-pointer">
-            <span className="min-w-0">
-              <span className="block text-sm font-semibold text-ink truncate">{dayOf(c)}</span>
-              <span className="block text-xs text-ink/50 truncate mt-0.5">{[timeOf(c), c.by].filter(Boolean).join(" · ")}</span>
-            </span>
-            <span className="text-right flex-shrink-0">
-              <span className="block num text-sm font-bold text-ink">{formatTaka(c.counted)}</span>
-              <span className="block num text-[11px] font-semibold text-ink">
-                {offWord(off)} {off ? formatTaka(Math.abs(off)) : ""}
-              </span>
-            </span>
-          </button>
+          <ListRow
+            key={c.id}
+            name={dayOf(c)}
+            sub={[timeOf(c), c.by].filter(Boolean).join(" · ")}
+            value={formatTaka(c.counted)}
+            valueSub={`${offWord(off)}${off ? ` ${formatTaka(Math.abs(off))}` : ""}`}
+            onClick={() => setOpenId(c.id)}
+          />
         );
       })}
       {open && (
