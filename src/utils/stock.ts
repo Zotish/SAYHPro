@@ -1,5 +1,6 @@
 /** Small rules about stock that more than one part of the app needs. */
 
+import { isMeasured } from "./barcodes.ts";
 import { newId } from "./ids.ts";
 
 export type StockStatus = "in-stock" | "low-stock" | "out-of-stock";
@@ -19,6 +20,10 @@ export const wholeLeft = (p: { stock: number; type?: "goods" | "service" }): num
   p.type === "service" ? Infinity : Math.max(0, Math.floor(Math.round(p.stock * 10) / 10));
 
 export const r3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/** How much can be sold: whole ones, or any part of what is weighed or measured. */
+export const leftToSell = (p: { stock: number; type?: "goods" | "service"; unit?: string }): number =>
+  p.type !== "service" && isMeasured(p.unit) ? Math.max(0, r3(p.stock)) : wholeLeft(p);
 
 /** Goods that came in together, with a number and a date after which they cannot be sold. */
 export interface Batch {

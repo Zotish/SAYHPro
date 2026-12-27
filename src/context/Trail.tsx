@@ -17,6 +17,8 @@ const openSteps = () => opened.reduce((n, o) => n + o.steps(), 0);
 
 /** Something opened, closed or turned a page (see usePhoneBack). */
 let changed = () => {};
+/** The step a move of our own is on its way to. The app may be drawn anew before it gets there. */
+let goingTo: number | null = null;
 
 const addOpen = (o: Open) => {
   opened.push(o);
@@ -143,21 +145,31 @@ export function usePhoneBack(steps: number, goBack: () => void) {
   useLayoutEffect(() => {
     const { history } = window;
     const wanted = () => page.current.steps + openSteps();
+    const showing = (): number => history.state?.step ?? 0;
     /** The step now showing. A page loaded again may still stand on an old one. */
-    let at: number = history.state?.step ?? 0;
+    let at = goingTo ?? showing();
     /** A move of our own is under way; the time it is given. */
     let moving = 0;
     let soon = 0;
+    const arrived = () => {
+      window.clearTimeout(moving);
+      moving = 0;
+      goingTo = null;
+      at = showing();
+    };
+    const move = () => (moving = window.setTimeout(arrived, 1000));
 
     history.scrollRestoration = "manual";
-    history.replaceState({ step: at }, "");
+    if (goingTo === null) history.replaceState({ step: at }, "");
+    else move();
 
     const settle = () => {
       if (moving) return;
       const want = wanted();
       if (want < at) {
         // Closed with a tap: its step goes too
-        moving = window.setTimeout(() => (moving = 0), 1000);
+        goingTo = want;
+        move();
         history.go(want - at);
       }
       while (at < want) history.pushState({ step: ++at }, "");
@@ -168,11 +180,9 @@ export function usePhoneBack(steps: number, goBack: () => void) {
     };
 
     const onPop = () => {
-      at = history.state?.step ?? 0;
-      if (moving) {
-        window.clearTimeout(moving);
-        moving = 0;
-      } else {
+      const ours = moving > 0;
+      arrived();
+      if (!ours) {
         for (let presses = wanted() - at; presses > 0 && wanted() > at; presses--) {
           const inFront = opened.filter(o => o.steps() > 0).pop();
           flushSync(inFront ? inFront.back : page.current.goBack);

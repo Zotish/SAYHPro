@@ -80,10 +80,40 @@ If you have more than one shop, the name of the open one stands at the top. Tap 
 3. Check the price and quantity. You can lower the price if the customer bargains, and add free extras.
 4. Repeat for each item, then open the cart.
 5. Choose how the customer pays: **Cash**, **MTN MoMo**, **Telecel Cash**, **Card / GhQR** or **Credit / Due**.
-6. Tap **Complete Sale**.
-7. Tap **Print Receipt / Invoice** to print, download or send the receipt.
+6. Tap **Complete sale**.
+7. Tap **Print receipt** to print, download or send the receipt.
 
 Stock goes down automatically after each sale. A sale on **Credit / Due** is added to that customer's dues.
+
+### Set a cart aside
+
+When a customer has to wait and the next one is ready, tap **Hold** in the cart. The pause icon at the top shows how many carts are on hold. Tap it, then tap a cart to go on with it.
+
+### Points for regular customers
+
+1. Go to **Settings → Points** and turn on **Give points**. Type how many points a sale of ₵100 gives. One point pays ₵1.
+2. Choose the customer in the cart. Their points are added when you complete the sale.
+3. To pay with points, tap **Use points** in the cart.
+
+Each customer has a card with a code. Open **Customers**, tap the customer, then **Card** and **Send card**. At **Sell**, scan it and the customer is chosen. If they already carry a card from elsewhere, tap **Use another card** and scan that one.
+
+### Add-ons
+
+For extras such as more meat or a gift box:
+
+1. Open the item in **Stock**, tap **More**, then **Add-ons** and **New add-ons**.
+2. Give them a name, and write each extra with its price.
+
+When you tap the item at **Sell**, choose the extras there. Dishes in **Restaurant** can have add-ons too.
+
+### Goods sold by weight
+
+- An item with the unit `kg` can be sold in parts: type `1.25` as the amount.
+- If your scale prints barcodes, open the item, tap **More** and type the number the scale has for it under **Scale number**. Scan the label at **Sell**: the weight and the price come by themselves.
+
+### A screen for the customer
+
+On a computer with a second screen, go to **Settings → App → Customer display**. Move the new window to the second screen. It shows the items, the total and the change.
 
 ### Take goods back, or cancel a sale
 
@@ -103,7 +133,25 @@ Open **Stock** to see every item, what it cost you, its selling price and how ma
 - **New product:** scan the item or type its name. If it is already on your list, enter how many arrived. If not, tap **Add as new product** and fill in its name, prices and how many came.
 - **Import:** bring in a whole list from an Excel or CSV file. Tap **Get an example file** to see how it should look. HAID shows what is new and what will change before anything is saved.
 
-Tap an item to change its name, prices, photo or barcode. The download icon beside **+** saves your stock list as a CSV file.
+Tap an item to change its name, prices, photo or barcode. **History** in it lists everything that moved it: what was sold, bought, returned or counted, and what was left. The download icon beside **+** saves your stock list as a CSV file.
+
+### Count your stock
+
+1. Tap **⋮** at the top and **Count stock**. Choose **All items** or one category.
+2. Type what you count beside each item, or scan it: each scan adds one.
+3. You can stop and go on later. Nothing changes until you finish.
+4. Tap **Finish** to see what is short or over, then **Save count**.
+
+Stock and books are put right. Items you did not count stay as they are.
+
+### Print labels
+
+Tap **⋮**, then **Print labels**. Choose how many of each item, and the paper: an A4 sheet of 24 labels, or a roll of 50 × 30 mm. Each label has the name, the price and a barcode that **Sell** can scan. **Print** sends them to the printer, and **PDF** saves them.
+
+### Goods you make yourself
+
+1. Open the item, tap **More**, then **Made of**, and add what goes into one of it.
+2. When you make some, open the item and tap **Make**. Its parts go out of stock and the item comes in, at what the parts cost.
 
 ### Sizes and colours
 
@@ -118,7 +166,7 @@ For medicine, food and other goods with a date, tap **Batch, expiry** when they 
 
 ## 7. Customers and dues
 
-- **Customers:** tap **+** at the top to save a name and phone number.
+- **Customers:** tap **+** at the top to save a name and phone number. A **Note**, such as what they like, is shown in the cart when you choose them. Tap a customer to see everything they bought, and their card.
 - **Dues** shows everyone who owes you money and the total to collect.
   - Tap a customer, then **Collect payment** when they pay you.
   - Tap **Send a reminder** to send them a message.
@@ -128,6 +176,9 @@ For medicine, food and other goods with a date, tap **Batch, expiry** when they 
 
 - **Suppliers:** tap **+** at the top to save who you buy from. The bars under **To pay** show what you owe each supplier.
 - **Purchases:** tap **+** at the top. Tap the name at the top to change the supplier. Under it are the items you usually buy from them: tap **+** beside each one that came, or tap its number to type it. Tap **Other item** for anything else. If it is new, type its name and add it there. Tap the name of an item to give it a batch number and expiry date. Then choose **Paid**, **Part paid** or **On credit**, and **Save**. The date and invoice number are on the last line. The items are added to your stock.
+- **Orders:** to order goods that have not come yet, tap **+** and **New order**. Choose the supplier, the items and the day you expect them, then **Save order**. **Send** writes it to the supplier on WhatsApp. Under **To come** you see what is on its way and what is late.
+  - When the goods arrive, open the order and tap **Receive**. If only a part came, change the numbers. The rest stays on the order.
+  - Nothing is counted in your stock or money until you receive it.
 - If you did not pay the full amount, the balance shows on the **Suppliers** page under **Payables**. Open the supplier and tap **Make a payment** when you pay it.
 
 ## 9. Money
@@ -153,6 +204,8 @@ Do this at the end of the day, or when someone else takes over.
 
 The drawer then stands at what you counted, and the difference goes into your books. Every count is kept with its date and who counted.
 
+Tap a count to see its **Shift report**: how many sales there were since the count before it, how they were paid, and what went into and out of the drawer. **Print** puts it on paper.
+
 ## 10. Staff
 
 Give each person a PIN, so you know who did what and each one opens only what they need.
@@ -166,6 +219,12 @@ From then on HAID asks who is using it, each time it is opened and after ten min
 - Staff see their own sales, and only the pages you ticked. Your profit and money stay with you.
 - Each sale, return, expense and count carries the name of who did it. **Reports → ⋮ → Staff** shows what each person sold.
 - After five wrong PINs the phone waits before the next try. If you forget your own PIN, tap **Use password** or **Forgot PIN?**.
+
+### Hours at work
+
+- Staff tap **Clock in** on their own Home when they come, and **Clock out** when they leave.
+- To see the hours, open **Employees**, tap the person and then **Hours**. You can clock them in or out there, or tap **Add hours** when someone forgot. Tap a shift to change it.
+- **Reports → ⋮ → Staff** shows the hours of everyone beside what they sold.
 
 ## 11. Phones and shops
 
@@ -231,7 +290,7 @@ The last line of the balance sheet checks that **Assets = Liabilities + Capital*
 
 - Profit & loss counts a sale when it is made and a bill when it is recorded, even if the money has not moved yet. Cash flow counts money only when it moves.
 - Family and personal spending is not a business cost. It appears as **Owner drawings**.
-- Stock is valued at its latest buying price. The Stock page shows its selling value.
+- Stock is valued at what it cost you: the average of all you paid for the units on the shelf. The Stock page shows its selling value.
 - Equipment loses value evenly over the years you entered. This shows as **Wear on equipment**.
 
 ## 14. Other tools
@@ -252,14 +311,15 @@ You will find these under **More**.
 | Delivery Hub | Track deliveries |
 | Banking & Loans | Accounts, loan offers, loan payments and payment links |
 | Reselling | Sell supplier items without holding stock |
-| Restaurant / Job Orders / Farm | Shown based on your business type |
+| Restaurant / Job Orders / Farm | Shown based on your business type. In **Restaurant**, the printer icon on a kitchen ticket puts it on paper |
 
 ## 15. Settings
 
 Each line opens its own settings.
 
 - **Shop:** shop name, your name, business type, phone and address.
-- **App:** language (English or Twi), low-stock alerts and sale sound.
+- **App:** language (English or Twi), low-stock alerts, sale sound and **Dark theme**. The theme is for this phone only.
+- **Points:** see [Points for regular customers](#points-for-regular-customers).
 - **Receipts & tax:** the message printed on receipts, VAT registration and TIN.
 - **Staff login:** PINs and what each person can open. See [Staff](#10-staff).
 - **Shops** and **Cloud:** see [Phones and shops](#11-phones-and-shops).

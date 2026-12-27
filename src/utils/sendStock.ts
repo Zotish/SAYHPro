@@ -5,6 +5,7 @@ import type { Records } from "../sync/ops.ts";
 import type { RecordName } from "../sync/records.ts";
 import { mixIn } from "./averageCost.ts";
 import { newId } from "./ids.ts";
+import type { StockMove } from "./itemHistory.ts";
 import { intoBatch, moveBatches, r3, stockStatus, takeFromBatches, type Batch } from "./stock.ts";
 
 export interface Sent {
@@ -15,7 +16,7 @@ export interface Sent {
 }
 
 /** What changes in the shop it arrives at. */
-export const ARRIVES: RecordName[] = ["products", "batches", "ledger", "notifications"];
+export const ARRIVES: RecordName[] = ["products", "batches", "ledger", "notifications", "stockMoves"];
 
 const withStock = (p: Product, stock: number): Product => ({ ...p, stock, status: stockStatus(stock, p.min, p.type) });
 
@@ -48,6 +49,7 @@ export function takeIn(records: Records, sent: Sent[], from: string, now = new D
   let products = (records.products as Product[] | undefined) || [];
   let batches = (records.batches as Batch[] | undefined) || [];
   let value = 0;
+  const moves: StockMove[] = [];
   for (const { item, qty, batches: parts } of sent) {
     const known = sameItem(item, products);
     const id = known?.id ?? newId();
@@ -57,6 +59,7 @@ export function takeIn(records: Records, sent: Sent[], from: string, now = new D
     value += after.stock * (after.buyPrice || 0) - (known ? known.stock * (known.buyPrice || 0) : 0);
     products = known ? products.map(p => (p.id === id ? after : p)) : [after, ...products];
     for (const b of parts) batches = intoBatch(batches, id, b.qty, b.no, b.expiry);
+    moves.push({ id: `SM-${newId()}`, at: now.toISOString(), productId: id, qty, kind: "came", note: from });
   }
   const what = sent.length === 1 ? `${sent[0].qty} × ${sent[0].item.name}` : `${sent.length} items`;
   const entry: LedgerEntry = { id: `LG-${newId()}`, at: now.toISOString(), kind: "capital_kind", amount: value, note: `Stock from ${from}: ${what}` };
@@ -69,5 +72,6 @@ export function takeIn(records: Records, sent: Sent[], from: string, now = new D
     batches,
     ledger: value ? [entry, ...((records.ledger as LedgerEntry[] | undefined) || [])] : records.ledger,
     notifications: [news, ...((records.notifications as NotificationItem[] | undefined) || [])],
+    stockMoves: [...moves, ...((records.stockMoves as StockMove[] | undefined) || [])],
   };
 }

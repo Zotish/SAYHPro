@@ -5,16 +5,18 @@ import { useKept } from "../context/Trail";
 import { usePaidNow } from "../context/usePaidNow";
 import { useWhen } from "../context/useWhen";
 import ContactRow from "../components/ContactRow";
+import CustomerCard from "../components/CustomerCard";
 import EditDelete from "../components/EditDelete";
 import usePageSearch from "../components/PageSearch";
 import PlainPage, { Figure, Legend, ListRow, UTabs, counted, plain } from "../components/PlainPage";
 import Ring from "../components/Ring";
-import PlainSheet, { Ends, Field, Hero, Part, Row, Stack, mainButton, rawAmount } from "../components/SheetKit";
+import PlainSheet, { Ends, Field, Hero, Part, Row, Stack, greenLink, mainButton, rawAmount } from "../components/SheetKit";
 import TitleBar, { BarIcon } from "../components/TitleBar";
 import { toast } from "../components/Toast";
 import useAccountPick from "../components/useAccountPick";
 import { initialsOf } from "../utils/avatar";
 import { phoneFits } from "../utils/phoneCheck";
+import { cardOf } from "../utils/points";
 import { returnMarks, returnWord } from "../utils/returns";
 
 interface CustomersProps {
@@ -24,7 +26,7 @@ interface CustomersProps {
 }
 
 export default function Customers({ lang, setScreen }: CustomersProps) {
-  const { customers, sales, deleteCustomer, recordCustomerPayment, tNum, formatTaka } = useApp();
+  const { customers, sales, settings, deleteCustomer, recordCustomerPayment, setCurrentInvoice, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
   const paidNow = usePaidNow();
 
@@ -128,6 +130,11 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
             if (deleteCustomer(open.id)) setOpenId(null);
           }}
           onChat={() => setScreen("messages")}
+          onReceipt={sale => {
+            setCurrentInvoice(sale);
+            setScreen("invoice");
+          }}
+          givesPoints={!!settings.pointsPct}
           formatTaka={formatTaka}
           tNum={tNum}
         />
@@ -188,6 +195,7 @@ function NewCustomerSheet({ isBn, customer, totalDue = 0, owingCount = 0, onBack
   const [name, setName] = useState(customer?.name || "");
   const [phone, setPhone] = useState(customer?.phone || "");
   const [address, setAddress] = useState(customer?.address || "");
+  const [note, setNote] = useState(customer?.note || "");
   const [owes, setOwes] = useState("");
   const due = Number(owes) || 0;
   const canSave = name.trim().length > 1;
@@ -195,7 +203,7 @@ function NewCustomerSheet({ isBn, customer, totalDue = 0, owingCount = 0, onBack
   const save = () => {
     if (!canSave || !phoneFits(phone, isBn, true)) return;
     if (customer) {
-      const now = { name: name.trim(), phone: phone.trim(), address: address.trim() };
+      const now = { name: name.trim(), phone: phone.trim(), address: address.trim(), note: note.trim() || undefined };
       // Sales find their customer by name, so no two may share one
       if (customers.some(c => c.id !== customer.id && c.name.toLowerCase() === now.name.toLowerCase())) {
         toast({ type: "warning", lead: now.name, title: isBn ? "wɔ hɔ dada" : "is already listed" });
@@ -205,7 +213,7 @@ function NewCustomerSheet({ isBn, customer, totalDue = 0, owingCount = 0, onBack
       onClose();
       return;
     }
-    addCustomer({ name: name.trim(), nameBn: name.trim(), phone: phone.trim(), address: address.trim(), due, status: due > 0 ? "due" : "new" });
+    addCustomer({ name: name.trim(), nameBn: name.trim(), phone: phone.trim(), address: address.trim(), note: note.trim() || undefined, due, status: due > 0 ? "due" : "new" });
     onClose();
   };
 
@@ -223,7 +231,8 @@ function NewCustomerSheet({ isBn, customer, totalDue = 0, owingCount = 0, onBack
     >
       <Field label={isBn ? "Din" : "Name"} value={name} onChange={setName} placeholder="Ama Serwaa" autoFocus={!customer} />
       <Field label={isBn ? "Fon" : "Phone"} type="tel" value={phone} onChange={setPhone} placeholder="024 412 3456" />
-      <Field label={isBn ? "Beaeɛ" : "Area"} value={address} onChange={setAddress} placeholder="Osu, Accra" end={!!customer} />
+      <Field label={isBn ? "Beaeɛ" : "Area"} value={address} onChange={setAddress} placeholder="Osu, Accra" />
+      <Field label={isBn ? "Nkyerɛkyerɛmu" : "Note"} value={note} onChange={setNote} placeholder={isBn ? "Fa ka ho" : "Add"} end={!!customer} />
       {customer ? null : <Field label={isBn ? "Ɔde wo ka" : "Owes you"} dot="light" money value={owes} onChange={setOwes} />}
       {!customer && totalDue + due > 0 ? (
         <div className="pt-3.5">
@@ -248,12 +257,14 @@ interface CustomerSheetProps {
   onEdit: () => void;
   onDelete: () => void;
   onChat: () => void;
+  onReceipt: (sale: Sale) => void;
+  givesPoints: boolean;
   formatTaka: (n: number) => string;
   tNum: (n: number | string) => string;
 }
 
 /** One customer: contact, what they owe, recent purchases, collect payment. */
-function CustomerSheet({ customer, sales, isBn, onClose, onCollect, onEdit, onDelete, onChat, formatTaka, tNum }: CustomerSheetProps) {
+function CustomerSheet({ customer, sales, isBn, onClose, onCollect, onEdit, onDelete, onChat, onReceipt, givesPoints, formatTaka, tNum }: CustomerSheetProps) {
   const marks = returnMarks(sales);
   const when = useWhen(isBn);
   const [amount, setAmount] = useState(rawAmount(customer.due));
@@ -261,6 +272,37 @@ function CustomerSheet({ customer, sales, isBn, onClose, onCollect, onEdit, onDe
   const owes = customer.due > 0;
   const pay = Math.min(customer.due, Number(amount) || 0);
   const lastVisit = when.lastVisit(customer);
+  const [page, setPage] = useKept<"main" | "card" | "bought">("customers.page", "main");
+  const toMain = () => setPage("main");
+  const leave = () => {
+    toMain();
+    onClose();
+  };
+
+  const purchase = (s: Sale) => (
+    <ListRow
+      key={s.id}
+      tight
+      leads
+      name={`${s.date} · ${s.time}`}
+      sub={
+        <>
+          {isBn ? "Nneɛma" : "Items"} {tNum(s.items.length)}
+          {isReturn(s) || marks.has(s.id) ? ` · ${returnWord(marks.get(s.id), isBn)}` : s.due > 0 ? ` · ${isBn ? "bosea" : "on credit"}` : ""}
+        </>
+      }
+      value={formatTaka(s.grandTotal)}
+      onClick={() => onReceipt(s)}
+    />
+  );
+
+  if (page === "card") return <CustomerCard customer={customer} isBn={isBn} depth={2} onBack={toMain} onClose={leave} />;
+  if (page === "bought")
+    return (
+      <PlainSheet isBn={isBn} page="bought" onClose={leave} onBack={toMain} title={`${isBn ? "Wɔatɔ" : "Purchases"} · ${isBn ? customer.nameBn : customer.name}`}>
+        {sales.map(purchase)}
+      </PlainSheet>
+    );
 
   return (
     <PlainSheet
@@ -278,6 +320,7 @@ function CustomerSheet({ customer, sales, isBn, onClose, onCollect, onEdit, onDe
       onPickClose={into.close}
     >
       {customer.phone ? <div className="num pb-1 text-sm text-ink/55">{customer.phone}</div> : null}
+      {customer.note ? <div className="pb-2 text-[15px] leading-snug text-ink break-words">{customer.note}</div> : null}
       <ContactRow isBn={isBn} phone={customer.phone} ways={["call", "whatsapp", "chat"]} onChat={onChat} />
       <div className="h-4" />
       <Hero
@@ -295,24 +338,19 @@ function CustomerSheet({ customer, sales, isBn, onClose, onCollect, onEdit, onDe
       <Row label={isBn ? "Wɔatɔ" : "Bought"}>{formatTaka(customer.totalPurchases)}</Row>
       <Row label={isBn ? "Mpɛn" : "Visits"}>{tNum(customer.visits)}</Row>
       <Row label={isBn ? "Bae a etwa to" : "Last visit"}>{lastVisit || "—"}</Row>
+      <Row label={isBn ? "Kaad" : "Card"} onClick={() => setPage("card")}>
+        {givesPoints || customer.points ? `${tNum(customer.points || 0)} ${customer.points === 1 ? "point" : "points"}` : cardOf(customer)}
+      </Row>
 
       {sales.length > 0 ? (
         <>
           <Part>{isBn ? "Deɛ wɔtɔɔ nnansa yi" : "Recent purchases"}</Part>
-          {sales.slice(0, 5).map(s => (
-            <ListRow
-              key={s.id}
-              tight
-              name={`${s.date} · ${s.time}`}
-              sub={
-                <>
-                  {isBn ? "Nneɛma" : "Items"} {tNum(s.items.length)}
-                  {isReturn(s) || marks.has(s.id) ? ` · ${returnWord(marks.get(s.id), isBn)}` : s.due > 0 ? ` · ${isBn ? "bosea" : "on credit"}` : ""}
-                </>
-              }
-              value={formatTaka(s.grandTotal)}
-            />
-          ))}
+          {sales.slice(0, 5).map(purchase)}
+          {sales.length > 5 ? (
+            <button type="button" onClick={() => setPage("bought")} className={`${greenLink} h-11 pr-6`}>
+              {isBn ? "Hwɛ nyinaa" : "See all"} <span className="num">{tNum(sales.length)}</span>
+            </button>
+          ) : null}
         </>
       ) : null}
 

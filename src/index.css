@@ -211,6 +211,101 @@ button:focus-visible, a:focus-visible {
   outline-offset: 2px;
 }
 
+/* --------------------------------------------------------------------------
+   Dark theme, switched on per phone (utils/theme.ts).
+
+   The scales get other steps, and every class follows. "White" is the page and
+   what lies on it, so it goes dark; text that is white by name stays white.
+   Paper stays paper: nothing here is for the printer, and a receipt, a code to
+   scan and the online store keep the light steps on the screen (`own-light`).
+   -------------------------------------------------------------------------- */
+@media screen {
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --color-white: #14171C;
+    --color-ink: #F1F3F5;
+    --color-nv-50: #1B1F26;
+    --color-nv-100: #232831;
+    --color-nv-200: #2D333E;
+    --color-nv-300: #454D5A;
+    --color-nv-600: #A7B0BD;
+    --color-em-50: #13251B;
+    --color-em-100: #173524;
+    --solid: #343B47;
+    --green-text: #4ADE80;
+    --green-text-on: #86EFAC;
+    --green-edge: #23573A;
+    --chart-grid: #232831;
+    --chart-line: #2D333E;
+    --chart-text: #A7B0BD;
+    --series-1: #3987E5;
+    --series-2: #D95926;
+    --series-3: #199E70;
+    --series-4: #C98500;
+    --series-5: #D55181;
+    --series-6: #9085E9;
+    --series-7: #E66767;
+  }
+  /* A popup lies above the page */
+  [data-theme="dark"] :is([role="dialog"], [role="menu"]) {
+    --color-white: #1B1F26;
+    --color-nv-50: #232831;
+    --color-nv-100: #2A303A;
+    --color-nv-200: #353C48;
+  }
+  .own-light, .print-area {
+    color-scheme: light;
+    --color-white: #fff;
+    --color-ink: #000000;
+    --color-nv-50: #F8FAFC;
+    --color-nv-100: #F1F5F9;
+    --color-nv-200: #E2E8F0;
+    --color-nv-300: #CBD5E1;
+    --color-nv-600: #475569;
+    --color-em-50: #F0FDF4;
+    --color-em-100: #DCFCE7;
+    --solid: #000000;
+    --green-text: #15803D;
+    --green-text-on: #166534;
+    --green-edge: #BBF7D0;
+  }
+  [data-theme="dark"] body { background: #0F1115; color: var(--color-ink); }
+  /* The frame behind the cards is the darkest */
+  [data-theme="dark"] :is(.h-screen, .min-h-screen, main).bg-nv-50 { background-color: #0F1115; }
+  @media (min-width: 640px) {
+    [data-theme="dark"] .min-h-\[100dvh\].sm\:bg-nv-50 { background-color: #0F1115; }
+  }
+  [data-theme="dark"] :is(.own-light, .print-area) { background-color: #fff; color: #000; }
+  /* A scanner needs white around the code */
+  [data-theme="dark"] svg.own-light { box-shadow: 0 0 0 14px #fff; border-radius: 1px; }
+  [data-theme="dark"] :is(.text-white, .hover\:text-white:hover, .group:hover .group-hover\:text-white) { color: #fff; }
+  [data-theme="dark"] .text-white\/90 { color: rgb(255 255 255 / 0.9); }
+  [data-theme="dark"] .text-white\/80 { color: rgb(255 255 255 / 0.8); }
+  [data-theme="dark"] .text-white\/70 { color: rgb(255 255 255 / 0.7); }
+  [data-theme="dark"] .text-white\/60 { color: rgb(255 255 255 / 0.6); }
+  [data-theme="dark"] .border-white { border-color: #fff; }
+  [data-theme="dark"] .border-white\/90 { border-color: rgb(255 255 255 / 0.9); }
+  [data-theme="dark"] .border-white\/30 { border-color: rgb(255 255 255 / 0.3); }
+  [data-theme="dark"] .border-white\/20 { border-color: rgb(255 255 255 / 0.2); }
+  [data-theme="dark"] :is(.border-white\/15, .border-white\/10) { border-color: rgb(255 255 255 / 0.12); }
+  [data-theme="dark"] .bg-white\/25 { background-color: rgb(255 255 255 / 0.25); }
+  [data-theme="dark"] .bg-white\/20 { background-color: rgb(255 255 255 / 0.2); }
+  [data-theme="dark"] .bg-white\/15 { background-color: rgb(255 255 255 / 0.15); }
+  [data-theme="dark"] :is(.bg-white\/10, .hover\:bg-white\/10:hover) { background-color: rgb(255 255 255 / 0.1); }
+  /* A black button or pill with white words on it: a step above the page */
+  [data-theme="dark"] [class*="bg-ink"].text-white { --color-ink: var(--solid); }
+  [data-theme="dark"] :is(.text-em-600, .text-em-700, .text-em-800, .text-em-900) { color: var(--green-text); }
+  [data-theme="dark"] :is(.hover\:text-em-700, .hover\:text-em-800):hover { color: var(--green-text-on); }
+  [data-theme="dark"] .group:hover :is(.group-hover\:text-em-600, .group-hover\:text-em-700, .group-hover\:text-em-800) { color: var(--green-text-on); }
+  [data-theme="dark"] .border-em-200 { border-color: var(--green-edge); }
+  [data-theme="dark"] .sidebar-gradient { background: #1B1F26; }
+  [data-theme="dark"] ::placeholder { color: rgb(255 255 255 / 0.4); }
+  [data-theme="dark"] * { scrollbar-color: #454D5A transparent; }
+  [data-theme="dark"] *::-webkit-scrollbar-thumb { background: #454D5A; }
+  [data-theme="dark"] .card-lift:hover { border-color: #454D5A; }
+  [data-theme="dark"] :is(.own-light, .print-area) ::placeholder { color: rgb(0 0 0 / 0.45); }
+}
+
 /* Print */
 @media print {
   .no-print { display: none !important; }

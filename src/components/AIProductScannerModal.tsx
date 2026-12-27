@@ -382,7 +382,7 @@ export default function AIProductScannerModal({
           {/* Main Viewport: Camera / Scanner HUD */}
           {!detectedProduct ? (
             <div className="space-y-3">
-              <div className="relative w-full aspect-4/3 sm:aspect-16/10 rounded-2xl bg-ink overflow-hidden shadow-inner border-2 border-ink/80 flex items-center justify-center">
+              <div className="relative w-full aspect-4/3 sm:aspect-16/10 rounded-2xl bg-black overflow-hidden shadow-inner border-2 border-black/80 flex items-center justify-center">
                 {/* Live Video Feed */}
                 <video
                   ref={videoRef}
@@ -395,7 +395,7 @@ export default function AIProductScannerModal({
                 {/* Fallback View if no camera */}
                 {!hasCamera && (
                   <div className="text-center p-6 space-y-2.5">
-                    <div className="w-14 h-14 rounded-2xl bg-ink border border-ink/80 flex items-center justify-center text-em-300 mx-auto">
+                    <div className="w-14 h-14 rounded-2xl bg-black border border-black/80 flex items-center justify-center text-em-300 mx-auto">
                       <Camera size={26} />
                     </div>
                     <div className="text-white text-xs font-semibold">

@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
-import { Plus, X, Send, Trash2 } from "lucide-react";
-import { useApp, MenuItem, OrderLine, RestaurantOrder, KitchenStatus, Sale, cleanProductName } from "../context/AppContext";
+import { Plus, X, Send, Trash2, Printer } from "lucide-react";
+import { useApp, AddOn, MenuItem, OrderLine, RestaurantOrder, KitchenStatus, Sale, cleanProductName } from "../context/AppContext";
 import { useBack, useKept } from "../context/Trail";
+import { addOnsKey, addOnsPrice, addOnsText, setsOf } from "../utils/addOns";
 import { recordTime, startOfDay } from "../utils/erpCalculations";
+import { usePrintedPages } from "../utils/printPages";
+import { printKitchenTicket } from "../utils/tickets";
+import AddOnPages, { AddOnTaps, addOnsLine } from "../components/AddOns";
 import PlainPage, { ListRow, UTabs, counted, plain } from "../components/PlainPage";
 import PlainSheet, { BareInput, Field, Hero, HeroField, OtherAmount, Pair, Part, Row, Stack, Stepper, Tap, TapHead, Words, canType, greenLink, mainButton, rawAmount } from "../components/SheetKit";
 
@@ -27,6 +31,7 @@ export default function Restaurant({ lang, setScreen }: RestaurantProps) {
   // The order disappears once paid, so the "paid" screen lives here, not in the panel
   const [paidSale, setPaidSale] = useState<Sale | null>(null);
   const [, setTick] = useState(0);
+  usePrintedPages();
 
   // Re-render every 30s so waiting times stay current
   useEffect(() => {
@@ -221,8 +226,10 @@ function OrderPanel({
   onClose: () => void;
   onPaid: (sale: Sale) => void;
 }) {
-  const { updateOrderLines, sendOrderToKitchen, cancelRestaurantOrder, formatTaka, tNum } = useApp();
+  const { updateOrderLines, sendOrderToKitchen, cancelRestaurantOrder, addOnSets, formatTaka, tNum } = useApp();
   const [billing, setBilling] = useState(false);
+  /** The dish whose add-ons are being chosen. */
+  const [asked, setAsked] = useState<{ dish: MenuItem; chosen: AddOn[] } | null>(null);
   const [category, setCategory] = useState("All");
   useBack(1, onClose);
 
@@ -234,10 +241,13 @@ function OrderPanel({
   const qtyOf = (m: MenuItem) => lines.filter(l => l.menuItemId === m.id).reduce((s, l) => s + l.qty, 0);
 
   const setLines = (next: OrderLine[]) => updateOrderLines(order.id, next);
-  const addDish = (m: MenuItem) => {
-    const existing = lines.find(l => l.menuItemId === m.id && !l.sent && !l.note);
+  const addDish = (m: MenuItem, chosen: AddOn[] = []) => {
+    const existing = lines.find(l => addOnsKey(l.menuItemId, l.addOns) === addOnsKey(m.id, chosen) && !l.sent && !l.note);
     if (existing) setLines(lines.map(l => (l.lineId === existing.lineId ? { ...l, qty: l.qty + 1 } : l)));
-    else setLines([...lines, { lineId: `L-${Date.now()}-${m.id}`, menuItemId: m.id, name: m.name, price: m.price, qty: 1, sent: false }]);
+    else {
+      const price = Math.round((m.price + addOnsPrice(chosen)) * 100) / 100;
+      setLines([...lines, { lineId: `L-${Date.now()}-${m.id}`, menuItemId: m.id, name: m.name, price, qty: 1, sent: false, ...(chosen.length ? { addOns: chosen } : {}) }]);
+    }
   };
   const setQty = (lineId: string, qty: number) => setLines(lines.map(l => (l.lineId === lineId ? { ...l, qty } : l)).filter(l => l.qty > 0));
   const setNote = (lineId: string, note: string) => setLines(lines.map(l => (l.lineId === lineId ? { ...l, note } : l)));
@@ -290,7 +300,7 @@ function OrderPanel({
                   <button
                     key={m.id}
                     disabled={!m.available}
-                    onClick={() => addDish(m)}
+                    onClick={() => (setsOf(m, addOnSets).length ? setAsked({ dish: m, chosen: [] }) : addDish(m))}
                     className={`relative rounded-xl border px-3 py-2.5 text-left disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${q > 0 ? "border-em-700" : "border-nv-200"}`}
                   >
                     {q > 0 && <span className="absolute top-2.5 right-3 num text-[13px] font-medium text-em-700">{tNum(q)}</span>}
@@ -321,6 +331,7 @@ function OrderPanel({
                         <Stepper value={String(l.qty)} onChange={v => setQty(l.lineId, Number(v) || 0)} name={l.name} max={99} />
                       )}
                     </div>
+                    {l.addOns?.length ? <div className="text-[13px] leading-[18px] text-ink/55">{addOnsText(l.addOns)}</div> : null}
                     {!l.sent ? (
                       <BareInput
                         value={l.note || ""}
@@ -355,6 +366,26 @@ function OrderPanel({
         </div>
       </div>
       <BillSheet open={billing} order={order} isBn={isBn} defaultServicePct={defaultServicePct} onClose={() => setBilling(false)} onPaid={onPaid} />
+      {asked ? (
+        <PlainSheet
+          isBn={isBn}
+          onClose={() => setAsked(null)}
+          title={asked.dish.name}
+          footer={
+            <button
+              onClick={() => {
+                addDish(asked.dish, asked.chosen);
+                setAsked(null);
+              }}
+              className={mainButton}
+            >
+              {isBn ? "Fa ka ho" : "Add"} · {formatTaka(asked.dish.price + addOnsPrice(asked.chosen))}
+            </button>
+          }
+        >
+          <AddOnTaps sets={setsOf(asked.dish, addOnSets)} chosen={asked.chosen} onChange={chosen => setAsked({ ...asked, chosen })} />
+        </PlainSheet>
+      ) : null}
     </div>
   );
 }
@@ -603,9 +634,12 @@ function KitchenBoard({ isBn, tNum, onStatus }: { isBn: boolean; tNum: (v: numbe
               const late = mins >= 20 && col.id !== "ready";
               return (
                 <div key={t.id} className="rounded-xl border border-nv-200 p-3.5 flex flex-col gap-3 text-[15px] text-ink">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <span className="font-medium truncate">{t.label}</span>
+                  <div className="flex items-center gap-1">
+                    <span className="flex-1 min-w-0 font-medium truncate">{t.label}</span>
                     <span className={`num text-[13px] whitespace-nowrap ${late ? "text-ink font-medium" : "text-ink/55"}`}>{tNum(mins)} min</span>
+                    <button onClick={() => printKitchenTicket(t)} aria-label={`${isBn ? "Tintim" : "Print"}: ${t.label}`} className="w-9 h-9 -my-2 -mr-2 flex items-center justify-center text-ink/55 hover:text-ink cursor-pointer">
+                      <Printer size={17} strokeWidth={1.7} />
+                    </button>
                   </div>
                   <div className="space-y-1">
                     {t.items.map((i, idx) => (
@@ -729,12 +763,13 @@ type Dish = Omit<MenuItem, "id"> & { id?: number };
 
 /** A dish: what it sells for, and how much of that is cost and how much profit. */
 function DishSheet({ dish, categories, isBn, onClose }: { dish: Dish; categories: string[]; isBn: boolean; onClose: () => void }) {
-  const { products, saveMenuItem, deleteMenuItem, formatTaka, tNum } = useApp();
+  const { products, addOnSets, saveMenuItem, deleteMenuItem, formatTaka, tNum } = useApp();
   const [name, setName] = useState(dish.name);
   const [category, setCategory] = useState(dish.category);
   const [price, setPrice] = useState(rawAmount(dish.price));
   const [recipe, setRecipe] = useState(() => dish.recipe.map(r => ({ productId: r.productId, qty: String(r.qty) })));
-  const [page, setPage] = useState<"dish" | "ingredients">("dish");
+  const [addOns, setAddOns] = useState(dish.addOns || []);
+  const [page, setPage] = useState<"dish" | "ingredients" | "add-ons">("dish");
   const [picking, setPicking] = useState<"category" | "ingredient" | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -749,7 +784,7 @@ function DishSheet({ dish, categories, isBn, onClose }: { dish: Dish; categories
 
   const save = () => {
     if (!canSave) return;
-    saveMenuItem({ ...dish, name: name.trim(), category, price: sells, recipe: used.map(r => ({ productId: r.productId, qty: Number(r.qty) })) });
+    saveMenuItem({ ...dish, name: name.trim(), category, price: sells, recipe: used.map(r => ({ productId: r.productId, qty: Number(r.qty) })), addOns: addOns.length ? addOns : undefined });
     onClose();
   };
   const setQty = (productId: number, qty: string) => setRecipe(prev => prev.map(r => (r.productId === productId ? { ...r, qty } : r)));
@@ -782,6 +817,7 @@ function DishSheet({ dish, categories, isBn, onClose }: { dish: Dish; categories
           }
         : null;
 
+  if (page === "add-ons") return <AddOnPages isBn={isBn} depth={2} value={addOns} onChange={setAddOns} onBack={() => setPage("dish")} onClose={onClose} />;
   if (page === "ingredients")
     return (
       <PlainSheet
@@ -905,9 +941,11 @@ function DishSheet({ dish, categories, isBn, onClose }: { dish: Dish; categories
           setPage("ingredients");
           if (recipe.length === 0) setPicking("ingredient");
         }}
-        end
       >
         {used.length > 0 ? tNum(used.length) : <span className="text-ink/35">{isBn ? "Fa ka ho" : "Add"}</span>}
+      </Row>
+      <Row label="Add-ons" onClick={() => setPage("add-ons")} end>
+        {addOnsLine(addOns, addOnSets) || <span className="text-ink/35">{isBn ? "Fa ka ho" : "Add"}</span>}
       </Row>
     </PlainSheet>
   );

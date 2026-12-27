@@ -20,7 +20,7 @@ export const LISTS = {
   products: { key: "dukan_products", newestFirst: true, adds: ["stock"] },
   batches: { key: "dukan_batches", newestFirst: true, adds: ["qty"] },
   sales: { key: "dukan_sales", newestFirst: true },
-  customers: { key: "dukan_customers", newestFirst: true, adds: ["due", "totalPurchases", "visits"] },
+  customers: { key: "dukan_customers", newestFirst: true, adds: ["due", "totalPurchases", "visits", "points"] },
   suppliers: { key: "dukan_suppliers", newestFirst: true, adds: ["due", "paid", "totalPurchases"] },
   purchases: { key: "dukan_purchases", newestFirst: true, adds: ["paid", "due"] },
   expenses: { key: "dukan_expenses", newestFirst: true },
@@ -47,6 +47,12 @@ export const LISTS = {
   businessAlerts: { key: "dukan_business_alerts", newestFirst: true },
   vgoContributions: { key: "vgo_contributions", newestFirst: true },
   vgoWallets: { key: "vgo_wallets", adds: ["balanceVGO", "stakedVGO", "totalEarned"] },
+  heldCarts: { key: "dukan_held_carts", newestFirst: true },
+  purchaseOrders: { key: "dukan_purchase_orders", newestFirst: true },
+  stockCounts: { key: "dukan_stock_counts", newestFirst: true },
+  stockMoves: { key: "dukan_stock_moves", newestFirst: true },
+  timeEntries: { key: "dukan_time_entries", newestFirst: true },
+  addOnSets: { key: "dukan_add_ons" },
 } as const satisfies Record<string, ListRule>;
 
 /** What there is one of, a set of fields rather than a list. */

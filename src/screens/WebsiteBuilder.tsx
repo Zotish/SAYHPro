@@ -331,7 +331,7 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
 
           {/* Interactive Mockup Container */}
           <div
-            className={`transition-all duration-300 rounded-3xl sm:rounded-[2.5rem] border-4 sm:border-[6px] border-ink/80 bg-white shadow-xl sm:shadow-2xl overflow-hidden flex flex-col
+            className={`own-light transition-all duration-300 rounded-3xl sm:rounded-[2.5rem] border-4 sm:border-[6px] border-ink/80 bg-white shadow-xl sm:shadow-2xl overflow-hidden flex flex-col
               ${viewDevice === "mobile" ? "w-full max-w-[360px] h-[520px] sm:h-[640px]" : "w-full max-w-[360px] sm:max-w-[650px] h-[520px] sm:h-[640px]"}`}
           >
             {/* Top Bar / Notch */}
@@ -427,7 +427,7 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
       {/* ========================================================================= */}
       {showLiveModal && (
         <div className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-4xl bg-white rounded-none sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col h-full sm:h-auto sm:max-h-[92vh] border-0 sm:border border-nv-300">
+          <div className="own-light w-full max-w-4xl bg-white rounded-none sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col h-full sm:h-auto sm:max-h-[92vh] border-0 sm:border border-nv-300">
             {/* Browser Address Bar Header */}
             <div className="bg-ink text-white px-4 py-3 flex items-center justify-between gap-3 border-b border-ink/80 flex-shrink-0">
               <div className="hidden sm:flex items-center gap-2">
@@ -719,7 +719,7 @@ export default function WebsiteBuilder({ lang, setScreen }: WebsiteBuilderProps)
       {/* Checkout Drawer / Modal */}
       {showCheckoutModal && (
         <div className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in">
-          <div className="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+          <div className="own-light w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-nv-100">
               <h3 className="font-display font-bold text-base text-ink">
                 {isBn ? "Tua Ka & Delivery" : "Checkout & Delivery"}

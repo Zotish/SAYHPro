@@ -3,10 +3,14 @@ import ReactDOM from 'react-dom/client'
 import App from './App'
 import './index.css'
 import './utils/pwaInstall'
+import CustomerDisplay from './screens/CustomerDisplay'
+import { isDisplayPage } from './utils/customerDisplay'
 import { dropSecondTaps } from './utils/oneTap'
 import { openStore } from './utils/shopStore'
+import { startTheme } from './utils/theme'
 import { typeOverNumbers } from './utils/typeOver'
 
+startTheme()
 dropSecondTaps()
 typeOverNumbers()
 
@@ -32,11 +36,9 @@ if ('serviceWorker' in navigator) {
   }
 }
 
-// The records are read first: the app starts with them on the screen
-openStore().finally(() =>
-  ReactDOM.createRoot(document.getElementById('root')!).render(
-    <React.StrictMode>
-      <App />
-    </React.StrictMode>,
-  ),
-)
+const show = (page: React.ReactNode) => ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode>{page}</React.StrictMode>)
+
+// The screen turned to the customer only follows the till. For the rest the
+// records are read first: the app starts with them on the screen
+if (isDisplayPage()) show(<CustomerDisplay />)
+else openStore().finally(() => show(<App />))

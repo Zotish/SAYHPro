@@ -76,6 +76,9 @@ export interface ReturnPlan {
   total: number;
   offDue: number;
   money: number;
+  /** Points the customer gets back, and those they had been given for these goods. */
+  pointsUsed: number;
+  pointsEarned: number;
   /** Units that go back on the shelf, and what they are worth there. */
   shelf: Map<number, { units: number; value: number }>;
   batches: BatchPart[];
@@ -181,6 +184,8 @@ export function planReturn(
     total,
     offDue,
     money: r2(total - offDue),
+    pointsUsed: part(s => s.pointsUsed),
+    pointsEarned: part(s => s.pointsEarned),
     shelf,
     batches,
     // Never more than the sale had booked: it can have sold units that were not on record
@@ -218,6 +223,8 @@ export function returnRecord(plan: ReturnPlan, offDue = plan.offDue) {
       getfund: minus(plan.tax.getfund),
       total: minus(plan.tax.total),
     },
+    pointsUsed: plan.pointsUsed ? -plan.pointsUsed : undefined,
+    pointsEarned: plan.pointsEarned ? -plan.pointsEarned : undefined,
     grandTotal: minus(plan.total),
     paid: minus(money),
     due: minus(offDue),

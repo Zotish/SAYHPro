@@ -21,6 +21,7 @@ export function receiptLines(sale: Sale, sales: Sale[] = []) {
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const returns = back ? [] : returnsOf(sale, sales);
   const sum = (pick: (s: Sale) => number) => r2(returns.reduce((n, s) => n + pick(s), 0));
+  const pointsUsed = plain(sale.pointsUsed);
   const haggle = sale.priceReduction ?? sale.items.reduce((s, i) => s + Math.max(0, ((i.originalPrice ?? i.price) - i.price) * i.qty), 0);
   const freeValue = sale.items.reduce((s, i) => s + (i.freeQty || 0) * (i.freeItemValue || i.price), 0);
   return {
@@ -43,7 +44,10 @@ export function receiptLines(sale: Sale, sales: Sale[] = []) {
     })),
     subtotal: plain(sale.subtotal),
     serviceCharge: plain(sale.serviceCharge),
-    discount: plain(sale.cashDiscount ?? sale.discount),
+    // Points that paid a part of it are a line of their own
+    discount: r2(Math.max(0, plain(sale.cashDiscount ?? sale.discount) - pointsUsed)),
+    pointsUsed,
+    pointsEarned: plain(sale.pointsEarned),
     haggle: back ? 0 : haggle,
     freeValue: back ? 0 : freeValue,
     grandTotal: plain(sale.grandTotal),
@@ -120,16 +124,16 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
 // 80mm thermal receipt — one tall page
 // ---------------------------------------------------------------------------
 
-type Row =
+export type PaperRow =
   | { kind: "center"; text: string; size: number; bold?: boolean; color?: string }
   | { kind: "pair"; left: string; right: string; size: number; bold?: boolean; color?: string }
   | { kind: "text"; text: string; size: number; color?: string }
   | { kind: "rule" }
   | { kind: "gap"; h: number };
 
-function thermalRows(sale: Sale, settings: ShopSettings, sales: Sale[]): Row[] {
+function thermalRows(sale: Sale, settings: ShopSettings, sales: Sale[]): PaperRow[] {
   const d = receiptLines(sale, sales);
-  const rows: Row[] = [];
+  const rows: PaperRow[] = [];
   rows.push({ kind: "center", text: settings.shopName, size: 30, bold: true });
   if (settings.address) rows.push({ kind: "center", text: settings.address, size: 20, color: MUTED });
   if (settings.phone) rows.push({ kind: "center", text: `Tel: ${settings.phone}`, size: 20, color: MUTED });
@@ -157,6 +161,7 @@ function thermalRows(sale: Sale, settings: ShopSettings, sales: Sale[]): Row[] {
   rows.push({ kind: "pair", left: "Subtotal", right: formatCedi(d.subtotal), size: 22 });
   if (d.serviceCharge > 0) rows.push({ kind: "pair", left: "Service charge", right: formatCedi(d.serviceCharge), size: 22 });
   if (d.discount > 0) rows.push({ kind: "pair", left: "Discount", right: `-${formatCedi(d.discount)}`, size: 22 });
+  if (d.pointsUsed > 0) rows.push({ kind: "pair", left: "Points", right: `-${formatCedi(d.pointsUsed)}`, size: 22 });
   rows.push({ kind: "gap", h: 6 });
   rows.push({ kind: "pair", left: "TOTAL", right: formatCedi(d.grandTotal), size: 30, bold: true });
   if (d.tax) {
@@ -169,6 +174,7 @@ function thermalRows(sale: Sale, settings: ShopSettings, sales: Sale[]): Row[] {
   if (d.moneyBack > 0) rows.push({ kind: "pair", left: "Given back", right: `-${formatCedi(d.moneyBack)}`, size: 22 });
   if (d.due > 0) rows.push({ kind: "pair", left: d.back ? "Off your due" : "Balance due", right: formatCedi(d.due), size: 22, bold: true });
   if (d.change > 0) rows.push({ kind: "pair", left: "Change", right: formatCedi(d.change), size: 22 });
+  if (d.pointsEarned > 0) rows.push({ kind: "pair", left: d.back ? "Points taken back" : "Points earned", right: String(d.pointsEarned), size: 22 });
   if (d.haggle > 0 || d.freeValue > 0) {
     rows.push({ kind: "gap", h: 4 });
     if (d.haggle > 0) rows.push({ kind: "pair", left: "You saved (price)", right: formatCedi(d.haggle), size: 19, color: MUTED });
@@ -179,11 +185,11 @@ function thermalRows(sale: Sale, settings: ShopSettings, sales: Sale[]): Row[] {
   return rows;
 }
 
-function renderThermalCanvas(sale: Sale, settings: ShopSettings, sales: Sale[]): HTMLCanvasElement {
+/** Draws a paper for an 80 mm printer. */
+export function drawRows(rows: PaperRow[]): HTMLCanvasElement {
   const WIDTH = 640; // 80mm at 8 px/mm (~203 dpi)
   const PAD = 34;
-  const rows = thermalRows(sale, settings, sales);
-  const rowHeight = (r: Row) =>
+  const rowHeight = (r: PaperRow) =>
     r.kind === "rule" ? 26 : r.kind === "gap" ? r.h : Math.round(("size" in r ? r.size : 20) * 1.45);
 
   // Measure first — wrapped centred lines add height
@@ -410,6 +416,7 @@ function renderA4Canvases(sale: Sale, settings: ShopSettings, sales: Sale[]): HT
   const totals: Array<[string, string, boolean?]> = [["Subtotal", formatCedi(d.subtotal)]];
   if (d.serviceCharge > 0) totals.push(["Service charge", formatCedi(d.serviceCharge)]);
   if (d.discount > 0) totals.push(["Discount", `-${formatCedi(d.discount)}`]);
+  if (d.pointsUsed > 0) totals.push(["Points", `-${formatCedi(d.pointsUsed)}`]);
   totals.push(["Total", formatCedi(d.grandTotal), true]);
   if (d.tax) {
     totals.push([`incl. VAT ${GHANA_TAX_RATES.vat}%`, formatCedi(d.tax.vat)]);
@@ -421,6 +428,7 @@ function renderA4Canvases(sale: Sale, settings: ShopSettings, sales: Sale[]): HT
   if (d.moneyBack > 0) totals.push(["Given back", `-${formatCedi(d.moneyBack)}`]);
   if (d.due > 0) totals.push([d.back ? "Off your due" : "Balance due", formatCedi(d.due), true]);
   if (d.change > 0) totals.push(["Change", formatCedi(d.change)]);
+  if (d.pointsEarned > 0) totals.push([d.back ? "Points taken back" : "Points earned", String(d.pointsEarned)]);
 
   const needed = 40 + totals.length * 42 + 120;
   if (y + needed > H - M) {
@@ -468,7 +476,7 @@ export async function buildReceiptPdf(sale: Sale, settings: ShopSettings, format
     /* fonts API not available — system fonts are fine */
   }
   if (format === "thermal") {
-    const canvas = renderThermalCanvas(sale, settings, sales);
+    const canvas = drawRows(thermalRows(sale, settings, sales));
     const widthPt = mmToPt(80);
     return canvasPagesToPdf([{ canvas, widthPt, heightPt: widthPt * (canvas.height / canvas.width) }]);
   }

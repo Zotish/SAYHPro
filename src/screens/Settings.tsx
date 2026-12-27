@@ -1,18 +1,20 @@
 import { useState } from "react";
 import type { ComponentType, ReactNode } from "react";
-import { ChevronRight, Cloud, Store, ReceiptText, Globe, Database, LogOut, LockKeyhole, MapPin, UserCheck } from "lucide-react";
+import { ChevronRight, Cloud, Gift, Store, ReceiptText, Globe, Database, LogOut, LockKeyhole, MapPin, UserCheck } from "lucide-react";
 import { BUSINESS_TYPES, GHANA_TAX_RATES, useApp } from "../context/AppContext";
 import { toast } from "../components/Toast";
 import CloudSheet, { useCloud } from "../components/CloudSheet";
 import LoadBackupSheet from "../components/LoadBackupSheet";
 import PlainPage, { plain } from "../components/PlainPage";
 import PinSheet from "../components/PinSheet";
-import PlainSheet, { BigField, Field, LongField, Row as Line, Words, mainButton } from "../components/SheetKit";
+import PlainSheet, { BigField, Field, LongField, NumberLine, Row as Line, Words, mainButton } from "../components/SheetKit";
 import { getSession } from "../utils/auth";
 import { backupName, backupText } from "../utils/backup";
+import { openDisplay } from "../utils/customerDisplay";
 import { downloadBlob } from "../utils/pdf";
 import { OPEN_INSTALL_EVENT, useInstallMode } from "../utils/pwaInstall";
 import { shopsFor } from "../utils/shops";
+import { canGoDark, isDark, setDark } from "../utils/theme";
 import { AT_RECOVERY } from "../utils/cloudWords";
 import { useKept } from "../context/Trail";
 
@@ -107,8 +109,21 @@ export default function Settings({ lang, setLang, setScreen, onLogout, focusId }
 
   // Opened for the recovery code: once, not again when this page is come back to
   const [atRecovery, setAtRecovery] = useKept("settings.recovery", focusId === AT_RECOVERY);
-  const [sheet, setSheet] = useState<"shop" | "app" | "tax" | "data" | "footer" | "tin" | "reset" | "empty" | "load" | "staff" | "pin" | "cloud" | null>(atRecovery ? "cloud" : null);
+  const [sheet, setSheet] = useState<"shop" | "app" | "points" | "tax" | "data" | "footer" | "tin" | "reset" | "empty" | "load" | "staff" | "pin" | "cloud" | null>(atRecovery ? "cloud" : null);
   const withPin = employees.filter(e => e.pin && e.status === "active").length;
+  // Stays on while the number is typed over, and is empty for a moment
+  const [pointsOn, setPointsOn] = useState(!!settings.pointsPct);
+  const setPoints = (on: boolean) => {
+    setPointsOn(on);
+    updateSettings({ pointsPct: on ? 1 : 0 });
+  };
+  const [dark, setDarkOn] = useState(isDark);
+  /** A second screen, turned to the customer, is something of a computer. */
+  const isComputer = window.matchMedia("(min-width: 1024px) and (pointer: fine)").matches;
+  const showDisplay = () => {
+    if (!openDisplay(settings.shopName, lang))
+      toast({ type: "warning", title: isBn ? "Ma pop-up kwan" : "Allow pop-ups for this page" });
+  };
   const setStaffLogin = (on: boolean) => {
     // The owner needs a PIN of their own before anybody is asked for one
     if (on && !settings.ownerPin) return setSheet("pin");
@@ -202,6 +217,15 @@ export default function Settings({ lang, setLang, setScreen, onLogout, focusId }
           value={settings.vatRegistered ? (isBn ? "VAT wɔ so" : "VAT on") : isBn ? "VAT nni so" : "VAT off"}
           onClick={() => setSheet("tax")}
         />
+        <Row
+          icon={Gift}
+          title="Points"
+          value={settings.pointsPct ? (isBn ? "Ɛso" : "On") : isBn ? "Ɛnni so" : "Off"}
+          onClick={() => {
+            setPointsOn(!!settings.pointsPct);
+            setSheet("points");
+          }}
+        />
         {isOwner && (
           <Row
             icon={UserCheck}
@@ -268,6 +292,35 @@ export default function Settings({ lang, setLang, setScreen, onLogout, focusId }
             on={!!settings.soundEnabled}
             onChange={v => updateSettings({ soundEnabled: v })}
           />
+          {canGoDark() ? (
+            <ToggleRow
+              title={isBn ? "Sum ahosuo" : "Dark theme"}
+              on={dark}
+              onChange={on => {
+                setDark(on);
+                setDarkOn(on);
+              }}
+            />
+          ) : null}
+          {isComputer ? <Row title={isBn ? "Otɔfoɔ screen" : "Customer display"} onClick={showDisplay} /> : null}
+        </PlainSheet>
+      ) : null}
+
+      {/* ---------------- Points ---------------- */}
+      {sheet === "points" ? (
+        <PlainSheet isBn={isBn} onClose={() => setSheet(null)} title="Points">
+          <ToggleRow title={isBn ? "Ma atɔfoɔ points" : "Give points"} on={pointsOn} onChange={setPoints} />
+          {pointsOn ? (
+            <>
+              <NumberLine
+                label={isBn ? "Points wɔ ₵100 so" : "Points for each ₵100"}
+                count
+                value={settings.pointsPct || 0}
+                onChange={n => updateSettings({ pointsPct: Math.min(100, n) })}
+              />
+              <Line label={isBn ? "Point 1 tua" : "1 point pays"}>₵1</Line>
+            </>
+          ) : null}
         </PlainSheet>
       ) : null}
 

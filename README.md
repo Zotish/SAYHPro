@@ -6,13 +6,14 @@ For how to use the app, see the [User Guide](docs/USER_GUIDE.md).
 
 ## Features
 
-- **Sell:** point of sale with bargaining, free extras, camera barcode scanning, and five payment methods (Cash, MTN MoMo, Telecel Cash, Card / GhQR, Credit / Due)
+- **Sell:** point of sale with bargaining, free extras, camera barcode scanning, and five payment methods (Cash, MTN MoMo, Telecel Cash, Card / GhQR, Credit / Due); carts on hold, add-ons with a price, barcodes from a scale, and a second screen for the customer
+- **Points:** a share of each sale back in points for customers the shop knows, with a card the till can scan
 - **Returns:** take back some or all of a sale, or cancel it, with stock, money, dues and profit put right
-- **Stock:** items, services, sizes and colours, batches with expiry dates, low-stock alerts, restocking, import from Excel or CSV, and CSV export
-- **Customers and dues:** credit sales, payment collection and SMS reminders
-- **Suppliers and purchases:** purchases that update stock, and supplier balances
-- **Money:** cash and mobile money accounts, income, transfers and expenses, with a monthly limit for personal spending, and a drawer count that shows what is short or over
-- **Staff:** a PIN for each person, nine rights the owner ticks, and the name of who did it on every sale, return, expense and count
+- **Stock:** items, services, sizes and colours, batches with expiry dates, low-stock alerts, restocking, import from Excel or CSV, and CSV export; a full stock count, the history of each item, printed labels with barcodes, and goods made from other goods
+- **Customers and dues:** credit sales, payment collection, SMS reminders, notes and everything a customer bought
+- **Suppliers and purchases:** orders to a supplier that are received whole or in parts, purchases that update stock, and supplier balances
+- **Money:** cash and mobile money accounts, income, transfers and expenses, with a monthly limit for personal spending, and a drawer count that shows what is short or over, with a shift report to print
+- **Staff:** a PIN for each person, nine rights the owner ticks, the name of who did it on every sale, return, expense and count, and the hours each one worked
 - **Cloud:** the shop on several phones at once, also without a network, and back again after a phone is lost
 - **Shops:** several shops for one owner, with their sales side by side and stock sent from one to another
 - **Financial statements:** profit and loss, balance sheet (statement of financial position) and cash flow, for any period, with CSV export
@@ -21,6 +22,7 @@ For how to use the app, see the [User Guide](docs/USER_GUIDE.md).
 - **More:** employees, marketing SMS, delivery hub, banking and loans, reselling, and restaurant, job order or farm modes depending on business type
 - **Account:** phone sign-up (+233) with SMS code, password, recovery code and fingerprint (passkey) login
 - **Installable:** PWA with offline caching, home screen shortcuts and an install prompt
+- **Dark theme:** switched on for each phone in Settings
 
 ## Tech stack
 
@@ -73,6 +75,13 @@ src/
     returns.ts          What a return does to stock, money, dues and profit
     stock.ts            Batches and expiry dates
     itemImport.ts       Reads item lists from Excel and CSV
+    stockCount.ts, itemHistory.ts, parts.ts  A full count, what moved an item, goods made from other goods
+    purchaseOrders.ts   Orders to a supplier, and what has come of them
+    points.ts, addOns.ts  Customers' points and cards, extras on an item
+    timeClock.ts, shiftReport.ts  Hours at work, and the sales between two drawer counts
+    barcodes.ts, labels.ts, printPages.ts, tickets.ts  Drawing barcodes, labels and small papers, and printing them
+    customerDisplay.ts  The screen turned to the customer
+    theme.ts            Light or dark
     shopStore.ts        Where each shop's records are kept on the phone
     shops.ts, sendStock.ts, backup.ts, emptyShop.ts  Several shops, stock between them, backup files, a new shop
     pwaInstall.ts       Install prompt handling

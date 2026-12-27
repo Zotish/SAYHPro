@@ -1,13 +1,16 @@
 import { useState, type ReactNode } from "react";
-import { ChevronDown, Download, FileUp, Plus, PackagePlus } from "lucide-react";
+import { ChevronDown, ClipboardList, Download, MoreVertical, FileUp, Plus, PackagePlus, Tags } from "lucide-react";
 import { useApp, Product } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import AddStockSheet from "../components/AddStockSheet";
 import AdjustSheet from "../components/AdjustSheet";
 import { batchText } from "../components/BatchFields";
+import DropMenu, { menuLine } from "../components/DropMenu";
 import ImportItemsSheet from "../components/ImportItemsSheet";
 import ItemSheet from "../components/ItemSheet";
+import LabelSheet from "../components/LabelSheet";
 import RestockSheet from "../components/RestockSheet";
+import StockCountSheet from "../components/StockCountSheet";
 import usePageSearch from "../components/PageSearch";
 import PlainPage, { Figure, ListRow, Thumb, UTabs, counted, plain } from "../components/PlainPage";
 import RingList from "../components/RingList";
@@ -52,7 +55,7 @@ export default function Inventory({ lang, adding = false }: InventoryProps) {
   const isBn = lang === "bn";
 
   const [search, setSearch] = useKept("stock.search", "");
-  const { searchIcon, searchBelow, searchField } = usePageSearch({ isBn, value: search, onChange: setSearch, placeholder: isBn ? "Hwehwɛ akorae mu" : "Search item or SKU" });
+  const { searchIcon, searchBelow, searchField } = usePageSearch({ isBn, value: search, onChange: setSearch, placeholder: isBn ? "Hwehwɛ akorae mu" : "Search item or SKU", tight: true });
   /** The item whose count is being put right. */
   const [adjusting, setAdjusting] = useState<Product | null>(null);
 
@@ -67,6 +70,8 @@ export default function Inventory({ lang, adding = false }: InventoryProps) {
   /** The item being changed, or what is known of a new one. */
   const [itemSheet, setItemSheet] = useState<{ id?: number; start?: { name?: string; barcode?: string; image?: string } } | null>(adding ? {} : null);
   const [importing, setImporting] = useState(false);
+  /** What the three dots opened. */
+  const [tool, setTool] = useState<"count" | "labels" | null>(null);
   const openItem = products.find(p => p.id === itemSheet?.id);
 
   const totalValue = products.reduce((s, i) => s + i.sellPrice * i.stock, 0);
@@ -204,6 +209,31 @@ export default function Inventory({ lang, adding = false }: InventoryProps) {
     add: { icon: Plus, label: isBn ? "Adeɛ foforɔ" : "New product", onClick: () => setAddStockFor(null) },
     import: { icon: FileUp, label: isBn ? "Fa firi fael mu" : "Import", onClick: () => setImporting(true) },
   };
+  const tools = (shape?: string) => (
+    <DropMenu label={isBn ? "Pii" : "More"} icon={<MoreVertical size={20} />} shape={shape} width="w-48">
+      {close =>
+        (
+          [
+            ["count", ClipboardList, isBn ? "Kan akorae" : "Count stock"],
+            ["labels", Tags, isBn ? "Tintim labels" : "Print labels"],
+          ] as const
+        ).map(([id, Icon, label]) => (
+          <button
+            key={id}
+            role="menuitem"
+            onClick={() => {
+              close();
+              setTool(id);
+            }}
+            className={menuLine}
+          >
+            <Icon size={18} strokeWidth={1.8} className="flex-shrink-0" />
+            {label}
+          </button>
+        ))
+      }
+    </DropMenu>
+  );
 
   return (
     <PlainPage wide>
@@ -211,6 +241,7 @@ export default function Inventory({ lang, adding = false }: InventoryProps) {
         {searchIcon}
         <BarIcon {...actions.export} />
         <BarAdd items={[actions.restock, actions.add, actions.import]} />
+        {tools()}
       </TitleBar>
       {searchBelow}
       <div className="hidden lg:flex items-center gap-2">
@@ -223,6 +254,7 @@ export default function Inventory({ lang, adding = false }: InventoryProps) {
         <button onClick={actions.restock.onClick} className={`${plain.btn} w-auto! px-5`}>
           {actions.restock.label}
         </button>
+        {tools("w-10 h-12 -mr-2 rounded-xl")}
       </div>
 
       <UTabs
@@ -389,6 +421,8 @@ export default function Inventory({ lang, adding = false }: InventoryProps) {
         />
       ) : null}
       {importing ? <ImportItemsSheet isBn={isBn} onClose={() => setImporting(false)} /> : null}
+      {tool === "count" ? <StockCountSheet isBn={isBn} onClose={() => setTool(null)} /> : null}
+      {tool === "labels" ? <LabelSheet isBn={isBn} onClose={() => setTool(null)} /> : null}
 
       {/* Restock — opened by the green Restock button */}
       <RestockSheet

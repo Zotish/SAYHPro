@@ -7,6 +7,7 @@ import { inRange, lastDaysRange, recordTime } from "../utils/erpCalculations";
 import { initialsOf } from "../utils/avatar";
 import { returnMarks, returnWord } from "../utils/returns";
 import { mayOpen } from "../utils/rights";
+import { atWork } from "../utils/timeClock";
 
 interface StaffHomeProps {
   lang: "en" | "bn";
@@ -15,11 +16,12 @@ interface StaffHomeProps {
 
 /** Home for someone who may not see the shop's sales, profit and money: their own sales today and the pages they may open. */
 export default function StaffHome({ lang, setScreen }: StaffHomeProps) {
-  const { user, can, lock, sales, employees, settings, setCurrentInvoice, tNum, formatTaka } = useApp();
+  const { user, can, lock, sales, employees, settings, timeEntries, clock, setCurrentInvoice, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
   const [counting, setCounting] = useState(false);
   const marks = useMemo(() => returnMarks(sales), [sales]);
   const person = employees.find(e => e.id === user?.id);
+  const shift = person && atWork(timeEntries, person.id);
 
   const today = lastDaysRange(1);
   const mine = sales.filter(s => s.byId === user?.id && inRange(recordTime(s), today));
@@ -65,6 +67,21 @@ export default function StaffHome({ lang, setScreen }: StaffHomeProps) {
             <LockKeyhole size={20} strokeWidth={1.8} />
           </button>
         </div>
+
+        {person && (
+          <div className="flex items-center justify-between gap-3">
+            <span className="num text-[15px] text-ink">
+              {shift
+                ? `${isBn ? "Adwuma mu efi" : "At work since"} ${new Date(shift.in).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`
+                : isBn
+                  ? "Wonni adwuma mu"
+                  : "Not at work"}
+            </span>
+            <button onClick={() => clock(person.id)} className={plain.act}>
+              {shift ? (isBn ? "Kɔ fie" : "Clock out") : isBn ? "Ba adwuma" : "Clock in"}
+            </button>
+          </div>
+        )}
 
         {can("sell") && (
           <div>

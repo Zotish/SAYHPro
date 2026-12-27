@@ -323,7 +323,7 @@ export default function CustomerStorefront({
 
 
   return (
-    <div className="min-h-screen bg-white flex flex-col font-sans select-none antialiased text-ink">
+    <div className="own-light min-h-screen bg-white flex flex-col font-sans select-none antialiased text-ink">
       {/* ========================================================================= */}
       {/* MAIN MOBILE WEB CONTAINER                                                 */}
       {/* ========================================================================= */}

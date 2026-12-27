@@ -7,6 +7,8 @@ interface PageSearchProps {
   value: string;
   onChange: (text: string) => void;
   placeholder: string;
+  /** Beside many buttons there is room for one word only. */
+  tight?: boolean;
 }
 
 /**
@@ -14,11 +16,11 @@ interface PageSearchProps {
  * field under it and, tapped again, clears and closes it. On a computer, which
  * has no such bar, the page shows the field itself.
  */
-export default function usePageSearch({ isBn, value, onChange, placeholder }: PageSearchProps) {
+export default function usePageSearch({ isBn, value, onChange, placeholder, tight }: PageSearchProps) {
   const [searching, setSearching] = useState(!!value);
   const label = isBn ? "Hwehwɛ" : "Search";
 
-  const field = (
+  const field = (words: string) => (
     <div className="relative">
       <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/40" />
       <input
@@ -27,7 +29,7 @@ export default function usePageSearch({ isBn, value, onChange, placeholder }: Pa
         type="text"
         autoFocus={searching && !value}
         aria-label={label}
-        placeholder={placeholder}
+        placeholder={words}
         className="w-full h-[46px] pl-10 pr-3 text-[15px] bg-white border border-nv-200 rounded-xl placeholder:text-ink/40 focus:border-ink focus:outline-hidden focus:shadow-none!"
       />
     </div>
@@ -47,7 +49,7 @@ export default function usePageSearch({ isBn, value, onChange, placeholder }: Pa
       />
     ),
     /** Under the title bar of a phone, while it is open. */
-    searchBelow: searching ? <div className="lg:hidden">{field}</div> : null,
-    searchField: field,
+    searchBelow: searching ? <div className="lg:hidden">{field(placeholder)}</div> : null,
+    searchField: field(tight ? label : placeholder),
   };
 }

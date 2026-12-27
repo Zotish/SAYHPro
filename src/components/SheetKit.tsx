@@ -160,7 +160,7 @@ interface FieldProps {
   money?: boolean;
   /** A plain number, such as units in stock. */
   count?: boolean;
-  type?: "text" | "tel";
+  type?: "text" | "tel" | "time";
   dot?: Tone;
   autoFocus?: boolean;
   /** Something small after the field, such as a camera. */
@@ -189,7 +189,7 @@ export function Field({ label, value, onChange, placeholder, money, count, type 
             onChange={e => onChange(e.target.value)}
             placeholder={placeholder}
             style={SAME_TEXT}
-            className={`${BARE} flex-1 min-w-0 self-stretch text-right text-ellipsis ${type === "tel" ? "num" : ""}`}
+            className={`${BARE} ${type === "time" ? "w-auto min-w-20" : "flex-1 min-w-0"} self-stretch text-right text-ellipsis ${type === "text" ? "" : "num"}`}
           />
         )}
       </label>

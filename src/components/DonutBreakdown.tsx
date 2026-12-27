@@ -1,7 +1,9 @@
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 
 /** Validated categorical order (fixed, never cycled past "Other"). */
-export const SERIES_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#6250d6", "#e34948"];
+export const SERIES_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#6250d6", "#e34948"]
+  // The dark theme has its own step of each (index.css)
+  .map((hex, i) => `var(--series-${i + 1}, ${hex})`);
 const OTHER_COLOR = "#a3a9b3";
 
 export interface DonutItem {
@@ -82,7 +84,7 @@ export default function DonutBreakdown({
               innerRadius="64%"
               outerRadius="100%"
               paddingAngle={slices.length > 1 ? 2 : 0}
-              stroke="#ffffff"
+              stroke="var(--color-white)"
               strokeWidth={2}
               isAnimationActive={false}
             >
@@ -92,7 +94,8 @@ export default function DonutBreakdown({
             </Pie>
             <Tooltip
               formatter={(v: any, n: any) => [`${format(Number(v))} · ${Math.round((Number(v) / total) * 100)}%`, n]}
-              contentStyle={{ borderRadius: 10, border: "1px solid #e2e8f0", fontSize: 12, padding: "6px 10px" }}
+              contentStyle={{ background: "var(--color-white)", borderRadius: 10, border: "1px solid var(--color-nv-200)", fontSize: 12, padding: "6px 10px" }}
+              itemStyle={{ color: "var(--color-ink)" }}
             />
           </PieChart>
         </ResponsiveContainer>

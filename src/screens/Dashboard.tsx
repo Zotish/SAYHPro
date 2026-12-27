@@ -191,12 +191,12 @@ export default function Dashboard({ lang, setScreen }: DashboardProps) {
                     <stop offset="100%" stopColor="#16A34A" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid vertical={false} stroke="#eef0f3" />
-                <XAxis dataKey={isBn ? "dayBn" : "day"} tick={{ fontSize: 11, fill: "#6b7280" }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 10, fill: "#9ca3af" }} tickFormatter={v => tNum(v)} axisLine={false} tickLine={false} width={44} />
+                <CartesianGrid vertical={false} stroke="var(--chart-grid, #eef0f3)" />
+                <XAxis dataKey={isBn ? "dayBn" : "day"} tick={{ fontSize: 11, fill: "var(--chart-text, #6b7280)" }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 10, fill: "var(--chart-text, #9ca3af)" }} tickFormatter={v => tNum(v)} axisLine={false} tickLine={false} width={44} />
                 <Tooltip
                   formatter={(v: any, name: any) => [formatTaka(Number(v)), name === "sales" ? (isBn ? "Tɔn" : "Sales") : isBn ? "Mfasoɔ" : "Profit"]}
-                  contentStyle={{ borderRadius: 12, border: "1px solid #e5e7eb", fontSize: 12 }}
+                  contentStyle={{ background: "var(--color-white)", borderRadius: 12, border: "1px solid var(--chart-line, #e5e7eb)", fontSize: 12 }}
                 />
                 <Area type="monotone" dataKey="sales" stroke="#16A34A" strokeWidth={2} fill="url(#dashSales)" />
                 <Area type="monotone" dataKey="profit" stroke="#2a78d6" strokeWidth={2} fill="none" />

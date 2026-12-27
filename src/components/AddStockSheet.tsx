@@ -277,7 +277,7 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
           /* ---------- Camera + AI detection ---------- */
           <div className="space-y-4">
             {/* Viewfinder / photo */}
-            <div className="relative w-full aspect-[4/3] rounded-2xl overflow-hidden bg-ink">
+            <div className="relative w-full aspect-[4/3] rounded-2xl overflow-hidden bg-black">
               {scan.status === "live" ? (
                 <>
                   <video ref={videoRef} playsInline muted className={`w-full h-full object-cover ${cameraState === "on" ? "" : "invisible"}`} />

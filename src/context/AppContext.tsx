@@ -18,6 +18,14 @@ import { demoVatSwitch } from "../utils/vatMonths";
 import { expenseName as nameOfExpense } from "../utils/expenseNames";
 import { shortName, tradingName } from "../utils/avatar";
 import { undoFields, undoRows } from "../utils/undo";
+import { addOnsText, type AddOn, type AddOnSet } from "../utils/addOns";
+import { WALK_IN, asHeld, type HeldCart, type OpenCart } from "../utils/cart";
+import { KEEP_MOVES, type StockMove } from "../utils/itemHistory";
+import { make } from "../utils/parts";
+import { pointsEarned } from "../utils/points";
+import type { PurchaseOrder } from "../utils/purchaseOrders";
+import { countResult, offBy, stockAfterCount, type CountLine, type StockCount } from "../utils/stockCount";
+import { atWork, type TimeEntry } from "../utils/timeClock";
 import { newId } from "../utils/ids";
 import { openShopId, recordsOf, shopStore, watchOtherTabs } from "../utils/shopStore";
 import { ARRIVES, sendOut, takeIn, worthOf } from "../utils/sendStock";
@@ -25,7 +33,7 @@ import { keepInSync, pushSoon, syncOthers } from "../sync/cloud";
 import { changeKept, readLink, readRecords, saveChange } from "../sync/engine";
 import { savedRecords } from "../sync/saved";
 import { mergeOne } from "../sync/merge";
-import { intoBatch, moveBatches, stockStatus, takeFromBatches } from "../utils/stock";
+import { intoBatch, moveBatches, r3, stockStatus, takeFromBatches } from "../utils/stock";
 import type { Batch, BatchPart } from "../utils/stock";
 import { planReturn, putBack, returnRecord } from "../utils/returns";
 import { fixPurchase, supplierNamed } from "../utils/purchaseFix";
@@ -45,6 +53,7 @@ import { toast } from "../components/Toast";
 
 export type { LedgerEntry, FixedAsset } from "../utils/financialStatements";
 export type { Batch } from "../utils/stock";
+export type { AddOn, AddOnSet, HeldCart, PurchaseOrder, StockCount, StockMove, TimeEntry };
 
 export const toBnDigits = (val: number | string | undefined | null): string => {
   if (val === undefined || val === null) return "";
@@ -125,6 +134,12 @@ export interface Product {
   groupName?: string;
   size?: string;
   colour?: string;
+  /** What one is made of, for goods the shop makes itself. */
+  parts?: RecipeLine[];
+  /** The sets of extras a customer can choose with it. */
+  addOns?: string[];
+  /** Its five digits on the scale, for barcodes with the weight in them. */
+  scaleNo?: string;
 }
 
 export interface CartItem {
@@ -139,6 +154,8 @@ export interface CartItem {
   freeQty?: number;
   freeItemValue?: number;
   image?: string;
+  /** Extras chosen with it. Their price is in `price` and `originalPrice` already. */
+  addOns?: AddOn[];
 }
 
 export interface SaleItem {
@@ -180,6 +197,9 @@ export interface Sale {
   nonCashDiscount?: number;
   /** Haggled price reductions across the items (list price − agreed price). */
   priceReduction?: number;
+  /** Points the customer paid with (part of the discount), and points this sale gave them. */
+  pointsUsed?: number;
+  pointsEarned?: number;
   vat: number;
   tax?: SaleTax;
   serviceCharge?: number;
@@ -395,6 +415,8 @@ export interface MenuItem {
   emoji?: string;
   available: boolean;
   recipe: RecipeLine[];
+  /** The sets of extras a guest can choose with it. */
+  addOns?: string[];
 }
 
 export interface RestaurantTable {
@@ -409,11 +431,16 @@ export interface OrderLine {
   lineId: string;
   menuItemId: number;
   name: string;
+  /** With its add-ons. */
   price: number;
   qty: number;
+  addOns?: AddOn[];
   note?: string;
   sent: boolean; // already sent to the kitchen
 }
+
+/** What the kitchen and the bill say under a dish: its add-ons, and what was asked for. */
+const underDish = (l: OrderLine) => [addOnsText(l.addOns), l.note?.trim()].filter(Boolean).join(" · ") || undefined;
 
 export interface RestaurantOrder {
   id: string;
@@ -455,6 +482,12 @@ export interface Customer {
   status: "vip" | "regular" | "due" | "new";
   rating: number;
   avatar: string;
+  /** Points they can pay with: one is worth one cedi (utils/points). */
+  points?: number;
+  /** What is on a card of theirs that was scanned. Without one they have a number of their own. */
+  card?: string;
+  /** Something to remember about them. */
+  note?: string;
 }
 
 export interface Supplier {
@@ -503,6 +536,8 @@ export interface Purchase {
   createdAt?: string;
   /** ISO: when it was last put right. */
   correctedAt?: string;
+  /** The order these goods came for. */
+  orderId?: string;
   by?: string;
 }
 
@@ -625,6 +660,8 @@ export interface ShopSettings {
   /** The app asks who is using it, and staff sign in with their own PIN. */
   staffLogin?: boolean;
   ownerPin?: Pin;
+  /** The part of every sale a customer gets back in points, in %. Missing or 0: no points. */
+  pointsPct?: number;
 }
 
 export interface NewPurchase {
@@ -634,6 +671,8 @@ export interface NewPurchase {
   items: PurchaseItem[];
   paid: number;
   paymentMethod: string;
+  /** The order these goods came for. */
+  orderId?: string;
 }
 
 export interface PriceChange {
@@ -845,6 +884,22 @@ interface AppContextType {
   /** `batch`: which batch the units go out of, or the number and date they came in with. */
   adjustStock: (id: number, qtyDelta: number, reason: string, batch?: { id?: string; no?: string; expiry?: string }) => void;
   batches: Batch[];
+  /** Makes goods out of their parts (utils/parts). */
+  makeItem: (id: number, qty: number) => void;
+  /** What moved the stock besides sales and purchases (utils/itemHistory). */
+  stockMoves: StockMove[];
+  /** The whole stock counted by hand. One without `doneAt` is still going on. */
+  stockCounts: StockCount[];
+  startCount: (category?: string) => string;
+  /** What was found of an item, or null to take its line out again. */
+  countItem: (countId: string, productId: number, counted: number | null) => void;
+  /** Puts the stock right by what was found. */
+  finishCount: (countId: string) => void;
+  dropCount: (countId: string) => void;
+  /** Extras a customer can choose with an item. */
+  addOnSets: AddOnSet[];
+  saveAddOnSet: (set: Omit<AddOnSet, "id"> & { id?: string }) => string;
+  deleteAddOnSet: (id: string) => void;
 
   // Sales
   sales: Sale[];
@@ -859,6 +914,11 @@ interface AppContextType {
    * their due when `accountId` is "due".
    */
   returnSale: (saleId: string, qty: number[], back: { accountId: string; damaged?: boolean }) => Sale | null;
+  /** Carts that wait while other people are served. */
+  heldCarts: HeldCart[];
+  holdCart: (cart: OpenCart) => void;
+  /** Takes one off the list: deleted, or because it was opened again. */
+  dropHeldCart: (id: string, opened?: boolean) => void;
   lastSaleIncome: number | null;
   setLastSaleIncome: (val: number | null) => void;
 
@@ -890,6 +950,12 @@ interface AppContextType {
   updatePurchase: (id: string, purchase: NewPurchase) => PriceChange[];
   /** Takes a purchase out as if it had never been written down. */
   deletePurchase: (id: string) => void;
+  /** Goods ordered from a supplier that have not come yet (utils/purchaseOrders). */
+  purchaseOrders: PurchaseOrder[];
+  saveOrder: (order: Pick<PurchaseOrder, "supplier" | "items" | "expected"> & { id?: string }) => PurchaseOrder;
+  /** The rest will not come any more. */
+  closeOrder: (id: string) => void;
+  deleteOrder: (id: string) => void;
 
   // Restaurant
   menuItems: MenuItem[];
@@ -972,6 +1038,13 @@ interface AppContextType {
   updateEmployee: (id: number, emp: Partial<Employee>) => void;
   deleteEmployee: (id: number) => void;
   paySalary: (empId: number, accountId: string) => void;
+  /** When staff came and left (utils/timeClock). */
+  timeEntries: TimeEntry[];
+  /** They come to work, or leave when they are there. */
+  clock: (employeeId: number) => void;
+  /** Puts an entry right, or adds one that was forgotten. */
+  saveTime: (entry: Omit<TimeEntry, "id"> & { id?: string }) => void;
+  deleteTime: (id: string) => void;
 
   // Messages: the conversations already opened, so the home badge counts only what is new
   messagesRead: string[];
@@ -1451,6 +1524,66 @@ const initialMenuItems: MenuItem[] = [
   { id: 8, name: "Hot Milo", category: "Drinks", price: 15, emoji: "☕", available: true, recipe: [{ productId: 5, qty: 0.1 }, { productId: 3, qty: 0.25 }] },
 ];
 
+// ---------- Orders, counts, hours and add-ons of the demo ----------
+/** YYYY-MM-DD, so many days from today. */
+const dayAhead = (n: number) => {
+  const d = new Date(seedToday.getFullYear(), seedToday.getMonth(), seedToday.getDate() + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const initialPurchaseOrders: PurchaseOrder[] = [
+  {
+    id: "PO-1001",
+    supplier: "Nestlé Ghana Ltd",
+    at: daysAgo(1, 9).toISOString(),
+    expected: dayAhead(2),
+    items: [
+      { product: "Ideal Milk 160g", productId: 3, qty: 96, cost: 9.5 },
+      { product: "Milo Drink 400g", productId: 5, qty: 24, cost: 32 },
+    ],
+  },
+];
+
+const initialStockCounts: StockCount[] = [
+  {
+    id: "SC-1",
+    at: daysAgo(9, 18).toISOString(),
+    doneAt: daysAgo(9, 19).toISOString(),
+    category: "Grocery",
+    lines: [
+      { productId: 12, name: "Geisha Mackerel", expected: 46, counted: 44, cost: 18 },
+      { productId: 8, name: "Gino Rice 5kg", expected: 21, counted: 22, cost: 85 },
+      { productId: 9, name: "Shito Hot Pepper Sauce", expected: 40, counted: 40, cost: 20 },
+      { productId: 1, name: "Frytol Cooking Oil 5L", expected: 24, counted: 24, cost: 110 },
+    ],
+  },
+];
+
+/** The last week at work, and who is there now. */
+const initialTimeEntries: TimeEntry[] = initialEmployees
+  .flatMap((e, who) =>
+    Array.from({ length: 7 }, (_, d): TimeEntry | null => {
+      const from = daysAgo(d, 8).getTime() + ((e.id * 7 + d * 5) % 20) * 60 * 1000;
+      const to = daysAgo(d, 17).getTime() + ((e.id * 11 + d * 13) % 40) * 60 * 1000;
+      const now = Date.now();
+      // Sundays the shop is shut, and one person is off on another day
+      if (from > now || new Date(from).getDay() === 0 || (d === 3 && who === 2)) return null;
+      return { id: `TM-${e.id}-${d}`, employeeId: e.id, in: new Date(from).toISOString(), ...(to < now ? { out: new Date(to).toISOString() } : {}) };
+    }).flatMap(x => x || [])
+  )
+  .sort((a, b) => b.in.localeCompare(a.in));
+
+const initialAddOnSets: AddOnSet[] = [
+  {
+    id: "AO-1",
+    name: "Extras",
+    options: [
+      { id: "AO-1-1", name: "Extra meat", price: 10 },
+      { id: "AO-1-2", name: "Egg", price: 5 },
+      { id: "AO-1-3", name: "Shito", price: 0 },
+    ],
+  },
+];
+
 const initialSettings: ShopSettings = {
   shopName: "Kofi Provisions & Retail Mart",
   shopNameBn: "Kofi Nsɛm Supermarket",
@@ -1839,6 +1972,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [limitAlert, setLimitAlert] = useState<LimitAlert | null>(null);
   const [shortPay, setShortPay] = useState<ShortPay | null>(null);
   const [jobs, setJobs] = useState<Job[]>(() => load("jobs", []));
+  const [heldCarts, setHeldCarts] = useState<HeldCart[]>(() => load("heldCarts", []));
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(() => load("purchaseOrders", initialPurchaseOrders));
+  const [stockCounts, setStockCounts] = useState<StockCount[]>(() => load("stockCounts", initialStockCounts));
+  const [stockMoves, setStockMoves] = useState<StockMove[]>(() => load("stockMoves", []));
+  const [timeEntries, setTimeEntries] = useState<TimeEntry[]>(() => load("timeEntries", initialTimeEntries));
+  const [addOnSets, setAddOnSets] = useState<AddOnSet[]>(() => load("addOnSets", initialAddOnSets));
   const [farmCrops, setFarmCrops] = useState<FarmCrop[]>(() => load("farmCrops", []));
   const alertLogRef = useRef(alertLog);
   alertLogRef.current = alertLog;
@@ -1913,6 +2052,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     products, batches, sales, customers, suppliers, purchases, expenses, accounts, transactions, drawerCounts, employees, notifications,
     ledger, fixedAssets, menuItems, restaurantTables, restaurantOrders, kitchenTickets, jobs, farmCrops, smsCampaigns, courierParcels,
     bankApplications, smeLoanOffers, paymentLinks, resellProducts, monitoringRules, businessAlerts, vgoContributions, vgoWallets,
+    heldCarts, purchaseOrders, stockCounts, stockMoves, timeEntries, addOnSets,
     settings, books, vatPayments, alertLog, metaAdSync, digitalPayments, storefront, vgoPool, smsBalance, messagesRead,
   } satisfies Record<RecordName, unknown>;
   const change = {
@@ -1922,6 +2062,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     restaurantOrders: setRestaurantOrders, kitchenTickets: setKitchenTickets, jobs: setJobs, farmCrops: setFarmCrops, smsCampaigns: setSmsCampaigns,
     courierParcels: setCourierParcels, bankApplications: setBankApplications, smeLoanOffers: setSmeLoanOffers, paymentLinks: setPaymentLinks,
     resellProducts: setResellProducts, monitoringRules: setMonitoringRules, businessAlerts: setBusinessAlerts, vgoContributions: setVgoContributions,
+    heldCarts: setHeldCarts, purchaseOrders: setPurchaseOrders, stockCounts: setStockCounts, stockMoves: setStockMoves, timeEntries: setTimeEntries,
+    addOnSets: setAddOnSets,
     vgoWallets: setVgoWallets, settings: setSettings, books: setBooks, vatPayments: setVatPayments, alertLog: setAlertLog, metaAdSync: setMetaAdSync,
     digitalPayments: setDigitalPayments, storefront: setStorefront, vgoPool: setVgoPool, smsBalance: setSmsBalance, messagesRead: setMessagesRead,
   } as Record<RecordName, React.Dispatch<React.SetStateAction<any>>>;
@@ -2245,6 +2387,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const fewerInBatches = (item: Product, stock: number): BatchPart[] =>
     stock < item.stock ? takeFromBatches(batches, item.id, item.stock - stock, item.stock, Date.now()) : [];
 
+  /** Writes down what moved the stock of an item, other than a sale or a purchase. */
+  const logMoves = (moves: Array<Pick<StockMove, "productId" | "qty" | "kind" | "note">>) => {
+    const at = new Date().toISOString();
+    const lines = moves.filter(m => Math.abs(m.qty) > 0.0005).map((m): StockMove => ({ ...m, qty: r3(m.qty), note: m.note || undefined, id: `SM-${newId()}`, at, by: by.by }));
+    if (lines.length) setStockMoves(prev => [...lines, ...prev].slice(0, KEEP_MOVES));
+  };
+
   const addProducts: AppContextType["addProducts"] = (list, changes = []) => {
     // The newest item comes first in the list, and these keep the order they are in
     const ids = list.map(() => newId()).reverse();
@@ -2265,6 +2414,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         moveBatches(prev, edits.flatMap(e => fewerInBatches(e.before, e.after.stock)))
       )
     );
+    logMoves([
+      ...fresh.map(f => ({ productId: f.item.id, qty: isGoods(f.item) ? f.item.stock || 0 : 0, kind: "new" as const })),
+      ...edits.map(e => ({ productId: e.after.id, qty: e.after.stock - e.before.stock, kind: "typed" as const })),
+    ]);
     const posts = [
       // Stock that arrives with a new item was not bought through Purchases: the owner brought it in
       ...fresh.map(f => ({ kind: "capital_kind" as const, amount: stockWorth(f.item), ref: String(f.item.id), note: `Stock added: ${f.item.name}` })),
@@ -2300,6 +2453,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       p = typed(before, p);
       const after = withChange(before, p);
       post(...stockPosts(before, after));
+      logMoves([{ productId: id, qty: after.stock - before.stock, kind: "typed" }]);
       const out = fewerInBatches(before, after.stock);
       if (out.length) setBatches(prev => moveBatches(prev, out));
     }
@@ -2311,6 +2465,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const p = products.find(x => x.id === id);
     setProducts(prev => prev.filter(item => item.id !== id));
     if (batches.some(b => b.productId === id)) setBatches(prev => prev.filter(b => b.productId !== id));
+    if (stockMoves.some(m => m.productId === id)) setStockMoves(prev => prev.filter(m => m.productId !== id));
     // Whatever was still on the shelf is written off
     if (p) post({ kind: "stock_adjust", amount: -stockWorth(p), ref: String(id), note: `Item removed: ${p.name}` });
     if (p) toastDeleted(cleanProductName(p.name));
@@ -2330,6 +2485,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (out.length) setBatches(prev => moveBatches(prev, out));
     else if (qtyDelta > 0 && (batch?.no || batch?.expiry)) setBatches(prev => intoBatch(prev, id, qtyDelta, batch.no, batch.expiry));
     setProducts(prev => prev.map(item => (item.id === id ? withChange(item, { stock: Math.max(0, item.stock + qtyDelta) }) : item)));
+    logMoves([{ productId: id, qty: stock - before.stock, kind: "adjust", note: reason }]);
     toast({
       type: "success",
       lead: cleanProductName(before.name),
@@ -2339,11 +2495,100 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const makeItem: AppContextType["makeItem"] = (id, qty) => {
+    const item = products.find(p => p.id === id);
+    const made = item && make(item, qty, products, batches, Date.now());
+    if (!item || !made) return;
+    const n = r3(made.products.find(p => p.id === id)!.stock - item.stock);
+    setProducts(made.products);
+    setBatches(made.batches);
+    // Nothing was bought or sold: the parts only became something else
+    const was = products.reduce((sum, p) => sum + stockWorth(p), 0);
+    const is = made.products.reduce((sum, p) => sum + stockWorth(p), 0);
+    post(
+      { kind: "capital_kind", amount: made.gift, ref: String(id), note: `Stock whose cost was not known: ${item.name}` },
+      { kind: "stock_adjust", amount: is - was - made.gift, ref: String(id), note: `Made: ${item.name}` }
+    );
+    logMoves([
+      { productId: id, qty: n, kind: "made" },
+      ...made.used.map(u => ({ productId: u.item.id, qty: -u.qty, kind: "used" as const, note: cleanProductName(item.name) })),
+    ]);
+    toast({
+      type: "success",
+      lead: `${formatNum(n)} × ${cleanProductName(item.name)}`,
+      title: lang === "bn" ? "ayɛ" : "made",
+      undo: undoThis(),
+      undone: "Stock put back",
+    });
+  };
+
+  // ---------- The whole stock counted ----------
+  const startCount: AppContextType["startCount"] = category => {
+    const id = `SC-${newId()}`;
+    setStockCounts(prev => [{ id, at: new Date().toISOString(), category, lines: [], ...by }, ...prev]);
+    return id;
+  };
+
+  const countItem: AppContextType["countItem"] = (countId, productId, counted) => {
+    const item = products.find(p => p.id === productId);
+    if (!item) return;
+    setStockCounts(prev =>
+      prev.map(c => {
+        if (c.id !== countId || c.doneAt) return c;
+        const line: CountLine | null =
+          counted === null ? null : { productId, name: item.name, expected: item.stock, counted: Math.max(0, r3(counted)), cost: item.buyPrice || 0 };
+        const there = c.lines.some(l => l.productId === productId);
+        return { ...c, lines: there ? c.lines.flatMap(l => (l.productId !== productId ? [l] : line ? [line] : [])) : line ? [line, ...c.lines] : c.lines };
+      })
+    );
+  };
+
+  const finishCount: AppContextType["finishCount"] = countId => {
+    const count = stockCounts.find(c => c.id === countId);
+    if (!count || count.doneAt || !count.lines.length) return;
+    const after = stockAfterCount(products, count.lines);
+    const out = products.flatMap(p => (after.has(p.id) ? fewerInBatches(p, after.get(p.id)!) : []));
+    if (out.length) setBatches(prev => moveBatches(prev, out));
+    setProducts(prev => prev.map(p => (after.has(p.id) ? withChange(p, { stock: after.get(p.id)! }) : p)));
+    // What is missing is a cost. What turned up makes that cost smaller: often it was only counted under the wrong name
+    const worth = products.reduce((sum, p) => sum + (after.has(p.id) ? stockWorth({ ...p, stock: after.get(p.id)! }) - stockWorth(p) : 0), 0);
+    post({ kind: "stock_adjust", amount: worth, ref: countId, note: "Stock count" });
+    logMoves(products.flatMap(p => (after.has(p.id) ? [{ productId: p.id, qty: after.get(p.id)! - p.stock, kind: "count" as const }] : [])));
+    setStockCounts(prev => prev.map(c => (c.id === countId ? { ...c, doneAt: new Date().toISOString(), ...by } : c)));
+    const { net } = countResult(count.lines);
+    toast({
+      type: "success",
+      lead: lang === "bn" ? "Wɔakan akorae" : "Stock counted",
+      title: net ? `· ${net < 0 ? "−" : "+"}${formatCedi(Math.abs(net))}` : count.lines.some(l => offBy(l)) ? "" : lang === "bn" ? "· ɛyɛ pɛ" : "· all right",
+      undo: undoThis(),
+      undone: "Count open again",
+    });
+  };
+
+  const dropCount: AppContextType["dropCount"] = countId => {
+    setStockCounts(prev => prev.filter(c => c.id !== countId));
+    toastDeleted(lang === "bn" ? "Akorae kan" : "Stock count");
+  };
+
+  // ---------- Add-ons ----------
+  const saveAddOnSet: AppContextType["saveAddOnSet"] = set => {
+    const id = set.id ?? `AO-${newId()}`;
+    setAddOnSets(prev => (prev.some(s => s.id === id) ? prev.map(s => (s.id === id ? { ...s, ...set, id } : s)) : [...prev, { ...set, id }]));
+    return id;
+  };
+
+  const deleteAddOnSet = (id: string) => {
+    const gone = addOnSets.find(s => s.id === id);
+    setAddOnSets(prev => prev.filter(s => s.id !== id));
+    if (gone) toastDeleted(gone.name);
+  };
+
   const sendStock: AppContextType["sendStock"] = (to, lines) => {
     const { sent, products: left, batches: leftBatches } = sendOut(products, batches, lines, Date.now());
     if (!sent.length) return;
     setProducts(left);
     setBatches(leftBatches);
+    logMoves(sent.map(s => ({ productId: s.item.id, qty: -s.qty, kind: "sent" as const, note: to.name })));
     const what = sent.length === 1 ? `${formatNum(sent[0].qty)} × ${sent[0].item.name}` : `${formatNum(sent.length)} items`;
     post({ kind: "capital_kind", amount: -worthOf(sent), note: `Stock to ${to.name}: ${what}` });
 
@@ -2438,10 +2683,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const owedForGoods = [...sentBy.values()].flat().reduce((sum, i) => sum + i.qty * i.cost, 0);
     const seller = online ? {} : by;
 
+    // Points are for people the shop knows: those on the list, and whoever is put on it by this sale
+    const known = isNamed(saleData) && (saleData.due > 0 || customerAt(customers, saleData) >= 0);
+    const earned = known ? pointsEarned(saleData.grandTotal, settings.pointsPct) : 0;
+
     const saleId = `sale-${newId()}`;
     const newSale: Sale = {
       ...saleData,
       ...seller,
+      pointsUsed: saleData.pointsUsed || undefined,
+      pointsEarned: earned || undefined,
       items: saleData.items.map((i, line) => (parts[line].length ? { ...i, batches: parts[line] } : i)),
       priceReduction: saleData.priceReduction ?? saleHaggleReduction(saleData),
       vat: tax ? tax.total : saleData.vat || 0,
@@ -2559,10 +2810,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               rating: 5,
               avatar: holder.slice(0, 1).toUpperCase(),
               status: "due",
+              ...(earned ? { points: earned } : {}),
             },
             ...prev,
           ];
         }
+        const points = Math.round(((prev[idx].points || 0) - (saleData.pointsUsed || 0) + earned) * 100) / 100;
         return prev.map((c, i) =>
           i === idx
             ? {
@@ -2573,6 +2826,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 visits: c.visits + 1,
                 lastVisit: now.toISOString(),
                 status: markOf(c, c.due + saleData.due),
+                ...(points || c.points ? { points } : {}),
               }
             : c
         );
@@ -2636,6 +2890,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!online && !quiet) toast({ type: "success", lead: lang === "bn" ? "Wɔatɔ nnoɔma awie" : "Sale saved", title: `· ${formatCedi(saleData.grandTotal)}` });
 
     return newSale;
+  };
+
+  const holdCart: AppContextType["holdCart"] = cart => {
+    if (!cart.lines.length) return;
+    setHeldCarts(prev => [{ id: `HC-${newId()}`, at: new Date().toISOString(), cart: asHeld(cart), by: by.by }, ...prev]);
+  };
+  const dropHeldCart: AppContextType["dropHeldCart"] = (id, opened) => {
+    const gone = heldCarts.find(c => c.id === id);
+    setHeldCarts(prev => prev.filter(c => c.id !== id));
+    if (gone && !opened) toastDeleted(gone.cart.customer === WALK_IN ? (lang === "bn" ? "Kɛntɛn" : "Cart") : gone.cart.customer);
   };
 
   const placeOnlineOrder: AppContextType["placeOnlineOrder"] = order => {
@@ -2737,8 +3001,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         prev.map(c => {
           if (c.id !== holder.id) return c;
           const due = Math.round((c.due - offDue) * 100) / 100;
+          // The points they had paid with come back, and those these goods had given go
+          const points = Math.round(((c.points || 0) + plan.pointsUsed - plan.pointsEarned) * 100) / 100;
           return {
             ...c,
+            ...(points || c.points ? { points } : {}),
             due,
             dueSince: sinceOf({ ...c, due }, [back, ...sales]),
             totalPurchases: Math.max(0, c.totalPurchases - plan.total),
@@ -2962,6 +3229,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (after.name !== before.name) {
       const theirs = new Set(ordersFrom(before).map(p => p.id));
       setPurchases(prev => prev.map(p => (theirs.has(p.id) ? { ...p, supplier: after.name } : p)));
+      setPurchaseOrders(prev => prev.map(o => (o.supplier.toLowerCase() === before.name.toLowerCase() ? { ...o, supplier: after.name } : o)));
     }
     toast({ type: "success", lead: tradingName(after.name), title: lang === "bn" ? "ayɛ foforɔ" : "updated" });
   };
@@ -3075,9 +3343,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       invoiceNo: purchase.invoiceNo,
       paidUpfront: purchase.paid,
       paidFrom: acc?.id,
+      ...(purchase.orderId ? { orderId: purchase.orderId } : {}),
       createdAt: (() => {
-        const d = new Date(purchase.date);
-        return (isNaN(d.getTime()) ? new Date() : d).toISOString();
+        const d = new Date(purchase.date), now = new Date();
+        // Only the day is chosen: a purchase of today was made now
+        return (isNaN(d.getTime()) || d.toDateString() === now.toDateString() ? now : d).toISOString();
       })(),
       by: by.by,
     };
@@ -3212,6 +3482,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!order) return;
     correctPurchase(order, null);
     toastDeleted(`${tradingName(order.supplier)} ${formatCedi(order.total)}`);
+  };
+
+  // ---------- Goods ordered ----------
+  const saveOrder: AppContextType["saveOrder"] = ({ id, ...order }) => {
+    const before = purchaseOrders.find(o => o.id === id);
+    const saved: PurchaseOrder = before
+      ? { ...before, ...order }
+      : {
+          ...order,
+          // Goods may have come on an order that was deleted since. Its number is not given out again
+          id: nextNumber("PO", [...purchaseOrders.map(o => o.id), ...purchases.flatMap(p => p.orderId ?? [])]),
+          at: new Date().toISOString(),
+          by: by.by,
+        };
+    setPurchaseOrders(prev => (before ? prev.map(o => (o.id === saved.id ? saved : o)) : [saved, ...prev]));
+    toast({
+      type: "success",
+      lead: lang === "bn" ? "Ahyɛdeɛ" : "Order",
+      title: before ? (lang === "bn" ? "ayɛ foforɔ" : "updated") : lang === "bn" ? "akora so" : "saved",
+      undo: undoThis(),
+      undone: "Order undone",
+    });
+    return saved;
+  };
+
+  const closeOrder = (id: string) => {
+    setPurchaseOrders(prev => prev.map(o => (o.id === id ? { ...o, closedAt: new Date().toISOString() } : o)));
+    toast({ type: "info", lead: id, title: lang === "bn" ? "atoto mu" : "closed", undo: undoThis(), undone: "Order open again" });
+  };
+
+  const deleteOrder = (id: string) => {
+    setPurchaseOrders(prev => prev.filter(o => o.id !== id));
+    toastDeleted(id);
   };
 
   /** Finds the cash account an expense was paid from (by id or display name). */
@@ -3662,7 +3965,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteEmployee = (id: number) => {
     const gone = employees.find(item => item.id === id);
     setEmployees(prev => prev.filter(item => item.id !== id));
+    if (timeEntries.some(e => e.employeeId === id)) setTimeEntries(prev => prev.filter(e => e.employeeId !== id));
     if (gone) toastDeleted(gone.name);
+  };
+
+  // ---------- Hours at work ----------
+  const clock = (employeeId: number) => {
+    const who = employees.find(e => e.id === employeeId);
+    if (!who) return;
+    const open = atWork(timeEntries, employeeId);
+    const now = new Date();
+    setTimeEntries(prev => (open ? prev.map(e => (e.id === open.id ? { ...e, out: now.toISOString() } : e)) : [{ id: `TM-${newId()}`, employeeId, in: now.toISOString() }, ...prev]));
+    const time = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+    toast({
+      type: "success",
+      lead: who.name,
+      title: open ? (lang === "bn" ? `akɔ · ${time}` : `out · ${time}`) : lang === "bn" ? `aba · ${time}` : `in · ${time}`,
+      undo: undoThis(),
+      undone: "Undone",
+    });
+  };
+
+  const saveTime: AppContextType["saveTime"] = ({ id, ...entry }) => {
+    setTimeEntries(prev =>
+      (id ? prev.map(e => (e.id === id ? { ...e, ...entry } : e)) : [{ ...entry, id: `TM-${newId()}` }, ...prev]).sort((a, b) => b.in.localeCompare(a.in))
+    );
+    toast({ type: "success", title: lang === "bn" ? "Bere no akora so" : "Hours saved", undo: undoThis(), undone: "Undone" });
+  };
+
+  const deleteTime = (id: string) => {
+    setTimeEntries(prev => prev.filter(e => e.id !== id));
+    toastDeleted(lang === "bn" ? "Bere" : "Hours");
   };
 
   const paySalary = (empId: number, accountId: string) => {
@@ -3805,7 +4138,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       orderId,
       ticketNo: order.ticketNo,
       label: orderLabel(order),
-      items: unsent.map(l => ({ name: l.name, qty: l.qty, note: l.note })),
+      items: unsent.map(l => ({ name: l.name, qty: l.qty, note: underDish(l) })),
       status: "new",
       createdAt: new Date().toISOString(),
     };
@@ -3851,7 +4184,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         buyPrice: recipeCost(l.menuItemId),
         discount: 0,
         menuItemId: l.menuItemId,
-        note: l.note,
+        note: underDish(l),
       }));
     const subtotal = r2(items.reduce((s, i) => s + i.price * i.qty, 0));
     const serviceCharge = r2((subtotal * Math.max(0, payment.serviceChargePct)) / 100);
@@ -4154,7 +4487,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         courierParcels: initialCourierParcels, bankApplications: initialBankApplications, digitalPayments: initialDigitalPayments,
         paymentLinks: initialPaymentLinks, resellProducts: initialResellProducts, storefront: initialStorefrontConfig,
         monitoringRules: initialMonitoringRules, businessAlerts: initialBusinessAlerts, vgoContributions: initialVgoContributions,
-        vgoWallets: initialVgoWallets, vgoPool: initialVgoPool,
+        vgoWallets: initialVgoWallets, vgoPool: initialVgoPool, purchaseOrders: initialPurchaseOrders, stockCounts: initialStockCounts,
+        timeEntries: initialTimeEntries, addOnSets: initialAddOnSets,
       },
       false
     );
@@ -4181,6 +4515,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateProduct,
         deleteProduct,
         adjustStock,
+        makeItem,
+        stockMoves,
+        stockCounts,
+        startCount,
+        countItem,
+        finishCount,
+        dropCount,
+        addOnSets,
+        saveAddOnSet,
+        deleteAddOnSet,
+        heldCarts,
+        holdCart,
+        dropHeldCart,
         sales,
         currentInvoice,
         setCurrentInvoice,
@@ -4205,6 +4552,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addPurchases,
         updatePurchase,
         deletePurchase,
+        purchaseOrders,
+        saveOrder,
+        closeOrder,
+        deleteOrder,
         menuItems,
         saveMenuItem,
         deleteMenuItem,
@@ -4262,6 +4613,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateEmployee,
         deleteEmployee,
         paySalary,
+        timeEntries,
+        clock,
+        saveTime,
+        deleteTime,
         messagesRead,
         markMessagesRead: (id: string) => setMessagesRead(prev => (prev.includes(id) ? prev : [...prev, id])),
         notifications,

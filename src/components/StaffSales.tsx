@@ -1,11 +1,12 @@
 import { useMemo } from "react";
 import { isReturn, useApp } from "../context/AppContext";
 import { useKept } from "../context/Trail";
-import { BarRow } from "./PlainPage";
-import PlainSheet from "./SheetKit";
+import { BarRow, plain } from "./PlainPage";
+import PlainSheet, { Row } from "./SheetKit";
 import SpanTabs, { spanRange, type SpanChoice } from "./SpanTabs";
 import { returnMarks, returnWord } from "../utils/returns";
 import { salesBySeller } from "../utils/staffSales";
+import { hoursText, workedIn } from "../utils/timeClock";
 
 interface StaffSalesProps {
   isBn: boolean;
@@ -16,12 +17,16 @@ interface StaffSalesProps {
 
 /** Reports > Staff: what each person sold, and their sales behind each bar. */
 export default function StaffSales({ isBn, setScreen, choice, onChoice }: StaffSalesProps) {
-  const { sales, settings, employees, setCurrentInvoice, tNum, formatTaka } = useApp();
+  const { sales, settings, employees, timeEntries, setCurrentInvoice, tNum, formatTaka } = useApp();
   const [openId, setOpenId] = useKept<string | null>("staff.person", null);
 
   const people = useMemo(() => salesBySeller(sales, spanRange(choice)), [sales, choice]);
   const marks = useMemo(() => returnMarks(sales), [sales]);
   const top = Math.max(1, ...people.map(p => p.total));
+  const worked = employees
+    .map(e => ({ id: e.id, name: isBn ? e.nameBn : e.name, ms: workedIn(timeEntries, e.id, spanRange(choice), Date.now()) }))
+    .filter(e => e.ms > 0)
+    .sort((a, b) => b.ms - a.ms);
 
   // Today's name of the person: it may have been corrected since the sale
   const nameOf = (p: { id: string; name: string }) =>
@@ -52,6 +57,17 @@ export default function StaffSales({ isBn, setScreen, choice, onChoice }: StaffS
             />
           ))}
         </div>
+      )}
+
+      {worked.length > 0 && (
+        <section>
+          <h2 className={plain.section}>{isBn ? "Bere a wɔyɛɛ adwuma" : "Hours"}</h2>
+          {worked.map(e => (
+            <Row key={e.id} item label={e.name}>
+              {hoursText(e.ms)}
+            </Row>
+          ))}
+        </section>
       )}
 
       {person && (

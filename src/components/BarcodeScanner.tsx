@@ -12,6 +12,8 @@ interface BarcodeScannerProps {
 
 /** Out of sight for this long (ms), a pack is a new one when it comes back. Shorter gaps are a shaky hand. */
 const GONE_AFTER = 1200;
+/** …and not found in this many looks: on a slow phone one look alone can take that long. */
+const GONE_LOOKS = 3;
 
 type Decoder = (video: HTMLVideoElement) => Promise<string | null>;
 
@@ -106,6 +108,7 @@ export default function BarcodeScanner({ open, lang, onClose, onDetected }: Barc
     let cancelled = false;
     let lastCode = "";
     let lastSeen = 0;
+    let missed = 0;
 
     (async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -140,11 +143,12 @@ export default function BarcodeScanner({ open, lang, onClose, onDetected }: Barc
           const now = Date.now();
           // One pack counts once while it is held there. Take it away and back for one more.
           if (code) {
-            const another = code !== lastCode || now - lastSeen > GONE_AFTER;
+            const another = code !== lastCode || (missed >= GONE_LOOKS && now - lastSeen > GONE_AFTER);
             lastCode = code;
             lastSeen = now;
+            missed = 0;
             if (another) handleCode(code);
-          }
+          } else missed++;
         } catch {
           /* keep scanning */
         }

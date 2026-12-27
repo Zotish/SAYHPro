@@ -17,6 +17,12 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="alternate icon" href="/icons/favicon.png" />
 
+    <!-- The dark theme from the first moment, not after a white flash (utils/theme.ts) -->
+    <script>
+      try {
+        if (localStorage.getItem('haid-theme') === 'dark') document.documentElement.dataset.theme = 'dark'
+      } catch {}
+    </script>
 
   </head>
   <body>

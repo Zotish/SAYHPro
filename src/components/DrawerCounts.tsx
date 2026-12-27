@@ -1,17 +1,22 @@
-import { useApp, type DrawerCount } from "../context/AppContext";
+import { paymentLabel, useApp, type DrawerCount } from "../context/AppContext";
 import { useKept } from "../context/Trail";
+import { usePrintedPages } from "../utils/printPages";
+import { shiftReport } from "../utils/shiftReport";
+import { printShiftReport } from "../utils/tickets";
 import { MONEY, moneyName } from "./DrawerSheet";
 import { ListRow, plain } from "./PlainPage";
-import PlainSheet, { Hero, Row } from "./SheetKit";
+import PlainSheet, { Hero, Part, Row, greenLink } from "./SheetKit";
 
 /** The counts already made, newest first. */
 export default function DrawerCounts({ isBn, onCount }: { isBn: boolean; onCount: () => void }) {
-  const { drawerCounts, can, tNum, formatTaka } = useApp();
+  const { drawerCounts, sales, settings, can, tNum, formatTaka } = useApp();
   const [openId, setOpenId] = useKept<string | null>("money.count", null);
   const open = drawerCounts.find(c => c.id === openId);
+  const shift = open && shiftReport(open, drawerCounts, sales);
+  usePrintedPages();
 
-  const dayOf = (c: DrawerCount) => new Date(c.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-  const timeOf = (c: DrawerCount) => new Date(c.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const dayOf = (c: { at: string | number }) => new Date(c.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const timeOf = (c: { at: string | number }) => new Date(c.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   const offOf = (c: DrawerCount) => Math.round((c.counted - c.expected) * 100) / 100;
   const offWord = (off: number) => (off < 0 ? (isBn ? "Asua" : "Short") : off > 0 ? (isBn ? "Aboro so" : "Over") : isBn ? "Ɛyɛ pɛ" : "Correct");
 
@@ -59,6 +64,30 @@ export default function DrawerCounts({ isBn, onCount }: { isBn: boolean; onCount
                 </Row>
               ))
             : null}
+          {shift ? (
+            <>
+              <Part>{isBn ? "Shift amanneɛbɔ" : "Shift report"}</Part>
+              <Row label={isBn ? "Efi" : "From"}>
+                {dayOf({ at: shift.from })} · {timeOf({ at: shift.from })}
+              </Row>
+              <Row label={isBn ? "Tɔn" : "Sales"}>{tNum(shift.count)}</Row>
+              {shift.paid.map(p => (
+                <Row key={p.id} label={p.id === "due" ? (isBn ? "Bosea" : "On credit") : paymentLabel(p.id)}>
+                  {formatTaka(p.amount)}
+                </Row>
+              ))}
+              {shift.discounts ? <Row label={isBn ? "Boɔ so teɛ" : "Discounts"}>{formatTaka(shift.discounts)}</Row> : null}
+              {shift.returns ? <Row label={isBn ? "Asan aba" : "Returned"}>{formatTaka(shift.returns)}</Row> : null}
+              {shift.drawerIn === undefined ? null : <Row label={isBn ? "Akɔ adaka mu" : "Into the drawer"}>{formatTaka(shift.drawerIn)}</Row>}
+              {shift.drawerOut === undefined ? null : <Row label={isBn ? "Afiri adaka mu" : "Out of the drawer"}>{formatTaka(shift.drawerOut)}</Row>}
+              <Row label={isBn ? "Tɔn nyinaa" : "Total sales"} sum end>
+                {formatTaka(shift.total)}
+              </Row>
+              <button type="button" onClick={() => printShiftReport(open, shift, settings)} className={`${greenLink} h-11 pr-6`}>
+                {isBn ? "Tintim" : "Print"}
+              </button>
+            </>
+          ) : null}
         </PlainSheet>
       )}
     </>

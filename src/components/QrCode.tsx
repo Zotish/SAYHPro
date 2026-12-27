@@ -19,7 +19,7 @@ export default function QrCode({ text, label }: { text: string; label: string })
   }, [text]);
 
   return (
-    <svg role="img" aria-label={label} viewBox={`0 0 ${code?.side || 1} ${code?.side || 1}`} shapeRendering="crispEdges" className="w-[208px] h-[208px] text-black">
+    <svg role="img" aria-label={label} viewBox={`0 0 ${code?.side || 1} ${code?.side || 1}`} shapeRendering="crispEdges" className="own-light w-[208px] h-[208px] text-black">
       {code ? <path d={code.path} fill="currentColor" /> : null}
     </svg>
   );

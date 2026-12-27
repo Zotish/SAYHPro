@@ -251,6 +251,7 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
               <Row label={isBn ? "Nyinaa Nketewa" : "Subtotal"} value={formatTaka(d.subtotal)} mono />
               {d.serviceCharge > 0 && <Row label={isBn ? "Som ka" : "Service charge"} value={formatTaka(d.serviceCharge)} mono />}
               {d.discount > 0 && <Row label={isBn ? "Boɔ So Teɛ" : "Discount"} value={`-${formatTaka(d.discount)}`} mono />}
+              {d.pointsUsed > 0 && <Row label="Points" value={`-${formatTaka(d.pointsUsed)}`} mono />}
               <div className="flex justify-between font-extrabold text-sm pt-1">
                 <span>{isBn ? "NE NYINAA" : "TOTAL"}</span>
                 <span className="font-mono">{formatTaka(d.grandTotal)}</span>
@@ -267,6 +268,7 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
               {d.moneyBack > 0 && <Row label={isBn ? "Sika asan akɔ" : "Given back"} value={`-${formatTaka(d.moneyBack)}`} mono />}
               {d.due > 0 && <Row label={d.back ? (isBn ? "Yi firi wo ka mu" : "Off your due") : isBn ? "Aka" : "Balance due"} value={formatTaka(d.due)} mono bold />}
               {d.change > 0 && <Row label={isBn ? "Nsesaeɛ" : "Change"} value={formatTaka(d.change)} mono />}
+              {d.pointsEarned > 0 && <Row label={d.back ? (isBn ? "Points a wɔayi" : "Points taken back") : isBn ? "Points a woanya" : "Points earned"} value={tNum(d.pointsEarned)} mono />}
               {(d.haggle > 0 || d.freeValue > 0) && (
                 <div className="text-[10px] text-ink/50 pt-1">
                   {d.haggle > 0 && <Row label="You saved (price)" value={formatTaka(d.haggle)} mono />}
@@ -360,6 +362,7 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
                 <Row label={isBn ? "Nyinaa Nketewa" : "Subtotal"} value={formatTaka(d.subtotal)} mono />
                 {d.serviceCharge > 0 && <Row label={isBn ? "Som ka" : "Service charge"} value={formatTaka(d.serviceCharge)} mono />}
                 {d.discount > 0 && <Row label={isBn ? "Boɔ So Teɛ" : "Discount"} value={`-${formatTaka(d.discount)}`} mono />}
+                {d.pointsUsed > 0 && <Row label="Points" value={`-${formatTaka(d.pointsUsed)}`} mono />}
                 <div className="flex justify-between font-bold text-lg text-ink border-t border-nv-200 pt-2">
                   <span>{isBn ? "Ne Nyinaa" : "Total"}</span>
                   <span className="num">{formatTaka(d.grandTotal)}</span>
@@ -375,6 +378,7 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
                 {(!d.back || d.paid > 0) && <Row label={d.back ? (isBn ? "Sika asan akɔ" : "Given back") : isBn ? "Wɔatua" : "Paid"} value={formatTaka(d.paid)} mono />}
                 {d.moneyBack > 0 && <Row label={isBn ? "Sika asan akɔ" : "Given back"} value={`-${formatTaka(d.moneyBack)}`} mono />}
                 {d.due > 0 && <Row label={d.back ? (isBn ? "Yi firi wo ka mu" : "Off your due") : isBn ? "Aka" : "Balance due"} value={formatTaka(d.due)} mono bold />}
+                {d.pointsEarned > 0 && <Row label={d.back ? (isBn ? "Points a wɔayi" : "Points taken back") : isBn ? "Points a woanya" : "Points earned"} value={tNum(d.pointsEarned)} mono />}
               </div>
             </div>
             <p className="text-xs text-ink/50 pt-2">{settings.receiptFooter || "Thank you for your business. Medaase!"}</p>

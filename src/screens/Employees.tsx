@@ -4,14 +4,17 @@ import { useApp, Employee } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import ContactRow from "../components/ContactRow";
 import EditDelete from "../components/EditDelete";
+import HoursPages from "../components/HoursPages";
 import PinSheet from "../components/PinSheet";
 import RightsSheet from "../components/RightsSheet";
 import PlainPage, { BarRow, HBar, Seg, plain } from "../components/PlainPage";
 import PlainSheet, { Bars, Field, Hero, Row, mainButton } from "../components/SheetKit";
 import useAccountPick from "../components/useAccountPick";
 import { firstNames, initialsOf } from "../utils/avatar";
+import { monthRange } from "../utils/erpCalculations";
 import { phoneFits } from "../utils/phoneCheck";
 import { RIGHTS, rightsOfRole } from "../utils/rights";
+import { atWork, hoursText, workedIn } from "../utils/timeClock";
 
 interface EmployeesProps {
   lang: "en" | "bn";
@@ -178,8 +181,8 @@ function EmployeeSheet({
   onDelete: () => void;
   formatTaka: (n: number) => string;
 }) {
-  const { user, setUser, settings, updateSettings, updateEmployee } = useApp();
-  const [step, setStep] = useState<"pin" | "owner" | "rights" | null>(null);
+  const { user, setUser, settings, updateSettings, updateEmployee, timeEntries } = useApp();
+  const [step, setStep] = useState<"pin" | "owner" | "rights" | "hours" | null>(null);
   const from = useAccountPick(isBn ? "Tua fi" : "Pay from");
   const paid = paidThisMonth(employee);
   const shownName = isBn ? employee.nameBn : employee.name;
@@ -231,6 +234,7 @@ function EmployeeSheet({
       />
     );
   }
+  if (step === "hours") return <HoursPages employee={employee} isBn={isBn} depth={2} onBack={back} onClose={onClose} />;
   if (step === "rights") {
     return (
       <RightsSheet
@@ -281,6 +285,9 @@ function EmployeeSheet({
       <Row label={isBn ? "Akatua" : "Salary"}>{formatTaka(employee.salary)}</Row>
       <Row label={isBn ? "Ofii ase" : "Joined"}>{employee.joined}</Row>
       <Row label={isBn ? "Tuaa a etwa to" : "Last paid"}>{employee.lastPaid || "—"}</Row>
+      <Row label={isBn ? "Bere a wɔyɛɛ adwuma" : "Hours"} onClick={() => setStep("hours")}>
+        {atWork(timeEntries, employee.id) ? (isBn ? "Ɔwɔ adwuma mu" : "At work") : hoursText(workedIn(timeEntries, employee.id, monthRange(), Date.now()))}
+      </Row>
 
       {/* Only the owner says who signs in and what they see */}
       {user?.id === "owner" ? (

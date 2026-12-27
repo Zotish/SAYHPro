@@ -1,20 +1,26 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  ArrowLeft, Banknote, Barcode, ChevronRight, CreditCard, Plus, Printer, Receipt, Search, Smartphone, Tag, Wallet, X,
+  ArrowLeft, Banknote, Barcode, ChevronRight, CreditCard, Pause, Plus, Printer, Receipt, Search, Smartphone, Tag, Wallet, X,
 } from "lucide-react";
-import { useApp, type CartItem, type Product, type Sale, cleanProductName, cleanProductNameBn } from "../context/AppContext";
+import { useApp, type AddOn, type AddOnSet, type CartItem, type HeldCart, type Product, type Sale, cleanProductName, cleanProductNameBn } from "../context/AppContext";
 import { clearToast, toast } from "../components/Toast";
+import { AddOnTaps } from "../components/AddOns";
 import BarcodeScanner from "../components/BarcodeScanner";
+import HeldCarts from "../components/HeldCarts";
 import { ListRow, Thumb, plain } from "../components/PlainPage";
 import PlainSheet, {
   AmountInput, Field, Hero, Icons, Line, NumberLine, Part, Row, Stepper, Tap, canType, greenLink, mainButton, rawAmount, withCommas,
 } from "../components/SheetKit";
-import { WALK_IN, keepCart, readCart } from "../utils/cart";
+import { addOnsPrice, addOnsText, setsOf } from "../utils/addOns";
+import { inUnit, isMeasured, readScaleCode, scaleNumber } from "../utils/barcodes";
+import { WALK_IN, cartNow, inCart, keepCart, lineKey, readCart } from "../utils/cart";
+import { showCustomer } from "../utils/customerDisplay";
 import { priceCuts } from "../utils/erpCalculations";
 import { phoneFits } from "../utils/phoneCheck";
+import { customerByCard, pointsToUse } from "../utils/points";
 import { matchBarcode } from "../utils/productRecognition";
 import { itemsToSell } from "../utils/resell";
-import { wholeLeft } from "../utils/stock";
+import { leftToSell, r3 } from "../utils/stock";
 
 interface POSProps {
   lang: "en" | "bn";
@@ -36,6 +42,10 @@ interface TillItemProps {
   item: Product;
   /** Its line in the cart, if it is there already. */
   line?: CartItem;
+  /** How many of it other lines have: the same item with other add-ons. */
+  others: number;
+  /** The extras that can go with it. */
+  sets: AddOnSet[];
   isBn: boolean;
   /** Back to the cart it was opened from. */
   onBack?: () => void;
@@ -45,19 +55,28 @@ interface TillItemProps {
 }
 
 /** One item on its way into the cart, or changed there: the price agreed, how many, and what is given free with it. */
-function TillItem({ item, line, isBn, onBack, onClose, onSave, onRemove }: TillItemProps) {
+function TillItem({ item, line, others, sets, isBn, onBack, onClose, onSave, onRemove }: TillItemProps) {
   const { can, tNum, formatTaka } = useApp();
-  const list = item.sellPrice;
+  const service = item.type === "service";
+  /** Weighed or measured: half of one can be sold. */
+  const measured = !service && isMeasured(item.unit);
+  const left = r3(leftToSell(item) - others);
+  const [chosen, setChosen] = useState<AddOn[]>(line?.addOns || []);
+  const list = cents(item.sellPrice + addOnsPrice(chosen));
   const [price, setPrice] = useState(line?.price === 0 ? "0" : rawAmount(line?.price ?? list));
-  const [qty, setQty] = useState(String(line?.qty ?? 1));
+  const [qty, setQty] = useState(String(line?.qty ?? Math.min(1, left)));
   const [free, setFree] = useState(String(line?.freeQty || 0));
 
-  const service = item.type === "service";
-  const left = wholeLeft(item);
+  /** What was agreed for the item stays agreed: an add-on only puts its own price on it. */
+  const choose = (next: AddOn[]) => {
+    if (price !== "") setPrice(rawAmount(cents(Math.max(0, Number(price) + addOnsPrice(next) - addOnsPrice(chosen)))) || "0");
+    setChosen(next);
+  };
+
   // Left empty, the list price stands there in grey, and that is what it is sold for
   const agreed = price === "" ? list : Number(price);
   const n = Number(qty) || 0;
-  const extra = service ? 0 : Math.max(0, Math.min(Number(free) || 0, left - n));
+  const extra = service ? 0 : Math.max(0, Math.min(Number(free) || 0, r3(left - n)));
   const full = cents(list * n);
   const total = cents(agreed * n);
   const under = priceCuts({ items: [{ name: item.name, qty: n, price: agreed, originalPrice: list, buyPrice: item.buyPrice, freeQty: extra }] }).underCost;
@@ -76,6 +95,7 @@ function TillItem({ item, line, isBn, onBack, onClose, onSave, onRemove }: TillI
       freeQty: extra,
       freeItemValue: list,
       image: item.image,
+      ...(chosen.length ? { addOns: chosen } : {}),
     });
 
   const cell = "min-w-0 pt-1 pb-2.5 border-b border-nv-100";
@@ -103,7 +123,7 @@ function TillItem({ item, line, isBn, onBack, onClose, onSave, onRemove }: TillI
               {isBn ? "Yi fi hɔ" : "Remove"}
             </button>
           ) : null}
-          <button type="button" onClick={save} disabled={n < 1 || blocked} className={`${mainButton} flex-1`}>
+          <button type="button" onClick={save} disabled={n <= 0 || blocked} className={`${mainButton} flex-1`}>
             {line ? (isBn ? "Sesa" : "Update") : isBn ? "Fa gu kɛntɛn mu" : "Add to cart"} · {formatTaka(total)}
           </button>
         </div>
@@ -129,12 +149,20 @@ function TillItem({ item, line, isBn, onBack, onClose, onSave, onRemove }: TillI
         </p>
       ) : null}
 
-      <Line label={isBn ? "Dodow" : "Amount"}>
+      {sets.length ? <AddOnTaps sets={sets} chosen={chosen} onChange={choose} /> : null}
+      <Line label={`${isBn ? "Dodow" : "Amount"}${measured ? ` · ${item.unit}` : ""}`}>
         <span className="flex items-center flex-shrink-0">
-          <button type="button" onClick={() => setQty("1")} className={`${greenLink} h-9 px-2`}>
+          <button type="button" onClick={() => setQty(String(Math.min(1, left)))} className={`${greenLink} h-9 px-2`}>
             Min
           </button>
-          <Stepper value={qty} onChange={setQty} name={isBn ? "Dodow" : "Amount"} min={1} max={left} autoFocus={false} />
+          <Stepper
+            value={qty}
+            onChange={setQty}
+            name={isBn ? "Dodow" : "Amount"}
+            {...(measured ? { min: 0, by: 0.5, decimals: 3 } : { min: 1 })}
+            max={left}
+            autoFocus={false}
+          />
           {service ? null : (
             <button type="button" onClick={() => setQty(String(left))} className={`${greenLink} num h-9 pl-4`}>
               Max {tNum(left)}
@@ -152,7 +180,13 @@ function TillItem({ item, line, isBn, onBack, onClose, onSave, onRemove }: TillI
           }
           end={full === total}
         >
-          <Stepper value={String(extra)} onChange={setFree} name={isBn ? "Nnoɔma Kwa" : "Bonus units"} max={Math.max(0, left - n)} />
+          <Stepper
+            value={String(extra)}
+            onChange={setFree}
+            name={isBn ? "Nnoɔma Kwa" : "Bonus units"}
+            {...(measured ? { by: 0.5, decimals: 3 } : {})}
+            max={Math.max(0, r3(left - n))}
+          />
         </Line>
       )}
       {full === total ? null : (
@@ -172,7 +206,9 @@ function TillItem({ item, line, isBn, onBack, onClose, onSave, onRemove }: TillI
 }
 
 export default function POS({ lang, setScreen, onBack }: POSProps) {
-  const { products: shelf, resellProducts, customers, completeSale, setCurrentInvoice, addCustomer, can, tNum, formatTaka } = useApp();
+  const {
+    products: shelf, resellProducts, customers, completeSale, setCurrentInvoice, addCustomer, can, settings, addOnSets, heldCarts, holdCart, dropHeldCart, tNum, formatTaka,
+  } = useApp();
   const isBn = lang === "bn";
   // The shop's own goods, and the wholesale ones it put in "My store"
   const products = useMemo(() => itemsToSell(shelf, resellProducts), [shelf, resellProducts]);
@@ -187,10 +223,10 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
   const [discount, setDiscount] = useState<number>(kept?.discount ?? 0);
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "bkash" | "nagad" | "rocket" | "card" | "due">(kept?.paymentMethod ?? "cash");
   const [cashGiven, setCashGiven] = useState<string>(kept?.cashGiven ?? "");
-  useEffect(
-    () => keepCart({ lines: cart, customer: selectedCustomer, customerPhone, discount, paymentMethod, cashGiven }),
-    [cart, selectedCustomer, customerPhone, discount, paymentMethod, cashGiven]
-  );
+  const open = { lines: cart, customer: selectedCustomer, customerPhone, discount, paymentMethod, cashGiven };
+  useEffect(() => keepCart(open), [cart, selectedCustomer, customerPhone, discount, paymentMethod, cashGiven]);
+  /** The customer pays a part with their points. */
+  const [usePoints, setUsePoints] = useState(false);
 
   // Popups
   const [adding, setAdding] = useState(false);
@@ -198,9 +234,11 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
   const [showBarcodeScanner, setShowBarcodeScanner] = useState(false);
   const [done, setDone] = useState<Sale | null>(null);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
-  /** The item its price and amount are asked of. */
-  const [itemId, setItemId] = useState<number | null>(null);
-  const item = products.find(p => p.id === itemId);
+  const [heldOpen, setHeldOpen] = useState(false);
+  /** The item its price and amount are asked of, and which of its lines when it was opened from the cart. */
+  const [asked, setAsked] = useState<{ id: number; key?: string } | null>(null);
+  const item = products.find(p => p.id === asked?.id);
+  const line = asked?.key === undefined ? undefined : cart.find(i => lineKey(i) === asked.key);
 
   // New customer
   const [newCustName, setNewCustName] = useState("");
@@ -227,40 +265,58 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
   });
   const filteredProducts = found.filter(p => selectedCategory === "All" || p.category === selectedCategory);
 
-  // Barcode scan → find the item by barcode or SKU and add one to the cart
+  /** One item by its barcode or SKU, a pack by the code its scale printed, or a customer by their card. */
   const handleScan = (code: string): { ok: boolean; text: string } => {
     const match = matchBarcode(code, products);
-    if (!match) return { ok: false, text: `${isBn ? "Yɛanhu" : "Not found"} ${code}` };
-    const p = match.product;
+    const weighed = match ? null : readScaleCode(code);
+    const p = match?.product ?? (weighed ? products.find(x => scaleNumber(x.scaleNo || "") === weighed.item) : undefined);
+    if (!p) {
+      const who = customerByCard(code, customers);
+      if (who) chooseCustomer(who.name, who.phone);
+      return who ? { ok: true, text: who.name } : { ok: false, text: `${isBn ? "Yɛanhu" : "Not found"} ${code}` };
+    }
     const name = isBn ? cleanProductNameBn(p.nameBn) : cleanProductName(p.name);
-    if (wholeLeft(p) <= 0) return { ok: false, text: `${isBn ? "Akorae asa" : "Out of stock"}: ${name}` };
-    const inCart = cart.find(i => i.id === p.id);
-    if (inCart && inCart.qty + (inCart.freeQty || 0) >= wholeLeft(p))
-      return { ok: false, text: `${isBn ? "Akorae nyinaa" : "Stock limit"}: ${name}` };
-    addToCart(p);
-    return { ok: true, text: inCart ? `${name} × ${inCart.qty + 1}` : name };
+    if (leftToSell(p) <= 0) return { ok: false, text: `${isBn ? "Akorae asa" : "Out of stock"}: ${name}` };
+    const more = weighed ? inUnit(weighed.grams, p.unit) : 1;
+    if (r3(inCart(cart, p.id) + more) > leftToSell(p)) return { ok: false, text: `${isBn ? "Akorae nyinaa" : "Stock limit"}: ${name}` };
+    const known = cart.find(i => lineKey(i) === String(p.id));
+    addToCart(p, more);
+    return { ok: true, text: known || weighed ? `${name} × ${tNum(r3((known?.qty || 0) + more))}` : name };
   };
 
-  // Tapping an item asks its price and amount
-  const openItem = (product: Product) => {
-    if (wholeLeft(product) <= 0) {
-      toast({ type: "error", lead: cleanProductName(product.name), title: isBn ? "asa" : "is out of stock" });
+  // Tapping an item asks its price and amount. One with add-ons may be wanted again with others, so it starts a new line
+  const openItem = (product: Product, key?: string) => {
+    const plainLine = cart.find(i => i.id === product.id);
+    const fresh = !plainLine || setsOf(product, addOnSets).length > 0;
+    if (leftToSell(product) <= 0 || (key === undefined && fresh && r3(leftToSell(product) - inCart(cart, product.id)) <= 0)) {
+      toast({
+        type: "error",
+        lead: cleanProductName(product.name),
+        title: leftToSell(product) > 0 ? (isBn ? "nyinaa wɔ kɛntɛn no mu" : "is all in the cart") : isBn ? "asa" : "is out of stock",
+      });
       return;
     }
-    setItemId(product.id);
+    setAsked({ id: product.id, key: key ?? (fresh ? undefined : lineKey(plainLine)) });
   };
 
-  const saveLine = (line: CartItem) => {
-    const known = cart.some(i => i.id === line.id);
-    setCart(prev => (prev.some(i => i.id === line.id) ? prev.map(i => (i.id === line.id ? line : i)) : [...prev, line]));
-    setItemId(null);
-    toast({ type: "success", lead: isBn ? line.nameBn : line.name, title: known ? (isBn ? "asesa" : "updated") : isBn ? "wɔ kɛntɛn no mu" : "added" });
+  const saveLine = (now: CartItem) => {
+    const was = line && lineKey(line);
+    const key = lineKey(now);
+    // With the same add-ons as another line it is one line with that
+    const twin = was === key ? undefined : cart.find(i => lineKey(i) === key);
+    const saved = twin
+      ? { ...now, qty: r3(twin.qty + now.qty), freeQty: r3((twin.freeQty || 0) + (now.freeQty || 0)), discount: cents(Math.max(0, (now.originalPrice ?? now.price) - now.price) * (twin.qty + now.qty)) }
+      : now;
+    const place = was ?? (twin ? key : undefined);
+    setCart(prev => (place === undefined ? [...prev, saved] : prev.flatMap(i => (lineKey(i) === place ? [saved] : lineKey(i) === key ? [] : [i]))));
+    setAsked(null);
+    toast({ type: "success", lead: isBn ? now.nameBn : now.name, title: was ? (isBn ? "asesa" : "updated") : isBn ? "wɔ kɛntɛn no mu" : "added" });
   };
 
   const removeLine = (line: CartItem) => {
     const before = cart;
-    setCart(before.filter(i => i.id !== line.id));
-    setItemId(null);
+    setCart(before.filter(i => lineKey(i) !== lineKey(line)));
+    setAsked(null);
     toast({
       type: "info",
       lead: isBn ? line.nameBn : line.name,
@@ -270,11 +326,13 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
     });
   };
 
-  /** One more of a scanned item. */
-  const addToCart = (product: Product) =>
+  /** One more of a scanned item, or so much more of what was weighed. */
+  const addToCart = (product: Product, more = 1) =>
     setCart(prev =>
-      prev.some(i => i.id === product.id)
-        ? prev.map(i => (i.id === product.id ? { ...i, qty: i.qty + 1, discount: cents(Math.max(0, (i.originalPrice ?? i.price) - i.price) * (i.qty + 1)) } : i))
+      prev.some(i => lineKey(i) === String(product.id))
+        ? prev.map(i =>
+            lineKey(i) === String(product.id) ? { ...i, qty: r3(i.qty + more), discount: cents(Math.max(0, (i.originalPrice ?? i.price) - i.price) * (i.qty + more)) } : i
+          )
         : [
             ...prev,
             {
@@ -284,7 +342,7 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
               originalPrice: product.sellPrice,
               price: product.sellPrice,
               buyPrice: product.buyPrice,
-              qty: 1,
+              qty: more,
               discount: 0,
               image: product.image,
             },
@@ -301,7 +359,11 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
   const totalFreeUnits = cart.reduce((sum, item) => sum + (item.freeQty || 0), 0);
   const bargainSavings = cents(Math.max(0, predictedSubtotal - subtotal));
   const bargainExtra = cents(Math.max(0, subtotal - predictedSubtotal));
-  const grandTotal = cents(Math.max(0, subtotal - discount));
+  const buyer = selectedCustomer === WALK_IN ? undefined : customers.find(c => c.name === selectedCustomer);
+  const toPay = cents(Math.max(0, subtotal - discount));
+  const pointsThere = settings.pointsPct ? pointsToUse(buyer, toPay) : 0;
+  const pointsUsed = usePoints ? pointsThere : 0;
+  const grandTotal = cents(toPay - pointsUsed);
   // What the goods had cost and this sale does not bring back, on one line or on the bill as a whole
   const under = priceCuts({ items: cart, discount }).underCost;
   const cashNum = Math.max(0, parseFloat(cashGiven) || 0);
@@ -314,6 +376,41 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
   const chooseCustomer = (name: string, phone = "") => {
     setSelectedCustomer(name);
     setCustomerPhone(phone);
+    setUsePoints(false);
+  };
+
+  const clearCart = () => {
+    setCart([]);
+    setDiscount(0);
+    setCashGiven("");
+    chooseCustomer(WALK_IN);
+    setPaymentMethod("cash");
+    setMobileCartOpen(false);
+  };
+
+  // ---------- Carts put aside ----------
+  const hold = () => {
+    holdCart(open);
+    clearCart();
+    toast({ type: "success", title: isBn ? "Kɛntɛn no retwɛn" : "Cart on hold" });
+  };
+  const openHeld = (held: HeldCart) => {
+    const back = cartNow(held.cart, products, customers);
+    if (!back) {
+      toast({ type: "warning", title: isBn ? "Akorae asa" : "All of it is out of stock" });
+      return;
+    }
+    // The cart that is open waits in its place
+    if (cart.length) holdCart(open);
+    dropHeldCart(held.id, true);
+    setCart(back.lines);
+    setDiscount(back.discount);
+    setCashGiven(back.cashGiven);
+    chooseCustomer(back.customer, back.customerPhone);
+    setPaymentMethod(back.paymentMethod);
+    setHeldOpen(false);
+    setMobileCartOpen(true);
+    if (back.lines.length < held.cart.lines.length) toast({ type: "warning", title: isBn ? "Ebi asa" : "Some items are out of stock" });
   };
 
   const newCustomer = (name = "") => {
@@ -362,6 +459,7 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
       discount: Math.max(0, ((item.originalPrice ?? item.price) - item.price) * item.qty),
       freeQty: item.freeQty || 0,
       freeItemValue: item.freeItemValue || item.originalPrice || item.price,
+      ...(item.addOns?.length ? { note: addOnsText(item.addOns) } : {}),
     }));
 
     const sale = completeSale({
@@ -369,8 +467,10 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
       customerPhone,
       items: saleItems,
       subtotal,
-      discount,
-      cashDiscount: discount,
+      // Points are a part of the price the shop lets go
+      discount: cents(discount + pointsUsed),
+      cashDiscount: cents(discount + pointsUsed),
+      pointsUsed: pointsUsed || undefined,
       nonCashDiscount: totalNonCashDiscountValue,
       priceReduction: bargainSavings,
       vat: 0,
@@ -384,15 +484,23 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
     }, { quiet: true });
 
     setDone(sale);
-    setCart([]);
-    setDiscount(0);
-    setCashGiven("");
-    chooseCustomer(WALK_IN);
-    setPaymentMethod("cash");
-    setMobileCartOpen(false);
+    clearCart();
   };
 
-  const count = cart.reduce((sum, i) => sum + i.qty, 0);
+  // What was weighed counts as one
+  const count = cart.reduce((sum, i) => sum + (Number.isInteger(i.qty) ? i.qty : 1), 0);
+
+  // The screen turned to the customer, when the shop has one
+  useEffect(() => {
+    showCustomer({
+      shop: settings.shopName,
+      lang,
+      lines: cart.map(i => ({ name: `${cleanProductName(i.name)}${i.addOns?.length ? ` · ${addOnsText(i.addOns)}` : ""}`, qty: `${tNum(i.qty)} ×`, amount: formatTaka(cents(i.price * i.qty)) })),
+      total: formatTaka(done && !cart.length ? done.grandTotal : grandTotal),
+      saved: cents(predictedSubtotal - grandTotal) > 0 ? formatTaka(cents(predictedSubtotal - grandTotal)) : undefined,
+      done: done && !cart.length ? { paid: done.paid > 0 ? formatTaka(done.paid) : undefined, change: done.change ? formatTaka(done.change) : undefined } : undefined,
+    });
+  }, [cart, grandTotal, done, settings.shopName, lang]);
 
   const clearSearch = search ? (
     <button
@@ -407,37 +515,40 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
 
   const lines = cart.map(i => (
     <ListRow
-      key={i.id}
+      key={lineKey(i)}
       tight
       pic={<Thumb src={i.image} />}
       name={isBn ? cleanProductNameBn(i.nameBn) : cleanProductName(i.name)}
-      sub={`${tNum(i.qty)} × ${formatTaka(i.price)}${i.freeQty ? ` · +${tNum(i.freeQty)} ${isBn ? "kwa" : "free"}` : ""}`}
+      sub={`${tNum(i.qty)} × ${formatTaka(i.price)}${i.freeQty ? ` · +${tNum(i.freeQty)} ${isBn ? "kwa" : "free"}` : ""}${i.addOns?.length ? ` · ${addOnsText(i.addOns)}` : ""}`}
       value={formatTaka(cents(i.price * i.qty))}
       onClick={() => {
         const p = products.find(x => x.id === i.id);
-        if (p) openItem(p);
+        if (p) openItem(p, lineKey(i));
       }}
     />
   ));
 
   const customerLine = (
-    <div className="flex items-center border-b border-nv-100">
-      <button type="button" onClick={() => setPicking(true)} className="flex-1 min-w-0 h-[52px] flex items-center justify-between gap-4 text-[15px] text-ink text-left cursor-pointer">
-        <span className="text-ink/55 flex-shrink-0">{isBn ? "Otɔfoɔ" : "Customer"}</span>
-        <span className="flex items-center gap-1.5 min-w-0">
-          <span className="truncate">{selectedCustomer}</span>
-          <ChevronRight size={16} strokeWidth={1.8} className="text-ink/35 flex-shrink-0" aria-hidden />
-        </span>
-      </button>
-      <button
-        type="button"
-        onClick={() => newCustomer()}
-        aria-label={isBn ? "Otɔfoɔ foforɔ" : "New customer"}
-        className="w-11 h-11 -mr-3 flex items-center justify-center text-em-700 flex-shrink-0 cursor-pointer"
-      >
-        <Plus size={20} strokeWidth={1.8} />
-      </button>
-    </div>
+    <>
+      <div className="flex items-center border-b border-nv-100">
+        <button type="button" onClick={() => setPicking(true)} className="flex-1 min-w-0 h-[52px] flex items-center justify-between gap-4 text-[15px] text-ink text-left cursor-pointer">
+          <span className="text-ink/55 flex-shrink-0">{isBn ? "Otɔfoɔ" : "Customer"}</span>
+          <span className="flex items-center gap-1.5 min-w-0">
+            <span className="truncate">{selectedCustomer}</span>
+            <ChevronRight size={16} strokeWidth={1.8} className="text-ink/35 flex-shrink-0" aria-hidden />
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => newCustomer()}
+          aria-label={isBn ? "Otɔfoɔ foforɔ" : "New customer"}
+          className="w-11 h-11 -mr-3 flex items-center justify-center text-em-700 flex-shrink-0 cursor-pointer"
+        >
+          <Plus size={20} strokeWidth={1.8} />
+        </button>
+      </div>
+      {buyer?.note ? <p className="py-2.5 border-b border-nv-100 text-[13px] leading-[18px] text-ink/55 whitespace-pre-line">{buyer.note}</p> : null}
+    </>
   );
 
   // One line at its own price adds up by itself
@@ -455,6 +566,16 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
         value={discount}
         onChange={n => setDiscount(Math.min(subtotal, n))}
       />
+      {pointsThere > 0 ? (
+        <Tap
+          tick
+          on={usePoints}
+          onClick={() => setUsePoints(!usePoints)}
+          label={isBn ? "Fa points tua" : "Use points"}
+          note={tNum(buyer!.points!)}
+          value={`−${formatTaka(pointsThere)}`}
+        />
+      ) : null}
       {under > 0.004 && can("prices") ? <Row label={isBn ? "Tɔ boɔ ase" : "Below cost"}>{formatTaka(under)}</Row> : null}
     </>
   );
@@ -493,10 +614,30 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
     </Row>
   );
   const finish = (
-    <button type="button" onClick={handleCheckout} disabled={!cart.length} className={mainButton}>
-      {isBn ? "Wie tɔn no" : "Complete sale"}
-    </button>
+    <div className="flex gap-2.5">
+      <button type="button" onClick={hold} disabled={!cart.length} className={`${plain.side} disabled:opacity-40 disabled:cursor-not-allowed`}>
+        {isBn ? "Twɛn" : "Hold"}
+      </button>
+      <button type="button" onClick={handleCheckout} disabled={!cart.length} className={`${mainButton} flex-1`}>
+        {isBn ? "Wie tɔn no" : "Complete sale"}
+      </button>
+    </div>
   );
+  /** Beside the scan button, while carts are waiting. */
+  const heldButton = heldCarts.length ? (
+    <button
+      onClick={() => {
+        clearToast();
+        setHeldOpen(true);
+      }}
+      className="flex-shrink-0 h-10 px-3 bg-nv-100 hover:bg-nv-200 text-ink rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-fast cursor-pointer"
+      aria-label={`${isBn ? "Kɛntɛn a ɛretwɛn" : "On hold"}: ${heldCarts.length}`}
+      title={isBn ? "Kɛntɛn a ɛretwɛn" : "On hold"}
+    >
+      <Pause size={18} />
+      <span className="num">{tNum(heldCarts.length)}</span>
+    </button>
+  ) : null;
 
   return (
     <div className="p-2.5 sm:p-6 pb-0 lg:pb-8 flex flex-col lg:flex-row gap-2 sm:gap-5 h-full lg:h-[calc(100vh-4.5rem)] overflow-hidden">
@@ -517,7 +658,7 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
             type="text"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder={isBn ? "Hwehwɛ nnoɔma" : "Search products"}
+            placeholder={heldCarts.length ? (isBn ? "Hwehwɛ" : "Search") : isBn ? "Hwehwɛ nnoɔma" : "Search products"}
             className="w-full h-10 pl-9 pr-10 text-xs bg-white border border-nv-200 rounded-xl focus:border-em-500 focus:outline-none shadow-2xs transition-fast"
           />
           {clearSearch}
@@ -530,6 +671,7 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
           <Barcode size={18} />
           <span className="hidden sm:inline">{isBn ? "Scan" : "Scan"}</span>
         </button>
+        {heldButton}
       </div>
 
       {/* LEFT COLUMN: Catalog & Products Grid */}
@@ -555,6 +697,7 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
             <Barcode size={18} />
             <span className="hidden sm:inline">{isBn ? "Scan" : "Scan"}</span>
           </button>
+          {heldButton}
         </div>
 
         {/* Category Pills */}
@@ -579,9 +722,9 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
         <div className={`flex-1 overflow-y-auto pr-1 ${cart.length > 0 ? "pb-24 lg:pb-2" : "pb-2"}`}>
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
             {filteredProducts.map(p => {
-              const inCart = cart.find(c => c.id === p.id);
+              const wanted = r3(cart.reduce((sum, c) => sum + (c.id === p.id ? c.qty : 0), 0));
               const isService = p.type === "service";
-              const isOutOfStock = wholeLeft(p) <= 0;
+              const isOutOfStock = leftToSell(p) <= 0;
 
               return (
                 <button
@@ -591,12 +734,12 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
                   className={`
                     relative p-3 sm:p-3.5 rounded-2xl sm:rounded-3xl border text-left flex flex-col justify-between transition-all group cursor-pointer
                     ${isOutOfStock ? "opacity-50 cursor-not-allowed bg-nv-50 border-nv-200" : "bg-white hover:border-em-500 hover:shadow-md border-nv-200"}
-                    ${inCart ? "ring-2 ring-em-500 border-em-500 bg-em-50/15" : ""}
+                    ${wanted ? "ring-2 ring-em-500 border-em-500 bg-em-50/15" : ""}
                   `}
                 >
-                  {inCart && (
+                  {wanted > 0 && (
                     <span className="absolute top-2.5 right-2.5 px-2 py-0.5 bg-em-700 text-white font-bold rounded-full text-xs flex items-center justify-center shadow-xs z-10">
-                      {tNum(inCart.qty)}
+                      {tNum(wanted)}
                     </span>
                   )}
 
@@ -688,7 +831,7 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
           >
             <div className="flex items-center gap-2.5">
               <span className="w-6 h-6 rounded-full bg-white/25 flex items-center justify-center text-xs font-bold">
-                {tNum(cart.reduce((s, i) => s + i.qty, 0))}
+                {tNum(count)}
               </span>
               <span className="font-bold">{isBn ? "Hwɛ Kɛntɛn No Mu" : "View Cart"}</span>
             </div>
@@ -726,19 +869,23 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
 
       {item ? (
         <TillItem
-          key={item.id}
+          key={`${item.id}-${asked?.key ?? "new"}`}
           item={item}
-          line={cart.find(i => i.id === item.id)}
+          line={line}
+          others={inCart(cart, item.id, line && lineKey(line))}
+          sets={setsOf(item, addOnSets)}
           isBn={isBn}
-          onBack={mobileCartOpen ? () => setItemId(null) : undefined}
+          onBack={mobileCartOpen ? () => setAsked(null) : undefined}
           onClose={() => {
-            setItemId(null);
+            setAsked(null);
             setMobileCartOpen(false);
           }}
           onSave={saveLine}
-          onRemove={() => removeLine(cart.find(i => i.id === item.id)!)}
+          onRemove={() => line && removeLine(line)}
         />
       ) : null}
+
+      {heldOpen ? <HeldCarts isBn={isBn} onOpen={openHeld} onClose={() => setHeldOpen(false)} /> : null}
 
       {picking ? (
         <PlainSheet
@@ -804,6 +951,7 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
               {formatTaka(done.change)}
             </Row>
           ) : null}
+          {done.pointsEarned ? <Row label="Points">+{tNum(done.pointsEarned)}</Row> : null}
           <Tap
             icon={Printer}
             label={isBn ? "Tintim rasiid" : "Print receipt"}
