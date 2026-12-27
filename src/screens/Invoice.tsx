@@ -3,7 +3,7 @@ import { Printer, Share2, Download, ArrowLeft, Check, FileText, MessageCircle, M
 import { useApp, isReturn, Sale, GHANA_TAX_RATES } from "../context/AppContext";
 import { usePaidNow } from "../context/usePaidNow";
 import { toast } from "../components/Toast";
-import PlainPage, { ListRow, UTabs, plain } from "../components/PlainPage";
+import PlainPage, { ListRow, PageHead, UTabs, plain } from "../components/PlainPage";
 import PlainSheet, { Field, Tap, canType, greenLink } from "../components/SheetKit";
 import ReturnSheet from "../components/ReturnSheet";
 import { downloadBlob } from "../utils/pdf";
@@ -137,13 +137,15 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
   );
 
   return (
-    <div className="relative bg-white min-h-full pb-6 after:absolute after:inset-x-0 after:top-full after:h-20 after:bg-white lg:bg-transparent lg:after:hidden lg:p-6 lg:max-w-5xl lg:mx-auto">
-      <div className="lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-6 lg:items-start">
+    <div className="relative bg-white min-h-full pb-6 after:absolute after:inset-x-0 after:top-full after:h-20 after:bg-white lg:after:hidden lg:px-8 lg:pb-10 lg:max-w-[1400px] lg:mx-auto">
+      <PageHead>
+        <button onClick={handleBack} className={`${plain.headSide} no-print`}>
+          <ArrowLeft size={16} /> {isBn ? "San kɔ akyi" : "Back"}
+        </button>
+      </PageHead>
+      <div className="lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-10 lg:items-start">
         {/* ── Controls ── */}
-        <div className="flex flex-col gap-4 px-5 pt-[18px] pb-5 no-print lg:sticky lg:top-4 lg:bg-white lg:rounded-2xl lg:border lg:border-nv-200">
-          <button onClick={handleBack} className="hidden lg:inline-flex items-center gap-1.5 self-start text-sm text-ink/60 hover:text-ink cursor-pointer">
-            <ArrowLeft size={16} /> {isBn ? "San kɔ akyi" : "Back"}
-          </button>
+        <div className="flex flex-col gap-4 px-5 lg:px-0 pt-[18px] lg:pt-0 pb-5 no-print lg:sticky lg:top-[88px]">
 
           {/* Summary */}
           <div>
@@ -234,11 +236,11 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
               {d.items.map((item, idx) => (
                 <div key={idx}>
                   <div className="font-semibold text-ink">{item.name}</div>
-                  {item.note && <div className="text-[10px] text-ink/50 pl-2">{item.note}</div>}
+                  {item.note && <div className="text-[10px] text-ink/55 pl-2">{item.note}</div>}
                   <div className="flex justify-between text-[11px] font-mono">
                     <span className="pl-2">
                       {tNum(item.qty)} × {formatTaka(item.price)}
-                      {item.listPrice && <span className="text-ink/40 line-through ml-1">{formatTaka(item.listPrice)}</span>}
+                      {item.listPrice && <span className="text-ink/55 line-through ml-1">{formatTaka(item.listPrice)}</span>}
                     </span>
                     <span className="font-bold">{formatTaka(item.total)}</span>
                   </div>
@@ -257,7 +259,7 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
                 <span className="font-mono">{formatTaka(d.grandTotal)}</span>
               </div>
               {d.tax && (
-                <div className="text-[10px] text-ink/50 space-y-0.5 pt-0.5">
+                <div className="text-[10px] text-ink/55 space-y-0.5 pt-0.5">
                   <Row label={`incl. VAT ${GHANA_TAX_RATES.vat}%`} value={formatTaka(d.tax.vat)} mono />
                   <Row label={`incl. NHIL ${GHANA_TAX_RATES.nhil}%`} value={formatTaka(d.tax.nhil)} mono />
                   <Row label={`incl. GETFund ${GHANA_TAX_RATES.getfund}%`} value={formatTaka(d.tax.getfund)} mono />
@@ -270,7 +272,7 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
               {d.change > 0 && <Row label={isBn ? "Nsesaeɛ" : "Change"} value={formatTaka(d.change)} mono />}
               {d.pointsEarned > 0 && <Row label={d.back ? (isBn ? "Points a wɔayi" : "Points taken back") : isBn ? "Points a woanya" : "Points earned"} value={tNum(d.pointsEarned)} mono />}
               {(d.haggle > 0 || d.freeValue > 0) && (
-                <div className="text-[10px] text-ink/50 pt-1">
+                <div className="text-[10px] text-ink/55 pt-1">
                   {d.haggle > 0 && <Row label="You saved (price)" value={formatTaka(d.haggle)} mono />}
                   {d.freeValue > 0 && <Row label="Free items worth" value={formatTaka(d.freeValue)} mono />}
                 </div>
@@ -305,13 +307,13 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
 
             <div className="grid grid-cols-2 gap-3 sm:gap-4 text-xs sm:text-sm">
               <div className="min-w-0">
-                <p className="text-[11px] font-semibold text-ink/50 mb-1">{d.back ? (isBn ? "Otɔfoɔ" : "Customer") : isBn ? "Tua Ma" : "Bill to"}</p>
+                <p className="text-[11px] font-semibold text-ink/55 mb-1">{d.back ? (isBn ? "Otɔfoɔ" : "Customer") : isBn ? "Tua Ma" : "Bill to"}</p>
                 <p className="font-bold text-ink break-words">{activeSale.customer}</p>
                 {activeSale.customerPhone && <p className="text-xs text-ink/60">{activeSale.customerPhone}</p>}
                 {activeSale.tableName && <p className="text-xs text-ink/60">{activeSale.tableName}</p>}
               </div>
               <div className="text-right min-w-0">
-                <p className="text-[11px] font-semibold text-ink/50 mb-1">{d.back ? (isBn ? "Sika asan akɔ" : "Given back") : isBn ? "Akatua" : "Payment"}</p>
+                <p className="text-[11px] font-semibold text-ink/55 mb-1">{d.back ? (isBn ? "Sika asan akɔ" : "Given back") : isBn ? "Akatua" : "Payment"}</p>
                 <p className="font-bold text-ink">{d.payment}</p>
                 {!d.back && !d.cancelled && (
                   <p className={`text-xs font-semibold ${d.due > 0 ? "text-ink" : "text-em-700"}`}>
@@ -343,13 +345,13 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
                   <tr key={i}>
                     <td className="py-2.5 pr-2 font-medium text-ink break-words">
                       {item.name}
-                      {item.note && <div className="text-[11px] text-ink/50">{item.note}</div>}
+                      {item.note && <div className="text-[11px] text-ink/55">{item.note}</div>}
                       {item.freeQty > 0 && <div className="text-[11px] text-ink/55">+ {tNum(item.freeQty)} free</div>}
                     </td>
                     <td className="py-2.5 px-2 text-center num">{tNum(item.qty)}</td>
                     <td className="py-2.5 px-2 text-right num whitespace-nowrap">
                       {formatTaka(item.price)}
-                      {item.listPrice && <div className="text-[11px] text-ink/40">list {formatTaka(item.listPrice)}</div>}
+                      {item.listPrice && <div className="text-[11px] text-ink/55">list {formatTaka(item.listPrice)}</div>}
                     </td>
                     <td className="py-2.5 pl-2 text-right num font-semibold whitespace-nowrap">{formatTaka(item.total)}</td>
                   </tr>
@@ -381,7 +383,7 @@ export default function Invoice({ lang, setScreen, onBack }: InvoiceProps) {
                 {d.pointsEarned > 0 && <Row label={d.back ? (isBn ? "Points a wɔayi" : "Points taken back") : isBn ? "Points a woanya" : "Points earned"} value={tNum(d.pointsEarned)} mono />}
               </div>
             </div>
-            <p className="text-xs text-ink/50 pt-2">{settings.receiptFooter || "Thank you for your business. Medaase!"}</p>
+            <p className="text-xs text-ink/55 pt-2">{settings.receiptFooter || "Thank you for your business. Medaase!"}</p>
           </div>
         )}
       </div>

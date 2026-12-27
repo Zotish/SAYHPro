@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useApp } from "../context/AppContext";
-import PlainSheet, { Row, Stepper, Tap, TitleChoice, mainButton } from "./SheetKit";
+import PlainSheet, { MainButton, Row, Stepper, Tap, TitleChoice } from "./SheetKit";
 
 interface SendStockSheetProps {
   isBn: boolean;
@@ -31,18 +31,17 @@ export default function SendStockSheet({ isBn, shops, onClose }: SendStockSheetP
       onClose={onClose}
       title={shops.length > 1 ? <TitleChoice onClick={() => setPicking("shop")}>{isBn ? `Kɔ ${to.name}` : `To ${to.name}`}</TitleChoice> : isBn ? `Kɔ ${to.name}` : `To ${to.name}`}
       footer={
-        <button
-          type="button"
-          disabled={!ready.length}
+        <MainButton
+          isBn={isBn}
+          need={!ready.length && { say: isBn ? "Fa adeɛ ka ho" : "Add an item" }}
           onClick={() => {
             sendStock(to, ready.map(r => ({ id: r.item.id, qty: r.n })));
             onClose();
           }}
-          className={mainButton}
         >
           {isBn ? "Fa kɔ" : "Send"}
           {ready.length ? ` · ${tNum(ready.length)} ${isBn ? "nneɛma" : ready.length === 1 ? "item" : "items"}` : ""}
-        </button>
+        </MainButton>
       }
       list={
         picking === "shop"

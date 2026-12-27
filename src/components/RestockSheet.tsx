@@ -4,8 +4,8 @@ import { useApp, Product } from "../context/AppContext";
 import { useBack } from "../context/Trail";
 import { useBuyAdvice } from "../context/useBuyAdvice";
 import { lastCost } from "../utils/averageCost";
-import PlainSheet, { Field, Line, Part, Row, SearchLine, Stepper, Tap, Words, mainButton, rawAmount } from "./SheetKit";
-import BatchFields, { NO_BATCH, batchFits, batchOf } from "./BatchFields";
+import PlainSheet, { Field, Line, MainButton, Part, Row, SearchLine, Stepper, Tap, Words, mainButton, rawAmount } from "./SheetKit";
+import BatchFields, { NO_BATCH, batchNeed, batchOf } from "./BatchFields";
 import { ListRow, Thumb } from "./PlainPage";
 
 interface RestockSheetProps {
@@ -295,9 +295,9 @@ export default function RestockSheet({ isOpen, onClose, lang, onNewItem }: Resto
       {isBn ? "Ɛyɛ" : "Done"}
     </button>
   ) : (
-    <button type="button" onClick={confirm} disabled={amount <= 0 || !batchFits(batch)} className={mainButton}>
+    <MainButton isBn={isBn} onClick={confirm} need={amount <= 0 ? { go: () => setCustomQty(true) } : batchNeed(batch, isBn)}>
       {amount > 0 ? (isBn ? `Fa ${countText(amount)} ka ho` : `Add ${countText(amount)}`) : isBn ? "Ka dodoɔ" : "Enter a quantity"}
-    </button>
+    </MainButton>
   );
 
   return (

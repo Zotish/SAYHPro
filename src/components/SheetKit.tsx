@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Delete, Minus, Plus, Search, type LucideIcon } from "lucide-react";
 import BottomSheet from "./BottomSheet";
 import DateRangeCalendar from "./DateRangeCalendar";
+import { toast } from "./Toast";
 
 /**
  * The quiet sheet and the pieces it is built from: one fact per line, a
@@ -21,6 +22,59 @@ const SAME_TEXT = { font: "inherit", letterSpacing: "inherit" } as const;
 export const mainButton =
   "w-full h-12 flex-shrink-0 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-[15px] font-medium flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed num";
 export const greenLink = "text-sm font-medium text-em-700 hover:text-em-800 cursor-pointer";
+
+/** What a form still needs: the name of its empty line, or other words to say and where to go then. */
+export type Need = string | false | { say?: string; at?: string; go?: () => void };
+
+/** "Shop name" is "shop name" inside a sentence. "Ghana Card" stays as it is. */
+const inside = (name: string) => (/^.[^A-Z]*$/.test(name) ? name[0].toLowerCase() + name.slice(1) : name);
+
+/** The line of this name in the same popup: the field to type in, or the button that opens its list. */
+const lineNamed = (name: string, button: HTMLElement) => {
+  const says = (el?: Element | null) => el?.textContent?.trim() === name;
+  const lines = (button.closest('[role="dialog"]') || document).querySelectorAll<HTMLElement>("input, textarea, button");
+  return [...lines].find(
+    el => el !== button && (el.getAttribute("aria-label") === name || says(el.closest("label")?.firstElementChild) || (el.tagName === "BUTTON" && (says(el) || says(el.firstElementChild))))
+  );
+};
+
+interface MainButtonProps {
+  isBn: boolean;
+  onClick: () => void;
+  children: ReactNode;
+  /** The first thing still missing. Until there is none the button is pale, and pressing it says what it is and goes there. */
+  need?: Need;
+  busy?: boolean;
+  /** The classes of another kind of button. */
+  look?: string;
+  className?: string;
+}
+
+/** The green button of a popup. */
+export function MainButton({ isBn, onClick, children, need, busy, look = mainButton, className = "" }: MainButtonProps) {
+  const press = (button: HTMLElement) => {
+    if (!need) return onClick();
+    const { say, at, go }: Exclude<Need, string | false> = typeof need === "string" ? { at: need } : need;
+    const line = at ? lineNamed(at, button) : undefined;
+    const opens = line?.tagName === "BUTTON";
+    const words = say ?? (at ? `${opens ? (isBn ? "Paw" : "Choose") : isBn ? "Kyerɛw" : "Enter"} ${inside(at)}` : "");
+    if (words) toast({ type: "info", title: words });
+    if (opens) line?.click();
+    else line?.focus();
+    go?.();
+  };
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      aria-disabled={need ? true : undefined}
+      onClick={e => press(e.currentTarget)}
+      className={`${look} ${need || busy ? "opacity-40" : ""} ${className}`}
+    >
+      {children}
+    </button>
+  );
+}
 
 /** On a computer the first amount is ready to type; on a phone that would push the keyboard over the sheet. */
 export const canType = () => typeof window !== "undefined" && !!window.matchMedia?.("(hover: hover) and (pointer: fine)").matches;

@@ -13,24 +13,25 @@ interface PageSearchProps {
 
 /**
  * Search on a page. On a phone it is an icon in the title bar that opens the
- * field under it and, tapped again, clears and closes it. On a computer, which
- * has no such bar, the page shows the field itself.
+ * field under it and, tapped again, clears and closes it. On a computer the
+ * field stands beside the page's name.
  */
 export default function usePageSearch({ isBn, value, onChange, placeholder, tight }: PageSearchProps) {
-  const [searching, setSearching] = useState(!!value);
+  const [tapped, setTapped] = useState(false);
+  const searching = tapped || !!value;
   const label = isBn ? "Hwehwɛ" : "Search";
 
-  const field = (words: string) => (
-    <div className="relative">
+  const field = (words: string, shape: string, size: string) => (
+    <div className={`relative ${shape}`}>
       <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/40" />
       <input
         value={value}
         onChange={e => onChange(e.target.value)}
         type="text"
-        autoFocus={searching && !value}
+        autoFocus={tapped && !value}
         aria-label={label}
         placeholder={words}
-        className="w-full h-[46px] pl-10 pr-3 text-[15px] bg-white border border-nv-200 rounded-xl placeholder:text-ink/40 focus:border-ink focus:outline-hidden focus:shadow-none!"
+        className={`w-full ${size} pl-10 pr-3 bg-white border border-nv-200 rounded-xl placeholder:text-ink/40 focus:border-ink focus:outline-hidden focus:shadow-none!`}
       />
     </div>
   );
@@ -43,13 +44,14 @@ export default function usePageSearch({ isBn, value, onChange, placeholder, tigh
         label={label}
         pressed={searching}
         onClick={() => {
-          setSearching(!searching);
+          setTapped(!searching);
           onChange("");
         }}
       />
     ),
     /** Under the title bar of a phone, while it is open. */
-    searchBelow: searching ? <div className="lg:hidden">{field(placeholder)}</div> : null,
-    searchField: field(tight ? label : placeholder),
+    searchBelow: searching ? field(placeholder, "lg:hidden", "h-[46px] text-[15px]") : null,
+    /** Beside the page's name on a computer. */
+    searchField: field(tight ? label : placeholder, "w-[280px] min-w-28 shrink", "h-10 text-sm"),
   };
 }

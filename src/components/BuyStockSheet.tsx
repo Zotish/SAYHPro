@@ -3,7 +3,7 @@ import { useApp, cleanProductName, type NewPurchase } from "../context/AppContex
 import { lastCost } from "../utils/averageCost";
 import { type RestockAdvice } from "../utils/erpCalculations";
 import { itemKey, usualSuppliers } from "../utils/purchaseHistory";
-import PlainSheet, { AmountInput, Row, TickBox, mainButton } from "./SheetKit";
+import PlainSheet, { AmountInput, MainButton, Row, TickBox } from "./SheetKit";
 
 /** What the shop should buy, to set how many and pay. Paid from one account, booked with the supplier each item usually comes from. */
 export default function BuyStockSheet({ advice, isBn, onClose }: { advice: RestockAdvice[]; isBn: boolean; onClose: () => void }) {
@@ -60,9 +60,9 @@ export default function BuyStockSheet({ advice, isBn, onClose }: { advice: Resto
       onClose={onClose}
       title={isBn ? "Tɔ nneɛma" : "Buy stock"}
       footer={
-        <button onClick={save} disabled={buying.length === 0} className={mainButton}>
+        <MainButton isBn={isBn} onClick={save} need={buying.length === 0 && { say: isBn ? "Paw adeɛ" : "Choose an item" }}>
           {isBn ? `Tɔ nneɛma ${tNum(buying.length)}` : `Buy ${tNum(buying.length)} ${buying.length === 1 ? "item" : "items"}`} · {formatTaka(total)}
-        </button>
+        </MainButton>
       }
       list={
         picking

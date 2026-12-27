@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Building2, CreditCard, Boxes, FileText, LockKeyhole, MessageSquare, Receipt, Scissors, ShoppingBag, ShoppingCart, Truck, Users, UtensilsCrossed, Wallet, Calculator, type LucideIcon } from "lucide-react";
 import { businessKindOf, isReturn, useApp } from "../context/AppContext";
 import DrawerSheet from "../components/DrawerSheet";
-import { plain } from "../components/PlainPage";
+import { Split, plain } from "../components/PlainPage";
 import { inRange, lastDaysRange, recordTime } from "../utils/erpCalculations";
 import { initialsOf } from "../utils/avatar";
 import { returnMarks, returnWord } from "../utils/returns";
@@ -51,8 +51,8 @@ export default function StaffHome({ lang, setScreen }: StaffHomeProps) {
   const tile = "flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-2xl hover:bg-nv-50 active:bg-nv-100/60 cursor-pointer text-ink";
 
   return (
-    <div className="relative bg-white min-h-full after:absolute after:inset-x-0 after:top-full after:h-20 after:bg-white lg:after:hidden lg:min-h-0 lg:bg-transparent lg:p-5">
-      <div className="w-full max-w-xl mx-auto flex flex-col gap-5 px-5 pt-[calc(env(safe-area-inset-top)+12px)] pb-6 lg:bg-white lg:rounded-2xl lg:border lg:border-nv-200 lg:p-6">
+    <div className="relative bg-white min-h-full after:absolute after:inset-x-0 after:top-full after:h-20 after:bg-white lg:after:hidden">
+      <div className="w-full max-w-xl lg:max-w-[1400px] mx-auto flex flex-col gap-5 px-5 lg:px-8 pt-[calc(env(safe-area-inset-top)+12px)] lg:pt-[17px] pb-6 lg:pb-10">
         <div className="flex items-center gap-3">
           {person?.photo ? (
             <img src={person.photo} alt="" className="w-[38px] h-[38px] rounded-full object-cover border border-nv-200 flex-shrink-0" />
@@ -68,86 +68,91 @@ export default function StaffHome({ lang, setScreen }: StaffHomeProps) {
           </button>
         </div>
 
-        {person && (
-          <div className="flex items-center justify-between gap-3">
-            <span className="num text-[15px] text-ink">
-              {shift
-                ? `${isBn ? "Adwuma mu efi" : "At work since"} ${new Date(shift.in).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`
-                : isBn
-                  ? "Wonni adwuma mu"
-                  : "Not at work"}
-            </span>
-            <button onClick={() => clock(person.id)} className={plain.act}>
-              {shift ? (isBn ? "Kɔ fie" : "Clock out") : isBn ? "Ba adwuma" : "Clock in"}
-            </button>
-          </div>
-        )}
-
-        {can("sell") && (
-          <div>
-            <div className="flex items-baseline justify-between gap-3">
-              <span className={plain.label}>{isBn ? "Me tɔn, ɛnnɛ" : "My sales today"}</span>
-              <span className={`num ${plain.label}`}>{isBn ? `Tɔn ${tNum(count)}` : `${tNum(count)} ${count === 1 ? "sale" : "sales"}`}</span>
+        <Split
+          after
+          side={
+            mine.length > 0 && (
+              <div>
+                <div className={`${plain.section} pb-1.5`}>{isBn ? "Me rasiid" : "My receipts"}</div>
+                <div className={plain.list}>
+                  {mine.slice(0, 8).map(s => (
+                    <button
+                      key={s.id}
+                      onClick={() => {
+                        setCurrentInvoice(s);
+                        setScreen("invoice");
+                      }}
+                      className={`${plain.row} cursor-pointer`}
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate">{s.customer}</span>
+                        <span className="block num text-[13px] text-ink/55 truncate">
+                          {s.invoiceNo} · {s.time}
+                        </span>
+                      </span>
+                      <span className="text-right flex-shrink-0">
+                        <span className={`block num ${marks.get(s.id) === "all" ? "text-ink/55" : ""}`}>{formatTaka(s.grandTotal)}</span>
+                        {isReturn(s) || marks.has(s.id) ? <span className="block text-[13px] text-ink/55">{returnWord(marks.get(s.id), isBn)}</span> : null}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )
+          }
+        >
+          {person && (
+            <div className="flex items-center justify-between gap-3">
+              <span className="num text-[15px] text-ink">
+                {shift
+                  ? `${isBn ? "Adwuma mu efi" : "At work since"} ${new Date(shift.in).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`
+                  : isBn
+                    ? "Wonni adwuma mu"
+                    : "Not at work"}
+              </span>
+              <button onClick={() => clock(person.id)} className={plain.act}>
+                {shift ? (isBn ? "Kɔ fie" : "Clock out") : isBn ? "Ba adwuma" : "Clock in"}
+              </button>
             </div>
-            <div className={`${plain.big} mt-[3px] truncate`}>{formatTaka(sold)}</div>
-          </div>
-        )}
+          )}
 
-        {can("sell") && (
-          <button onClick={() => setScreen("pos")} className={plain.btn}>
-            <ShoppingCart size={18} strokeWidth={1.8} /> {isBn ? "Tɔn" : "Sell"}
-          </button>
-        )}
+          {can("sell") && (
+            <div>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className={plain.label}>{isBn ? "Me tɔn, ɛnnɛ" : "My sales today"}</span>
+                <span className={`num ${plain.label}`}>{isBn ? `Tɔn ${tNum(count)}` : `${tNum(count)} ${count === 1 ? "sale" : "sales"}`}</span>
+              </div>
+              <div className={`${plain.big} mt-[3px] truncate`}>{formatTaka(sold)}</div>
+            </div>
+          )}
 
-        {(open.length > 0 || can("drawer")) && (
-          <div className="grid grid-cols-3 gap-2">
-            {can("drawer") && (
-              <button onClick={() => setCounting(true)} className={tile}>
-                <span className="w-10 h-10 flex items-center justify-center">
-                  <Calculator size={26} strokeWidth={1.6} />
-                </span>
-                <span className="text-[12px] font-medium text-center leading-tight">{isBn ? "Kan sika adaka" : "Count drawer"}</span>
-              </button>
-            )}
-            {open.map(p => (
-              <button key={p.id} onClick={() => setScreen(p.id)} className={tile}>
-                <span className="w-10 h-10 flex items-center justify-center">
-                  <p.icon size={26} strokeWidth={1.6} />
-                </span>
-                <span className="text-[12px] font-medium text-center leading-tight">{isBn ? p.labelBn : p.label}</span>
-              </button>
-            ))}
-          </div>
-        )}
+          {can("sell") && (
+            <button onClick={() => setScreen("pos")} className={plain.btn}>
+              <ShoppingCart size={18} strokeWidth={1.8} /> {isBn ? "Tɔn" : "Sell"}
+            </button>
+          )}
 
-        {mine.length > 0 && (
-          <div>
-            <div className={`${plain.section} pb-1.5`}>{isBn ? "Me rasiid" : "My receipts"}</div>
-            <div className={plain.list}>
-              {mine.slice(0, 8).map(s => (
-                <button
-                  key={s.id}
-                  onClick={() => {
-                    setCurrentInvoice(s);
-                    setScreen("invoice");
-                  }}
-                  className={`${plain.row} cursor-pointer`}
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate">{s.customer}</span>
-                    <span className="block num text-[13px] text-ink/55 truncate">
-                      {s.invoiceNo} · {s.time}
-                    </span>
+          {(open.length > 0 || can("drawer")) && (
+            <div className="grid grid-cols-3 lg:grid-cols-6 gap-2">
+              {can("drawer") && (
+                <button onClick={() => setCounting(true)} className={tile}>
+                  <span className="w-10 h-10 flex items-center justify-center">
+                    <Calculator size={26} strokeWidth={1.6} />
                   </span>
-                  <span className="text-right flex-shrink-0">
-                    <span className={`block num ${marks.get(s.id) === "all" ? "text-ink/45" : ""}`}>{formatTaka(s.grandTotal)}</span>
-                    {isReturn(s) || marks.has(s.id) ? <span className="block text-[13px] text-ink/55">{returnWord(marks.get(s.id), isBn)}</span> : null}
+                  <span className="text-[12px] font-medium text-center leading-tight">{isBn ? "Kan sika adaka" : "Count drawer"}</span>
+                </button>
+              )}
+              {open.map(p => (
+                <button key={p.id} onClick={() => setScreen(p.id)} className={tile}>
+                  <span className="w-10 h-10 flex items-center justify-center">
+                    <p.icon size={26} strokeWidth={1.6} />
                   </span>
+                  <span className="text-[12px] font-medium text-center leading-tight">{isBn ? p.labelBn : p.label}</span>
                 </button>
               ))}
             </div>
-          </div>
-        )}
+          )}
+        </Split>
       </div>
 
       {counting && <DrawerSheet isBn={isBn} onClose={() => setCounting(false)} />}

@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Camera, CameraOff, ImageUp, Loader2, Plus, RotateCcw, ScanBarcode, Search, Sparkles } from "lucide-react";
 import { useApp, Product } from "../context/AppContext";
 import { smallPhoto } from "../utils/photo";
-import BatchFields, { NO_BATCH, batchFits, batchOf } from "./BatchFields";
+import BatchFields, { NO_BATCH, batchNeed, batchOf } from "./BatchFields";
 import { ListRow, Thumb, plain } from "./PlainPage";
-import PlainSheet, { Line, Part, Row, SearchLine, Stepper, Words, mainButton } from "./SheetKit";
+import PlainSheet, { Line, MainButton, Part, Row, SearchLine, Stepper, Words, mainButton } from "./SheetKit";
 import {
   barcodeDetectorAvailable, detectBarcode, matchBarcode, matchProductsFromText, readLabelText, warmUpLabelReader, ProductMatch,
 } from "../utils/productRecognition";
@@ -265,9 +265,9 @@ export default function AddStockSheet({ isOpen, onClose, lang, initialProductId 
       depth={!showBack ? 1 : product && step === "list" ? 3 : 2}
       footer={
         product ? (
-          <button onClick={confirm} disabled={amount <= 0 || !batchFits(batch)} className={mainButton}>
+          <MainButton isBn={isBn} onClick={confirm} need={amount <= 0 ? { say: "", at: isBn ? "Dodoɔ a aba" : "Quantity received" } : batchNeed(batch, isBn)}>
             {amount > 0 ? (isBn ? `Fa ${tNum(amount)} ka akorae ho` : `Add ${tNum(amount)} to stock`) : isBn ? "Ka dodoɔ" : "Enter a quantity"}
-          </button>
+          </MainButton>
         ) : null
       }
     >

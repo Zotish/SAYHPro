@@ -8,9 +8,9 @@ import ContactRow from "../components/ContactRow";
 import CustomerCard from "../components/CustomerCard";
 import EditDelete from "../components/EditDelete";
 import usePageSearch from "../components/PageSearch";
-import PlainPage, { Figure, Legend, ListRow, UTabs, counted, plain } from "../components/PlainPage";
+import PlainPage, { Figure, Legend, ListRow, Split, UTabs, counted, plain } from "../components/PlainPage";
 import Ring from "../components/Ring";
-import PlainSheet, { Ends, Field, Hero, Part, Row, Stack, greenLink, mainButton, rawAmount } from "../components/SheetKit";
+import PlainSheet, { Ends, Field, Hero, MainButton, Part, Row, Stack, greenLink, rawAmount } from "../components/SheetKit";
 import TitleBar, { BarIcon } from "../components/TitleBar";
 import { toast } from "../components/Toast";
 import useAccountPick from "../components/useAccountPick";
@@ -56,18 +56,21 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
   const open = customers.find(c => c.id === openId) || null;
 
   return (
-    <PlainPage wide>
+    <PlainPage
+      bar={
+        <>
+          {searchField}
+          <button onClick={() => setShowAdd(true)} className={plain.headMain}>
+            {isBn ? "Otɔfoɔ Foforɔ" : "Add Customer"}
+          </button>
+        </>
+      }
+    >
       <TitleBar>
         {searchIcon}
         <BarIcon icon={Plus} label={isBn ? "Otɔfoɔ Foforɔ" : "Add Customer"} onClick={() => setShowAdd(true)} />
       </TitleBar>
       {searchBelow}
-      <div className="hidden lg:flex items-center gap-3">
-        <div className="flex-1">{searchField}</div>
-        <button onClick={() => setShowAdd(true)} className={`${plain.btn} w-auto! px-5`}>
-          {isBn ? "Otɔfoɔ Foforɔ" : "Add Customer"}
-        </button>
-      </div>
 
       <UTabs
         fit
@@ -80,37 +83,40 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
         onChange={setFilter}
       />
 
-      {q ? null : (
-        <div className="flex flex-col gap-2.5">
-          <div className="flex flex-col gap-1.5">
-            <Figure big label={isBn ? "Ka a wobɛgye" : "Receivables"}>
-              {formatTaka(inTab.reduce((s, c) => s + c.due, 0))}
-            </Figure>
-            <Figure label={isBn ? "Wɔatɔ" : "Bought"}>{formatTaka(inTab.reduce((s, c) => s + c.totalPurchases, 0))}</Figure>
+      <Split
+        folded={!!q}
+        side={
+          <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-1.5">
+              <Figure big label={isBn ? "Ka a wobɛgye" : "Receivables"}>
+                {formatTaka(inTab.reduce((s, c) => s + c.due, 0))}
+              </Figure>
+              <Figure label={isBn ? "Wɔatɔ" : "Bought"}>{formatTaka(inTab.reduce((s, c) => s + c.totalPurchases, 0))}</Figure>
+            </div>
+            <Legend
+              items={[
+                { label: isBn ? "Wɔatua" : "Paid", tone: "bg-em-700" },
+                { label: isBn ? "Aka" : "Owes", tone: "bg-em-200" },
+              ]}
+            />
           </div>
-          <Legend
-            items={[
-              { label: isBn ? "Wɔatua" : "Paid", tone: "bg-em-700" },
-              { label: isBn ? "Aka" : "Owes", tone: "bg-em-200" },
-            ]}
-          />
-        </div>
-      )}
-
-      {groups.map(g => (
-        <section key={g.title}>
-          <h2 className={plain.section}>
-            {g.title}
-            <span className="font-normal">{g.of}</span>
-          </h2>
-          <div className="mt-5 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-x-1 gap-y-4">
-            {g.people.map(c => (
-              <CustomerFace key={c.id} customer={c} name={isBn ? c.nameBn : c.name} amount={formatTaka(c.due || c.totalPurchases)} onClick={() => setOpenId(c.id)} />
-            ))}
-          </div>
-        </section>
-      ))}
-      {filtered.length === 0 && <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Otɔfoɔ biara nni hɔ" : "No customers here"}</p>}
+        }
+      >
+        {groups.map(g => (
+          <section key={g.title}>
+            <h2 className={plain.section}>
+              {g.title}
+              <span className="font-normal">{g.of}</span>
+            </h2>
+            <div className="mt-5 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 xl:max-[1400px]:grid-cols-5 gap-x-1 gap-y-4">
+              {g.people.map(c => (
+                <CustomerFace key={c.id} customer={c} name={isBn ? c.nameBn : c.name} amount={formatTaka(c.due || c.totalPurchases)} onClick={() => setOpenId(c.id)} />
+              ))}
+            </div>
+          </section>
+        ))}
+        {filtered.length === 0 && <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Otɔfoɔ biara nni hɔ" : "No customers here"}</p>}
+      </Split>
 
       {/* ---------------- One customer ---------------- */}
       {open && !editing && (
@@ -174,7 +180,7 @@ function CustomerFace({ customer, name, amount, onClick }: { customer: Customer;
       </Ring>
       <span className="mt-2 max-w-full truncate text-[13px] max-[380px]:text-xs leading-[18px]">{name}</span>
       <span className="num text-[15px] leading-5 font-medium">{amount}</span>
-      <span className="h-4 text-xs leading-4 text-ink/50">{customer.status === "vip" ? "VIP" : ""}</span>
+      <span className="h-4 text-xs leading-4 text-ink/55">{customer.status === "vip" ? "VIP" : ""}</span>
     </button>
   );
 }
@@ -198,10 +204,10 @@ function NewCustomerSheet({ isBn, customer, totalDue = 0, owingCount = 0, onBack
   const [note, setNote] = useState(customer?.note || "");
   const [owes, setOwes] = useState("");
   const due = Number(owes) || 0;
-  const canSave = name.trim().length > 1;
+  const need = name.trim().length < 2 && (isBn ? "Din" : "Name");
 
   const save = () => {
-    if (!canSave || !phoneFits(phone, isBn, true)) return;
+    if (need || !phoneFits(phone, isBn, true)) return;
     if (customer) {
       const now = { name: name.trim(), phone: phone.trim(), address: address.trim(), note: note.trim() || undefined };
       // Sales find their customer by name, so no two may share one
@@ -224,9 +230,9 @@ function NewCustomerSheet({ isBn, customer, totalDue = 0, owingCount = 0, onBack
       onBack={onBack}
       title={customer ? (isBn ? "Sesa otɔfoɔ" : "Edit customer") : isBn ? "Otɔfoɔ foforɔ" : "New customer"}
       footer={
-        <button onClick={save} disabled={!canSave} className={mainButton}>
+        <MainButton isBn={isBn} onClick={save} need={need}>
           {isBn ? "Kora" : "Save customer"}
-        </button>
+        </MainButton>
       }
     >
       <Field label={isBn ? "Din" : "Name"} value={name} onChange={setName} placeholder="Ama Serwaa" autoFocus={!customer} />
@@ -311,9 +317,9 @@ function CustomerSheet({ customer, sales, isBn, onClose, onCollect, onEdit, onDe
       title={isBn ? customer.nameBn : customer.name}
       footer={
         owes ? (
-          <button onClick={() => onCollect(pay, into.accountId)} disabled={pay <= 0} className={mainButton}>
+          <MainButton isBn={isBn} onClick={() => onCollect(pay, into.accountId)} need={pay <= 0 && (isBn ? "Sika dodoɔ" : "Amount")}>
             {isBn ? "Gye" : "Collect"} · {formatTaka(pay)}
-          </button>
+          </MainButton>
         ) : undefined
       }
       list={into.list}

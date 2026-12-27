@@ -7,8 +7,8 @@ import EditDelete from "../components/EditDelete";
 import HoursPages from "../components/HoursPages";
 import PinSheet from "../components/PinSheet";
 import RightsSheet from "../components/RightsSheet";
-import PlainPage, { BarRow, HBar, Seg, plain } from "../components/PlainPage";
-import PlainSheet, { Bars, Field, Hero, Row, mainButton } from "../components/SheetKit";
+import PlainPage, { BarRow, HBar, Seg, Split, plain } from "../components/PlainPage";
+import PlainSheet, { Bars, Field, Hero, MainButton, Row, mainButton, type Need } from "../components/SheetKit";
 import useAccountPick from "../components/useAccountPick";
 import { firstNames, initialsOf } from "../utils/avatar";
 import { monthRange } from "../utils/erpCalculations";
@@ -99,41 +99,45 @@ export default function Employees({ lang }: EmployeesProps) {
         onChange={setFilter}
       />
 
-      {/* This month's pay: how much of it has gone out */}
-      <div className="flex flex-col gap-2.5">
-        <div className="flex items-baseline justify-between gap-3">
-          <span className={plain.label}>
-            {isBn ? "Wɔatua" : "Paid"} · {monthName}
-          </span>
-          <span>
-            <span className={plain.mid}>{formatTaka(paidSoFar)}</span>{" "}
-            <span className="text-[13px] text-ink/55">
-              {isBn ? "wɔ" : "of"} <span className="num">{formatTaka(payroll)}</span>
-            </span>
-          </span>
-        </div>
-        <HBar share={payroll > 0 ? (paidSoFar / payroll) * 100 : 0} />
-      </div>
-
-      <div className={plain.section}>{isBn ? "Akatua, obiara" : "Pay by staff"}</div>
-      {shown.length === 0 ? (
-        <p className="py-6 text-center text-sm text-ink/55">
-          {employees.length === 0 ? (isBn ? "Adwumayɛfoɔ biara nni hɔ" : "No staff yet") : isBn ? "Obiara nni ha" : "Nobody here"}
-        </p>
-      ) : (
-        <div className="flex flex-col gap-4">
-          {shown.map(e => (
-            <BarRow
-              key={e.id}
-              label={isBn ? e.nameBn : e.name}
-              value={formatTaka(e.salary)}
-              share={(e.salary / topSalary) * 100}
-              sub={paidThisMonth(e) ? (isBn ? "Wɔatua" : "Paid") : undefined}
-              onClick={() => setOpenId(e.id)}
-            />
-          ))}
-        </div>
-      )}
+      <Split
+        side={
+          // This month's pay: how much of it has gone out
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className={plain.label}>
+                {isBn ? "Wɔatua" : "Paid"} · {monthName}
+              </span>
+              <span>
+                <span className={plain.mid}>{formatTaka(paidSoFar)}</span>{" "}
+                <span className="text-[13px] text-ink/55">
+                  {isBn ? "wɔ" : "of"} <span className="num">{formatTaka(payroll)}</span>
+                </span>
+              </span>
+            </div>
+            <HBar share={payroll > 0 ? (paidSoFar / payroll) * 100 : 0} />
+          </div>
+        }
+      >
+        <div className={plain.section}>{isBn ? "Akatua, obiara" : "Pay by staff"}</div>
+        {shown.length === 0 ? (
+          <p className="py-6 text-center text-sm text-ink/55">
+            {employees.length === 0 ? (isBn ? "Adwumayɛfoɔ biara nni hɔ" : "No staff yet") : isBn ? "Obiara nni ha" : "Nobody here"}
+          </p>
+        ) : (
+          <div className="flex flex-col gap-4">
+            {shown.map(e => (
+              <BarRow
+                key={e.id}
+                label={isBn ? e.nameBn : e.name}
+                value={formatTaka(e.salary)}
+                share={(e.salary / topSalary) * 100}
+                sub={paidThisMonth(e) ? (isBn ? "Wɔatua" : "Paid") : undefined}
+                onClick={() => setOpenId(e.id)}
+              />
+            ))}
+          </div>
+        )}
+      </Split>
 
       {/* ---------------- One employee ---------------- */}
       {open && (
@@ -324,7 +328,10 @@ function NewEmployeeSheet({ isBn, onClose }: { isBn: boolean; onClose: () => voi
 
   const role = ROLES.find(r => r.id === roleId) || ROLES[2];
   const pay = Number(salary) || 0;
-  const canSave = name.trim().length > 1 && !!phone.trim() && pay > 0;
+  const need: Need =
+    name.trim().length < 2 ? (isBn ? "Din" : "Name")
+    : !phone.trim() ? (isBn ? "Fon" : "Phone")
+    : pay <= 0 && { say: isBn ? "Kyerɛw akatua" : "Enter salary", at: isBn ? "Akatua (bosome)" : "Salary a month" };
 
   const staff = [
     ...employees.map(e => ({ id: String(e.id), name: isBn ? e.nameBn : e.name, value: e.salary, isNew: false })),
@@ -335,7 +342,7 @@ function NewEmployeeSheet({ isBn, onClose }: { isBn: boolean; onClose: () => voi
   const called = firstNames(staff.map(e => e.name));
 
   const save = () => {
-    if (!canSave || !phoneFits(phone, isBn)) return;
+    if (need || !phoneFits(phone, isBn)) return;
     addEmployee({
       name: name.trim(),
       nameBn: name.trim(),
@@ -355,9 +362,9 @@ function NewEmployeeSheet({ isBn, onClose }: { isBn: boolean; onClose: () => voi
       onClose={onClose}
       title={isBn ? "Adwumayɛfoɔ foforɔ" : "New employee"}
       footer={
-        <button onClick={save} disabled={!canSave} className={mainButton}>
+        <MainButton isBn={isBn} onClick={save} need={need}>
           {isBn ? "Kora" : "Save employee"}
-        </button>
+        </MainButton>
       }
       list={
         picking

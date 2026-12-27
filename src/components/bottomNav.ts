@@ -8,3 +8,5 @@ export const BOTTOM_NAV = [
   { id: "dues", icon: CreditCard, label: "Dues", labelBn: "Aka / Bosea" },
 ];
 export const MORE = { label: "More", labelBn: "Pii (More)" };
+/** One word of it. The longest, in Twi, still stands on one line of a narrow phone. */
+export const navWord = "text-xs max-[374px]:text-[11px] leading-[15px] text-center whitespace-nowrap";

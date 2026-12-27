@@ -309,7 +309,8 @@ export default function Messaging({ lang, setScreen, onBack, focusId }: Messagin
     <div className="h-full flex-1 flex flex-col bg-nv-50 overflow-hidden">
       <div className="flex-1 flex overflow-hidden">
         {/* ---------------- Chat list ---------------- */}
-        <div className={`${mobileChatOpen ? "hidden sm:flex" : "flex"} w-full sm:w-80 md:w-96 border-r border-nv-200 bg-white flex-col flex-shrink-0`}>
+        <div className={`${mobileChatOpen ? "hidden sm:flex" : "flex"} w-full sm:w-80 md:w-96 lg:w-[400px] border-r border-nv-200 bg-white flex-col flex-shrink-0`}>
+          <h1 className="hidden lg:flex items-center h-[72px] pl-8 flex-shrink-0 font-display text-xl font-semibold text-ink">{isBn ? "Nkrasɛm" : "Messages"}</h1>
           <div className="flex items-center gap-1 px-2 h-14 border-b border-nv-200 bg-white sm:hidden flex-shrink-0">
             <button
               onClick={onBack}
@@ -321,7 +322,7 @@ export default function Messaging({ lang, setScreen, onBack, focusId }: Messagin
             <h2 className="font-display font-bold text-[15px] text-ink flex-1 truncate">{isBn ? "Nkrasɛm" : "Messages"}</h2>
           </div>
 
-          <div className="px-5 pt-[18px] flex flex-col gap-5 flex-shrink-0">
+          <div className="px-5 pt-[18px] lg:pl-8 lg:pt-0 flex flex-col gap-5 flex-shrink-0">
             <div className="relative">
               <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/40" />
               <input
@@ -332,10 +333,10 @@ export default function Messaging({ lang, setScreen, onBack, focusId }: Messagin
                 className="w-full h-[46px] pl-10 pr-3 text-[15px] bg-white border border-nv-200 rounded-xl placeholder:text-ink/40 focus:border-ink focus:outline-hidden focus:shadow-none!"
               />
             </div>
-            <UTabs items={tabs.map(t => ({ id: t.id, label: isBn ? t.bn : t.en }))} value={activeTab} onChange={setActiveTab} />
+            <UTabs fit items={tabs.map(t => ({ id: t.id, label: isBn ? t.bn : t.en }))} value={activeTab} onChange={setActiveTab} />
           </div>
 
-          <div className="flex-1 overflow-y-auto px-5 pt-5 pb-4">
+          <div className="flex-1 overflow-y-auto px-5 lg:pl-8 pt-5 pb-4">
             {filtered.length === 0 ? (
               <p className="py-10 text-center text-sm text-ink/55">{isBn ? "Biribiara nni ha" : "No chats here"}</p>
             ) : (
@@ -369,7 +370,7 @@ export default function Messaging({ lang, setScreen, onBack, focusId }: Messagin
 
         {/* ---------------- Chat ---------------- */}
         <div className={`${mobileChatOpen ? "flex" : "hidden sm:flex"} flex-1 flex-col bg-nv-50 overflow-hidden`}>
-          <div className="bg-white border-b border-nv-200 px-2 sm:px-5 h-14 sm:h-16 flex items-center gap-2 sm:gap-3 flex-shrink-0">
+          <div className="bg-white border-b border-nv-200 px-2 sm:px-5 h-14 sm:h-16 lg:h-[72px] flex items-center gap-2 sm:gap-3 flex-shrink-0">
             <button
               onClick={() => (only ? onBack() : setMobileChatOpen(false))}
               className="sm:hidden w-10 h-10 rounded-full flex items-center justify-center text-ink active:bg-nv-100 flex-shrink-0 cursor-pointer"
@@ -412,7 +413,7 @@ export default function Messaging({ lang, setScreen, onBack, focusId }: Messagin
                       </div>
                     )}
                     <p>{msg.text}</p>
-                    <div className={`flex items-center justify-end gap-1 mt-1 text-[10px] ${isMe ? "text-white/70" : "text-ink/45"}`}>
+                    <div className={`flex items-center justify-end gap-1 mt-1 text-[11px] ${isMe ? "text-white" : "text-ink/55"}`}>
                       <span>{msg.time}</span>
                       {isMe && <CheckCheck size={13} />}
                     </div>

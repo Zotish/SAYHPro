@@ -10,9 +10,9 @@ import { dayStart, daysInRange, shortDay } from "../components/DateRangeCalendar
 import EditDelete from "../components/EditDelete";
 import usePageSearch from "../components/PageSearch";
 import PeriodSheet, { lastDays, periodLabel, periodRange, type Period } from "../components/PeriodSheet";
-import PlainPage, { HBar, ListRow, UTabs, counted, plain } from "../components/PlainPage";
+import PlainPage, { HBar, ListRow, Split, UTabs, counted, plain } from "../components/PlainPage";
 import RingList, { RingTotal } from "../components/RingList";
-import PlainSheet, { Ends, Field, Hero, HeroField, Icons, NumberPad, PadAmount, Pair, Row, Stack, Words, mainButton, rawAmount } from "../components/SheetKit";
+import PlainSheet, { Ends, Field, Hero, HeroField, Icons, MainButton, NumberPad, PadAmount, Pair, Row, Stack, Words, mainButton, rawAmount } from "../components/SheetKit";
 import TitleBar, { BarIcon, BarPeriod } from "../components/TitleBar";
 import { expenseName } from "../utils/expenseNames";
 
@@ -61,13 +61,17 @@ const isPersonal = (e: Pick<Expense, "type" | "category">) =>
 /** "Paid from" choice for a bill that has not been paid yet. */
 const NOT_PAID = "__not_paid__";
 
+/** Costs listed before the older days fold behind "See all". */
+const FIRST_LINES = 10;
+
 export default function Expenses({ lang }: ExpensesProps) {
-  const { expenses, deleteExpense, sales, settings, updateSettings, checkPersonalLimit, formatTaka } = useApp();
+  const { expenses, deleteExpense, sales, settings, updateSettings, checkPersonalLimit, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [filterType, setFilterType] = useKept<"all" | "operational" | "non-operational">("expenses.filter", "all");
   const [search, setSearch] = useKept("expenses.search", "");
   const { searchIcon, searchBelow, searchField } = usePageSearch({ isBn, value: search, onChange: setSearch, placeholder: isBn ? "Hwehwɛ ka" : "Search expenses" });
+  const [showAll, setShowAll] = useKept("expenses.all", false);
   const [openId, setOpenId] = useState<string | null>(null);
 
   /** Writing down a new one, or putting one right. */
@@ -144,6 +148,10 @@ export default function Expenses({ lang }: ExpensesProps) {
     } else groups.push({ label: l, items: [e], total: e.amount });
   });
 
+  // The latest days first, whole ones, until there are enough lines. A search shows all it finds
+  let lines = 0;
+  const days = showAll || q ? groups : groups.filter(g => lines < FIRST_LINES && (lines += g.items.length));
+
   const open = expenses.find(e => e.id === openId) || null;
 
   const CatIcon = ({ e, size = 18 }: { e: Expense; size?: number }) => {
@@ -152,22 +160,25 @@ export default function Expenses({ lang }: ExpensesProps) {
   };
 
   return (
-    <PlainPage wide>
+    <PlainPage
+      bar={
+        <>
+          {searchField}
+          <button onClick={() => setShowPeriod(true)} aria-label={`${isBn ? "Bere" : "Period"}: ${periodLabel(period, isBn)}`} className={plain.headSide}>
+            <span className="num">{periodLabel(period, isBn)}</span>
+          </button>
+          <button onClick={() => setForm("new")} className={plain.headMain}>
+            {isBn ? "Ka Foforɔ" : "Add Expense"}
+          </button>
+        </>
+      }
+    >
       <TitleBar>
         {searchIcon}
         <BarPeriod period={period} isBn={isBn} onClick={() => setShowPeriod(true)} />
         <BarIcon icon={Plus} label={isBn ? "Ka Foforɔ" : "Add Expense"} onClick={() => setForm("new")} />
       </TitleBar>
       {searchBelow}
-      <div className="hidden lg:flex items-center gap-2">
-        <div className="flex-1">{searchField}</div>
-        <button onClick={() => setShowPeriod(true)} aria-label={`${isBn ? "Bere" : "Period"}: ${periodLabel(period, isBn)}`} className={plain.side}>
-          <span className="num">{periodLabel(period, isBn)}</span>
-        </button>
-        <button onClick={() => setForm("new")} className={`${plain.btn} w-auto! px-5`}>
-          {isBn ? "Ka Foforɔ" : "Add Expense"}
-        </button>
-      </div>
 
       <UTabs
         fit
@@ -180,9 +191,10 @@ export default function Expenses({ lang }: ExpensesProps) {
         onChange={setFilterType}
       />
 
-      <div className={q ? "" : "flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:gap-x-10 lg:items-start"}>
-        {q ? null : (
-          <div className="min-w-0 flex flex-col gap-5">
+      <Split
+        folded={!!q}
+        side={
+          <>
             {filtered.length > 0 ? (
               <RingList
                 size={128}
@@ -217,15 +229,15 @@ export default function Expenses({ lang }: ExpensesProps) {
               </div>
               <HBar share={personalPct} tone={summary.isThresholdReached ? "bg-ink" : undefined} />
             </div>
-          </div>
-        )}
-
+          </>
+        }
+      >
         {/* The costs, day by day */}
         <div className="min-w-0 flex flex-col gap-4">
-          {groups.length === 0 ? (
+          {days.length === 0 ? (
             <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Ka biara nni hɔ" : "No expenses here"}</p>
           ) : (
-            groups.map(g => (
+            days.map(g => (
               <section key={g.label}>
                 <div className="flex justify-between gap-3 pb-2 border-b border-nv-100 text-[13px] leading-5 text-ink/55">
                   <h2>{g.label}</h2>
@@ -253,8 +265,13 @@ export default function Expenses({ lang }: ExpensesProps) {
               </section>
             ))
           )}
+          {days.length < groups.length && (
+            <button onClick={() => setShowAll(true)} className={`${plain.link} self-start`}>
+              {isBn ? "Hwɛ nyinaa" : "See all"} <span className="num">{tNum(filtered.length)}</span>
+            </button>
+          )}
         </div>
-      </div>
+      </Split>
 
       {open && (
         <ExpenseSheet
@@ -301,17 +318,17 @@ export default function Expenses({ lang }: ExpensesProps) {
         onClose={() => setShowLimit(false)}
         title={isBn ? "Bosome botae" : "Monthly personal limit"}
         footer={
-          <button
+          <MainButton
+            isBn={isBn}
             onClick={() => {
               updateSettings({ nonOpExpenseMonthlyThreshold: newLimit });
               setShowLimit(false);
               checkPersonalLimit(newLimit);
             }}
-            disabled={!newLimit}
-            className={mainButton}
+            need={!newLimit && (isBn ? "Botae" : "Limit")}
           >
             {isBn ? "Kora" : "Save limit"}
-          </button>
+          </MainButton>
         }
       >
         <HeroField label={isBn ? "Botae" : "Limit"} value={tempLimit} onChange={setTempLimit} className="" />
@@ -458,10 +475,10 @@ function ExpenseForm({ isBn, was, limit, personalSpent, onClose }: { isBn: boole
       onClose={onClose}
       title={was ? (isBn ? "Sesa ka" : "Edit expense") : isBn ? "Ka foforɔ" : "New expense"}
       footer={
-        <button onClick={save} disabled={spent <= 0} className={mainButton}>
+        <MainButton isBn={isBn} onClick={save} need={spent <= 0 && { say: isBn ? "Kyerɛw sika dodoɔ" : "Enter amount" }}>
           {isBn ? "Kora" : "Save"}
           {spent > 0 ? ` · ${formatTaka(spent)}` : ""}
-        </button>
+        </MainButton>
       }
       list={
         picking === "category"

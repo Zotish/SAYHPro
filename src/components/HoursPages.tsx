@@ -5,7 +5,7 @@ import { lastDaysRange, monthRange } from "../utils/erpCalculations";
 import { atWork, clockText, hoursText, lengthOf, timeOn, workedIn } from "../utils/timeClock";
 import { dayText } from "../utils/when";
 import { ListRow } from "./PlainPage";
-import PlainSheet, { Field, Hero, Part, Row, greenLink, mainButton } from "./SheetKit";
+import PlainSheet, { Field, Hero, MainButton, Part, Row, greenLink, mainButton, type Need } from "./SheetKit";
 
 /** Shifts listed before "See all". */
 const LATEST = 20;
@@ -45,7 +45,10 @@ export default function HoursPages({ employee, isBn, depth, onBack, onClose }: {
     // Still at work: only one shift can be open
     const open = !draft.out && (!working || working.id === draft.id);
     const ahead = from > now || to > now;
-    const canSave = !isNaN(from) && !ahead && (open || !isNaN(to));
+    const need: Need =
+      isNaN(from) ? { say: isBn ? "Kyerɛw bere a ɔbaeɛ" : "Enter time in", at: isBn ? "Baeɛ" : "In" }
+      : ahead ? { say: isBn ? "Bere no nsoeɛ" : "Not that late yet" }
+      : !open && isNaN(to) && { say: isBn ? "Kyerɛw bere a ɔkɔeɛ" : "Enter time out", at: isBn ? "Kɔeɛ" : "Out" };
     const back = () => setDraft(null);
     return (
       <PlainSheet
@@ -56,17 +59,16 @@ export default function HoursPages({ employee, isBn, depth, onBack, onClose }: {
         depth={depth + 1}
         title={draft.id ? (isBn ? "Sesa bere" : "Edit hours") : isBn ? "Fa bere ka ho" : "Add hours"}
         footer={
-          <button
-            type="button"
-            disabled={!canSave}
+          <MainButton
+            isBn={isBn}
+            need={need}
             onClick={() => {
               saveTime({ id: draft.id, employeeId: employee.id, in: new Date(from).toISOString(), out: draft.out ? new Date(to).toISOString() : undefined });
               back();
             }}
-            className={mainButton}
           >
             {isBn ? "Kora" : "Save"}
-          </button>
+          </MainButton>
         }
         calendar={
           picking

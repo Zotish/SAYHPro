@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useApp } from "../context/AppContext";
 import BottomSheet from "./BottomSheet";
-import DateRangeCalendar, { dayText, daysInRange } from "./DateRangeCalendar";
+import DateRangeCalendar, { shortDay, daysInRange } from "./DateRangeCalendar";
 import type { Period } from "./PeriodSheet";
 import { mainButton } from "./SheetKit";
 
@@ -56,12 +56,12 @@ export default function CustomPeriodSheet({ isBn, value, onShow, onClose, onBack
         <div className="grid grid-cols-2 gap-5">
           <div className="border-b border-nv-200 pb-2">
             <div className="text-[13px] text-ink/55">{isBn ? "Firi" : "From"}</div>
-            <div className="num mt-0.5 text-[15px] text-ink">{dayText(draft.from)}</div>
+            <div className="num mt-0.5 text-[15px] text-ink">{shortDay(draft.from)}</div>
           </div>
           <div className={`border-b pb-2 ${draft.to === null ? "border-em-700 shadow-[0_1px_0_0_var(--color-em-700)]" : "border-nv-200"}`}>
             <div className="text-[13px] text-ink/55">{isBn ? "Kɔsi" : "To"}</div>
             <div className={`mt-0.5 text-[15px] ${draft.to === null ? "text-ink/35" : "text-ink num"}`}>
-              {draft.to === null ? (isBn ? "Paw da" : "Pick a day") : dayText(draft.to)}
+              {draft.to === null ? (isBn ? "Paw da" : "Pick a day") : shortDay(draft.to)}
             </div>
           </div>
         </div>

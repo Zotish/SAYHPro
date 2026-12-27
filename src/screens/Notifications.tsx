@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import { useState } from "react";
+import { CheckCheck } from "lucide-react";
 import { useApp, NotificationItem } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import { useWhen } from "../context/useWhen";
-import PlainPage, { plain } from "../components/PlainPage";
+import PlainPage, { UTabs, counted, plain } from "../components/PlainPage";
+import TitleBar, { BarIcon } from "../components/TitleBar";
 import { AT_RECOVERY, RECOVERY_NOTE } from "../utils/cloudWords";
 
 interface NotificationsProps {
@@ -33,9 +34,6 @@ export default function Notifications({ lang, setScreen }: NotificationsProps) {
 
   const [filter, setFilter] = useKept<"all" | "unread">("notifications.filter", "all");
   const [confirmClear, setConfirmClear] = useState(false);
-  // The phone app bar's slot for this page's own action
-  const [barEl, setBarEl] = useState<HTMLElement | null>(null);
-  useEffect(() => setBarEl(document.getElementById("mobile-bar-actions")), []);
 
   const unreadCount = notifications.filter(n => !n.read).length;
   const list = filter === "unread" ? notifications.filter(n => !n.read) : notifications;
@@ -47,7 +45,7 @@ export default function Notifications({ lang, setScreen }: NotificationsProps) {
     if (target && setScreen) setScreen(target);
   };
 
-  const clearButton =
+  const clearButton = (look: string) =>
     notifications.length > 0 ? (
       <button
         onClick={() => {
@@ -57,46 +55,39 @@ export default function Notifications({ lang, setScreen }: NotificationsProps) {
           } else setConfirmClear(true);
         }}
         onBlur={() => setConfirmClear(false)}
-        className={`h-8 px-2.5 rounded-lg text-[13px] cursor-pointer whitespace-nowrap ${confirmClear ? "bg-ink text-white font-medium" : "text-ink/55 hover:bg-nv-100"}`}
+        className={`px-2.5 cursor-pointer whitespace-nowrap ${look} ${confirmClear ? "bg-ink text-white font-medium" : "text-ink/60 hover:bg-nv-100"}`}
       >
         {confirmClear ? (isBn ? "Tap bio" : "Tap again") : isBn ? "Pepa" : "Clear"}
       </button>
     ) : null;
 
   return (
-    <PlainPage>
-      {/* "Clear" sits in the app bar on phones, beside the tabs on desktop */}
-      {barEl && createPortal(clearButton, barEl)}
-
-      <div className="flex items-end gap-[18px] border-b border-nv-200 text-sm">
-        {(
-          [
-            { id: "all", label: isBn ? "Nyinaa" : "All", n: 0 },
-            { id: "unread", label: isBn ? "Foforɔ" : "Unread", n: unreadCount },
-          ] as const
-        ).map(f => (
-          <button
-            key={f.id}
-            onClick={() => setFilter(f.id)}
-            role="tab"
-            aria-selected={filter === f.id}
-            className={`pb-[9px] -mb-px whitespace-nowrap cursor-pointer border-b-2 ${
-              filter === f.id ? "text-ink font-medium border-ink" : "text-ink/55 border-transparent hover:text-ink"
-            }`}
-          >
-            {f.label}
-            {f.n ? <span className="num"> {tNum(f.n)}</span> : null}
-          </button>
-        ))}
-        <span className="ml-auto flex items-center gap-1 pb-[7px]">
+    <PlainPage
+      bar={
+        <>
+          {clearButton("h-10 rounded-xl text-sm")}
           {unreadCount > 0 && (
-            <button onClick={markAllNotificationsRead} className="font-medium text-em-700 hover:text-em-800 cursor-pointer whitespace-nowrap">
+            <button onClick={markAllNotificationsRead} className={plain.headSide}>
               {isBn ? "Kenkan nyinaa" : "Mark all read"}
             </button>
           )}
-          <span className="hidden lg:inline-flex">{clearButton}</span>
-        </span>
-      </div>
+        </>
+      }
+    >
+      <TitleBar>
+        {clearButton("h-10 rounded-lg text-sm")}
+        {unreadCount > 0 && <BarIcon icon={CheckCheck} label={isBn ? "Kenkan nyinaa" : "Mark all read"} onClick={markAllNotificationsRead} />}
+      </TitleBar>
+
+      <UTabs
+        fit
+        items={[
+          { id: "all", label: isBn ? "Nyinaa" : "All" },
+          { id: "unread", label: unreadCount ? counted(isBn ? "Foforɔ" : "Unread", tNum(unreadCount)) : isBn ? "Foforɔ" : "Unread" },
+        ]}
+        value={filter}
+        onChange={setFilter}
+      />
 
       {list.length === 0 ? (
         <p className="py-10 text-center text-sm text-ink/55">

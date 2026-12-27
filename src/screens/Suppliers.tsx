@@ -1,13 +1,14 @@
-import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
-import { Search, Plus, X, ShoppingBasket, CupSoda, House, Sprout, Ellipsis } from "lucide-react";
+import { useState } from "react";
+import { Plus, ShoppingBasket, CupSoda, House, Sprout, Ellipsis } from "lucide-react";
 import { useApp, Supplier } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import ContactRow from "../components/ContactRow";
 import EditDelete from "../components/EditDelete";
 import { shortDay } from "../components/DateRangeCalendar";
-import PlainPage, { BarRow, ListRow, Seg, plain } from "../components/PlainPage";
-import PlainSheet, { BigField, Ends, Field, Hero, Part, Question, Row, Stack, Steps, Tap, canType, mainButton, rawAmount } from "../components/SheetKit";
+import usePageSearch from "../components/PageSearch";
+import PlainPage, { BarRow, ListRow, Seg, Split, plain } from "../components/PlainPage";
+import PlainSheet, { BigField, Ends, Field, Hero, MainButton, Part, Question, Row, Stack, Steps, Tap, canType, rawAmount } from "../components/SheetKit";
+import TitleBar, { BarIcon } from "../components/TitleBar";
 import { toast } from "../components/Toast";
 import useAccountPick from "../components/useAccountPick";
 import { initialsOf, shortName, tradingName } from "../utils/avatar";
@@ -44,10 +45,6 @@ export default function Suppliers({ lang, setScreen, focusId }: SuppliersProps) 
   const isBn = lang === "bn";
 
   const [search, setSearch] = useKept("suppliers.search", "");
-  const [searching, setSearching] = useState(!!search);
-  // The phone app bar's slot for this page's own icons
-  const [barEl, setBarEl] = useState<HTMLElement | null>(null);
-  useEffect(() => setBarEl(document.getElementById("mobile-bar-actions")), []);
   const [filter, setFilter] = useKept<"all" | "owed" | "clear">("suppliers.filter", "all");
   const [openId, setOpenId] = useKept<number | null>("suppliers.open", focusId ?? null);
 
@@ -72,52 +69,29 @@ export default function Suppliers({ lang, setScreen, focusId }: SuppliersProps) 
   // Bars compare each debt with the largest one
   const largestDue = Math.max(1, ...suppliers.map(x => x.due));
 
-  const searchField = (
-    <div className="relative">
-      <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/40" />
-      <input
-        value={search}
-        onChange={e => setSearch(e.target.value)}
-        type="text"
-        autoFocus={searching && !search}
-        aria-label={isBn ? "Hwehwɛ" : "Search"}
-        placeholder={isBn ? "Hwehwɛ din anaa fon nɔma" : "Search name or phone"}
-        className="w-full h-[46px] pl-10 pr-3 text-[15px] bg-white border border-nv-200 rounded-xl placeholder:text-ink/40 focus:border-ink focus:outline-hidden focus:shadow-none!"
-      />
-    </div>
-  );
-  const iconBtn = "w-10 h-10 rounded-full flex items-center justify-center text-ink hover:bg-nv-100 active:bg-nv-100 cursor-pointer";
+  const { searchIcon, searchBelow, searchField } = usePageSearch({
+    isBn,
+    value: search,
+    onChange: setSearch,
+    placeholder: isBn ? "Hwehwɛ din anaa fon nɔma" : "Search name or phone",
+  });
 
   return (
-    <PlainPage>
-      {/* Search and Add live in the app bar on phones */}
-      {barEl &&
-        createPortal(
-          <>
-            <button
-              onClick={() => {
-                setSearching(v => !v);
-                setSearch("");
-              }}
-              aria-label={isBn ? "Hwehwɛ" : "Search"}
-              aria-pressed={searching}
-              className={iconBtn}
-            >
-              {searching ? <X size={19} /> : <Search size={19} />}
-            </button>
-            <button onClick={() => setShowAdd(true)} aria-label={isBn ? "Agorɔfoɔ foforɔ" : "Add supplier"} className={iconBtn}>
-              <Plus size={20} />
-            </button>
-          </>,
-          barEl
-        )}
-      {searching ? <div className="lg:hidden">{searchField}</div> : null}
-      <div className="hidden lg:flex items-center gap-3">
-        <div className="flex-1">{searchField}</div>
-        <button onClick={() => setShowAdd(true)} className={`${plain.btn} w-auto! px-5`}>
-          {isBn ? "Agorɔfoɔ foforɔ" : "Add supplier"}
-        </button>
-      </div>
+    <PlainPage
+      bar={
+        <>
+          {searchField}
+          <button onClick={() => setShowAdd(true)} className={plain.headMain}>
+            {isBn ? "Agorɔfoɔ foforɔ" : "Add supplier"}
+          </button>
+        </>
+      }
+    >
+      <TitleBar>
+        {searchIcon}
+        <BarIcon icon={Plus} label={isBn ? "Agorɔfoɔ foforɔ" : "Add supplier"} onClick={() => setShowAdd(true)} />
+      </TitleBar>
+      {searchBelow}
 
       <Seg
         items={[
@@ -129,72 +103,76 @@ export default function Suppliers({ lang, setScreen, focusId }: SuppliersProps) 
         onChange={setFilter}
       />
 
-      {/* Everything bought: the part paid, and the part still owed */}
-      <div className="flex flex-col gap-2.5">
-        <div className="flex items-baseline justify-between gap-3">
-          <span className={plain.label}>{isBn ? "Nea wotɔeɛ" : "Bought"}</span>
-          <span className={plain.mid}>{formatTaka(totalBought)}</span>
-        </div>
-        <div className="flex gap-0.5 h-1.5" aria-hidden>
-          {totalPaid > 0 && <span className="rounded-full bg-em-700" style={{ flex: `${totalPaid} 0 0` }} />}
-          {totalDue > 0 && <span className="rounded-full bg-em-300" style={{ flex: `${totalDue} 0 0` }} />}
-          {totalPaid + totalDue <= 0 && <span className="flex-1 rounded-full bg-nv-100" />}
-        </div>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-ink/55">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-xs bg-em-700" />
-            {isBn ? "Wɔatua" : "Paid"} <span className="num">{formatTaka(totalPaid)}</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-xs bg-em-300" />
-            {isBn ? "Ka" : "Payables"} <span className="num">{formatTaka(totalDue)}</span>
-          </span>
-        </div>
-      </div>
-
-      {filtered.length === 0 && <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Agorɔfoɔ biara nni hɔ" : "No suppliers here"}</p>}
-
-      {owed.length > 0 && (
-        <>
-          <div className={plain.section}>{isBn ? "Aka" : "To pay"}</div>
-          <div className="flex flex-col gap-3 -mt-2">
-            {owed.map(x => (
-              <BarRow
-                key={x.id}
-                label={shortName(isBn ? x.nameBn : x.name)}
-                value={formatTaka(x.due)}
-                share={(x.due / largestDue) * 100}
-                light
-                onClick={() => setOpenId(x.id)}
-              />
-            ))}
+      <Split
+        side={
+          // Everything bought: the part paid, and the part still owed
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className={plain.label}>{isBn ? "Nea wotɔeɛ" : "Bought"}</span>
+              <span className={plain.mid}>{formatTaka(totalBought)}</span>
+            </div>
+            <div className="flex gap-0.5 h-1.5" aria-hidden>
+              {totalPaid > 0 && <span className="rounded-full bg-em-700" style={{ flex: `${totalPaid} 0 0` }} />}
+              {totalDue > 0 && <span className="rounded-full bg-em-300" style={{ flex: `${totalDue} 0 0` }} />}
+              {totalPaid + totalDue <= 0 && <span className="flex-1 rounded-full bg-nv-100" />}
+            </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-ink/55">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-xs bg-em-700" />
+                {isBn ? "Wɔatua" : "Paid"} <span className="num">{formatTaka(totalPaid)}</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-xs bg-em-300" />
+                {isBn ? "Ka" : "Payables"} <span className="num">{formatTaka(totalDue)}</span>
+              </span>
+            </div>
           </div>
-        </>
-      )}
+        }
+      >
+        {filtered.length === 0 && <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Agorɔfoɔ biara nni hɔ" : "No suppliers here"}</p>}
 
-      {paidUp.length > 0 && (
-        <>
-          <div className={plain.section}>
-            {isBn ? "Wɔatua" : "Paid up"}
-            {/* Nothing is owed here: the amounts are what was bought from them */}
-            <span className="font-normal">{isBn ? "Nea wotɔeɛ" : "Bought"}</span>
-          </div>
-          <div className={`${plain.list} -mt-2.5`}>
-            {paidUp.map(x => (
-              <button key={x.id} onClick={() => setOpenId(x.id)} className={`${plain.row} cursor-pointer`}>
-                <span className="flex items-center gap-3 min-w-0">
-                  <span className={plain.avatar}>{initialsOf(x.name)}</span>
-                  <span className="min-w-0">
-                    <span className="block truncate">{shortName(isBn ? x.nameBn : x.name)}</span>
-                    <span className={`block truncate ${plain.sub}`}>{x.category}</span>
+        {owed.length > 0 && (
+          <>
+            <div className={plain.section}>{isBn ? "Aka" : "To pay"}</div>
+            <div className="flex flex-col gap-3 -mt-2">
+              {owed.map(x => (
+                <BarRow
+                  key={x.id}
+                  label={shortName(isBn ? x.nameBn : x.name)}
+                  value={formatTaka(x.due)}
+                  share={(x.due / largestDue) * 100}
+                  light
+                  onClick={() => setOpenId(x.id)}
+                />
+              ))}
+            </div>
+          </>
+        )}
+
+        {paidUp.length > 0 && (
+          <>
+            <div className={plain.section}>
+              {isBn ? "Wɔatua" : "Paid up"}
+              {/* Nothing is owed here: the amounts are what was bought from them */}
+              <span className="font-normal">{isBn ? "Nea wotɔeɛ" : "Bought"}</span>
+            </div>
+            <div className={`${plain.list} -mt-2.5`}>
+              {paidUp.map(x => (
+                <button key={x.id} onClick={() => setOpenId(x.id)} className={`${plain.row} cursor-pointer`}>
+                  <span className="flex items-center gap-3 min-w-0">
+                    <span className={plain.avatar}>{initialsOf(x.name)}</span>
+                    <span className="min-w-0">
+                      <span className="block truncate">{shortName(isBn ? x.nameBn : x.name)}</span>
+                      <span className={`block truncate ${plain.sub}`}>{x.category}</span>
+                    </span>
                   </span>
-                </span>
-                <span className="num font-medium flex-shrink-0">{formatTaka(x.totalPurchases)}</span>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
+                  <span className="num font-medium flex-shrink-0">{formatTaka(x.totalPurchases)}</span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </Split>
 
       {/* ---------------- Supplier detail ---------------- */}
       {open && !editing && (
@@ -249,9 +227,11 @@ function NewSupplierSheet({ isBn, onClose }: { isBn: boolean; onClose: () => voi
   const [payBy, setPayBy] = useState<number | null>(null);
   const [picking, setPicking] = useState(false);
 
-  const ready = step === 1 ? name.trim().length > 1 : step === 2 ? !!phone.trim() : true;
+  const need =
+    step === 1 && name.trim().length < 2 ? (isBn ? "Adwumakuo din" : "Company or name")
+    : step === 2 && !phone.trim() && (isBn ? "Fon nɔma" : "Phone number");
   const next = () => {
-    if (!ready || (step === 2 && !phoneFits(phone, isBn))) return;
+    if (need || (step === 2 && !phoneFits(phone, isBn))) return;
     if (step < 4) return setStep(step + 1);
     addSupplier({
       name: name.trim(),
@@ -272,9 +252,9 @@ function NewSupplierSheet({ isBn, onClose }: { isBn: boolean; onClose: () => voi
       depth={step}
       title={(step > 1 && name.trim()) || (isBn ? "Agorɔfoɔ foforɔ" : "New supplier")}
       footer={
-        <button onClick={next} disabled={!ready} className={mainButton}>
+        <MainButton isBn={isBn} onClick={next} need={need}>
           {step < 4 ? (isBn ? "Toa so" : "Next") : isBn ? "Kora" : "Save supplier"}
-        </button>
+        </MainButton>
       }
       calendar={
         picking
@@ -338,10 +318,10 @@ function EditSupplierSheet({ supplier, isBn, onBack, onClose }: { supplier: Supp
   const [payBy, setPayBy] = useState(supplier.nextPayment);
   const [picking, setPicking] = useState<"category" | "day" | null>(null);
   const day = dayWithoutYear(payBy, Date.now(), false);
-  const canSave = name.trim().length > 1 && !!phone.trim();
+  const need = name.trim().length < 2 ? (isBn ? "Din" : "Name") : !phone.trim() && (isBn ? "Fon" : "Phone");
 
   const save = () => {
-    if (!canSave || !phoneFits(phone, isBn)) return;
+    if (need || !phoneFits(phone, isBn)) return;
     const now = { name: name.trim(), contact: phone.trim(), category, nextPayment: payBy };
     // Purchases find their supplier by name, so no two may share one
     if (suppliers.some(s => s.id !== supplier.id && s.name.toLowerCase() === now.name.toLowerCase())) {
@@ -359,9 +339,9 @@ function EditSupplierSheet({ supplier, isBn, onBack, onClose }: { supplier: Supp
       onBack={onBack}
       title={isBn ? "Sesa agorɔfoɔ" : "Edit supplier"}
       footer={
-        <button onClick={save} disabled={!canSave} className={mainButton}>
+        <MainButton isBn={isBn} onClick={save} need={need}>
           {isBn ? "Kora" : "Save supplier"}
-        </button>
+        </MainButton>
       }
       list={
         picking === "category"
@@ -435,9 +415,9 @@ function SupplierSheet({ supplier, isBn, orders, onClose, onPay, onChat, onEdit,
       title={shortName(isBn ? supplier.nameBn : supplier.name)}
       footer={
         owed ? (
-          <button onClick={() => onPay(pay, from.accountId)} disabled={pay <= 0} className={mainButton}>
+          <MainButton isBn={isBn} onClick={() => onPay(pay, from.accountId)} need={pay <= 0 && (isBn ? "Sika dodoɔ" : "Amount")}>
             {isBn ? "Tua" : "Pay"} · {formatTaka(pay)}
-          </button>
+          </MainButton>
         ) : undefined
       }
       list={from.list}

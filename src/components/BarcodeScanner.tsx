@@ -6,8 +6,10 @@ interface BarcodeScannerProps {
   open: boolean;
   lang: "en" | "bn";
   onClose: () => void;
-  /** Called with each scanned code. Return what to show: ok = added, text = item name or the reason. */
-  onDetected: (code: string) => { ok: boolean; text: string };
+  /** Called with each scanned code. Return what to show: ok = added, text = item name or the reason, unknown = no item has this code, and one could be given it. */
+  onDetected: (code: string) => { ok: boolean; text: string; unknown?: boolean };
+  /** Puts a new item with an unknown code on the list. */
+  onAdd?: (code: string) => void;
 }
 
 /** Out of sight for this long (ms), a pack is a new one when it comes back. Shorter gaps are a shaky hand. */
@@ -80,7 +82,7 @@ async function makeDecoder(): Promise<Decoder> {
 }
 
 /** Full-screen camera scanner. Stays open so several items can be scanned in a row. */
-export default function BarcodeScanner({ open, lang, onClose, onDetected }: BarcodeScannerProps) {
+export default function BarcodeScanner({ open, lang, onClose, onDetected, onAdd }: BarcodeScannerProps) {
   const isBn = lang === "bn";
   useBack(open ? 1 : 0, onClose);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -88,12 +90,12 @@ export default function BarcodeScanner({ open, lang, onClose, onDetected }: Barc
   detectedRef.current = onDetected;
 
   const [status, setStatus] = useState<"starting" | "scanning" | "denied" | "nocamera">("starting");
-  const [last, setLast] = useState<{ ok: boolean; text: string } | null>(null);
+  const [last, setLast] = useState<{ ok: boolean; text: string; unknown?: boolean; code: string } | null>(null);
   const [manual, setManual] = useState("");
 
   const handleCode = (code: string) => {
     const result = detectedRef.current(code);
-    setLast(result);
+    setLast({ ...result, code });
     if (result.ok) navigator.vibrate?.(60);
   };
 
@@ -211,7 +213,7 @@ export default function BarcodeScanner({ open, lang, onClose, onDetected }: Barc
       </div>
 
       {/* Result + manual entry */}
-      <div className="flex-shrink-0 bg-white rounded-t-2xl p-4 space-y-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <div data-foot className="flex-shrink-0 bg-white rounded-t-2xl p-4 space-y-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
         <div className="min-h-11 rounded-xl border border-nv-200 px-3.5 py-2.5 text-sm flex items-center">
           {last ? (
             last.ok ? (
@@ -219,7 +221,14 @@ export default function BarcodeScanner({ open, lang, onClose, onDetected }: Barc
                 {isBn ? "Wɔde aka ho" : "Added"} <span className="font-semibold text-em-700">{last.text}</span>
               </span>
             ) : (
-              <span className="text-ink truncate font-medium">{last.text}</span>
+              <>
+                <span className="flex-1 min-w-0 text-ink truncate font-medium">{last.text}</span>
+                {last.unknown && onAdd ? (
+                  <button onClick={() => onAdd(last.code)} className="flex-shrink-0 self-stretch -my-2.5 -mr-3.5 pl-3 pr-3.5 font-medium text-em-700 hover:text-em-800 cursor-pointer">
+                    {isBn ? "Fa ka ho" : "Add item"}
+                  </button>
+                ) : null}
+              </>
             )
           ) : (
             <span className="text-ink/55">{isBn ? "Fa barcode no hyɛ ahinanan no mu" : "Hold the barcode inside the frame"}</span>

@@ -7,6 +7,7 @@ import { clearToast, toast } from "../components/Toast";
 import { AddOnTaps } from "../components/AddOns";
 import BarcodeScanner from "../components/BarcodeScanner";
 import HeldCarts from "../components/HeldCarts";
+import ItemSheet from "../components/ItemSheet";
 import { ListRow, Thumb, plain } from "../components/PlainPage";
 import PlainSheet, {
   AmountInput, Field, Hero, Icons, Line, NumberLine, Part, Row, Stepper, Tap, canType, greenLink, mainButton, rawAmount, withCommas,
@@ -232,6 +233,10 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
   const [adding, setAdding] = useState(false);
   const [picking, setPicking] = useState(false);
   const [showBarcodeScanner, setShowBarcodeScanner] = useState(false);
+  /** A scanned code that no item has, while that item is put on the list. */
+  const [newCode, setNewCode] = useState<string | null>(null);
+  /** The item last put on the list from here. */
+  const [justListed, setJustListed] = useState<number | null>(null);
   const [done, setDone] = useState<Sale | null>(null);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [heldOpen, setHeldOpen] = useState(false);
@@ -243,6 +248,13 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
   // New customer
   const [newCustName, setNewCustName] = useState("");
   const [newCustPhone, setNewCustPhone] = useState("");
+
+  // An item taken off the list again with Undo leaves the cart as well
+  useEffect(() => {
+    if (justListed === null || products.some(p => p.id === justListed)) return;
+    setCart(prev => prev.filter(i => i.id !== justListed));
+    setJustListed(null);
+  }, [justListed, products]);
 
   // Nothing left in it: the cart closes, and does not open by itself with the next item
   useEffect(() => {
@@ -266,14 +278,14 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
   const filteredProducts = found.filter(p => selectedCategory === "All" || p.category === selectedCategory);
 
   /** One item by its barcode or SKU, a pack by the code its scale printed, or a customer by their card. */
-  const handleScan = (code: string): { ok: boolean; text: string } => {
+  const handleScan = (code: string): { ok: boolean; text: string; unknown?: boolean } => {
     const match = matchBarcode(code, products);
     const weighed = match ? null : readScaleCode(code);
     const p = match?.product ?? (weighed ? products.find(x => scaleNumber(x.scaleNo || "") === weighed.item) : undefined);
     if (!p) {
       const who = customerByCard(code, customers);
       if (who) chooseCustomer(who.name, who.phone);
-      return who ? { ok: true, text: who.name } : { ok: false, text: `${isBn ? "Yɛanhu" : "Not found"} ${code}` };
+      return who ? { ok: true, text: who.name } : { ok: false, unknown: !weighed, text: `${isBn ? "Yɛanhu" : "Not found"} ${code}` };
     }
     const name = isBn ? cleanProductNameBn(p.nameBn) : cleanProductName(p.name);
     if (leftToSell(p) <= 0) return { ok: false, text: `${isBn ? "Akorae asa" : "Out of stock"}: ${name}` };
@@ -979,7 +991,36 @@ export default function POS({ lang, setScreen, onBack }: POSProps) {
       ) : null}
 
       {/* Camera barcode scanner — adds each scanned item to the cart */}
-      <BarcodeScanner open={showBarcodeScanner} lang={lang} onClose={() => setShowBarcodeScanner(false)} onDetected={handleScan} />
+      <BarcodeScanner
+        open={showBarcodeScanner}
+        lang={lang}
+        onClose={() => setShowBarcodeScanner(false)}
+        onDetected={handleScan}
+        onAdd={
+          can("stock")
+            ? code => {
+                setShowBarcodeScanner(false);
+                setNewCode(code);
+              }
+            : undefined
+        }
+      />
+      {/* The one in hand is there to sell, so there is at least one of it */}
+      {newCode === null ? null : (
+        <ItemSheet
+          isBn={isBn}
+          start={{ barcode: newCode, stock: "1" }}
+          onAdded={items => {
+            if (items.length !== 1 || leftToSell(items[0]) < 1) return;
+            addToCart(items[0]);
+            setJustListed(items[0].id);
+          }}
+          onClose={() => {
+            setNewCode(null);
+            setShowBarcodeScanner(true);
+          }}
+        />
+      )}
     </div>
   );
 }

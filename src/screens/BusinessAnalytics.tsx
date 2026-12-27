@@ -4,8 +4,8 @@ import { useKept } from "../context/Trail";
 import PeriodTabs, { type PeriodChoice } from "../components/PeriodTabs";
 import { periodRange } from "../components/PeriodSheet";
 import { daysInRange, rangeText } from "../components/DateRangeCalendar";
-import PlainPage, { Figure, ListRow, Thumb, plain } from "../components/PlainPage";
-import RingList, { RingTotal } from "../components/RingList";
+import PlainPage, { Figure, ListRow, Split, Thumb, plain } from "../components/PlainPage";
+import RingList, { MONEY_PLACES, RingTotal } from "../components/RingList";
 import PlainSheet, { Row } from "../components/SheetKit";
 import TapBars from "../components/TapBars";
 import { inRange, recordTime, startOfDay, lastDaysRange, comparisonRanges, isNonOperationalExpense, itemMatchesProduct, DateRange, saleCost as bookedCost, saleVat } from "../utils/erpCalculations";
@@ -22,9 +22,6 @@ const TWI_DAYS = ["Kwa", "Dwo", "Bena", "Wuku", "Yaw", "Fi", "Mem"];
 const DAY = 24 * 60 * 60 * 1000;
 /** The choice "Month": this month so far, the same days as on Home. */
 const MONTH = 30;
-/** Every way to pay, in a fixed order, so that each keeps its own colour in the ring. */
-const PAY_ORDER = ["card", "due", "cash", "bkash", "rocket", "nagad"];
-
 /**
  * Sales & profit for a chosen period — every number comes from recorded sales
  * and shop expenses, compared with the equal period before.
@@ -89,7 +86,7 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
     const word = today
       ? isBn ? "Ɛnnɛ" : "Today"
       : weekly
-      ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })
+      ? d.toLocaleDateString("en-US", { month: "short", day: "numeric" })
       : bars === 7
       ? weekday
       : String(d.getDate());
@@ -163,7 +160,7 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
     </section>
   );
   return (
-    <PlainPage wide>
+    <PlainPage>
       <PeriodTabs
         lang={lang}
         value={period}
@@ -175,63 +172,67 @@ export default function BusinessAnalytics({ lang }: BusinessAnalyticsProps) {
         ]}
       />
 
-      <div className="flex flex-col gap-3">
-        <Figure
-          big
-          label={
-            <>
-              {isBn ? "Tɔn" : "Sales"}
-              {custom ? <span className="num"> · {rangeText(custom.from, custom.to)}</span> : null}
-              {/* Against the same number of days before */}
-              {change === null ? null : (
-                <span className={`num ml-1.5 ${change > 0 ? "text-em-700" : ""}`}>
-                  {change > 0 ? "+" : change < 0 ? "−" : ""}
-                  {tNum(Math.abs(change))}%
-                </span>
-              )}
-            </>
-          }
-        >
-          {money(income)}
-        </Figure>
-        <TapBars key={custom ? `${custom.from}-${custom.to}` : String(period)} height={112} bars={chartData} dark={dark} />
-      </div>
-
-      <div className={plain.list}>
-        <ListRow
-          tight
-          name={isBn ? "Mfasoɔ" : "Profit"}
-          sub={`${isBn ? "" : "Margin "}${tNum(Math.round(margin))}%`}
-          value={`${profit < 0 ? "−" : ""}${money(Math.abs(profit))}`}
-          onClick={() => setSheet("profit")}
-          leads
-        />
-        <ListRow tight name={isBn ? "Ntɔdeɛ" : "Orders"} sub={`${isBn ? "Biara" : "Average"} ${money(avgSale)}`} value={tNum(saleCount)} action={<span className="w-4" />} />
-      </div>
-
-      {productStats.length === 0 && payments.length === 0 ? (
-        <p className="py-6 text-center text-sm text-ink/55">{isBn ? "Tɔn biara nni bere yi mu" : "No sales in this period"}</p>
-      ) : (
-        <>
-          <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:gap-x-10 lg:items-start">
-            {categories.length > 0 && ring(isBn ? "Akuo" : "Categories", [...categories, [otherLabel, others] as const].map(([name, value]) => ({ name, value })), categoryOrder)}
-            {payments.length > 0 && ring(isBn ? "Sɛdeɛ wɔtuaa ka" : "How customers paid", payments.map(([method, value]) => ({ name: payName(method), value })), PAY_ORDER.map(payName))}
+      <Split
+        top={
+          <div className="flex flex-col gap-3">
+            <Figure
+              big
+              label={
+                <>
+                  {isBn ? "Tɔn" : "Sales"}
+                  {custom ? <span className="num"> · {rangeText(custom.from, custom.to)}</span> : null}
+                  {/* Against the same number of days before */}
+                  {change === null ? null : (
+                    <span className={`num ml-1.5 ${change > 0 ? "text-em-700" : ""}`}>
+                      {change > 0 ? "+" : change < 0 ? "−" : ""}
+                      {tNum(Math.abs(change))}%
+                    </span>
+                  )}
+                </>
+              }
+            >
+              {money(income)}
+            </Figure>
+            <TapBars key={custom ? `${custom.from}-${custom.to}` : String(period)} height={112} bars={chartData} dark={dark} />
           </div>
-          {topProducts.length > 0 && (
-            <section>
-              <div className={plain.section}>
-                <h2>{isBn ? "Nneɛma a ɛtɔn pa ara" : "Best sellers"}</h2>
-                {productStats.length > topProducts.length && (
-                  <button onClick={() => setSheet("items")} className={plain.link}>
-                    {isBn ? "Hwɛ nyinaa" : "See all"} <span className="num">{tNum(productStats.length)}</span>
-                  </button>
-                )}
-              </div>
-              <div className={`${plain.list} mt-2.5`}>{topProducts.map(productRow)}</div>
-            </section>
-          )}
-        </>
-      )}
+        }
+        side={
+          <>
+            <div className={plain.list}>
+              <ListRow
+                tight
+                name={isBn ? "Mfasoɔ" : "Profit"}
+                sub={`${isBn ? "" : "Margin "}${tNum(Math.round(margin))}%`}
+                value={`${profit < 0 ? "−" : ""}${money(Math.abs(profit))}`}
+                onClick={() => setSheet("profit")}
+                leads
+              />
+              <ListRow tight name={isBn ? "Ntɔdeɛ" : "Orders"} sub={`${isBn ? "Biara" : "Average"} ${money(avgSale)}`} value={tNum(saleCount)} action={<span className="w-4" />} />
+            </div>
+            <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:gap-x-10 lg:items-start xl:flex xl:items-stretch">
+              {categories.length > 0 && ring(isBn ? "Akuo" : "Categories", [...categories, [otherLabel, others] as const].map(([name, value]) => ({ name, value })), categoryOrder)}
+              {payments.length > 0 && ring(isBn ? "Sɛdeɛ wɔtuaa ka" : "How customers paid", payments.map(([method, value]) => ({ name: payName(method), value })), MONEY_PLACES.map(id => payName(id === "bank" ? "card" : id)))}
+            </div>
+          </>
+        }
+      >
+        {productStats.length === 0 && payments.length === 0 ? (
+          <p className="py-6 text-center text-sm text-ink/55">{isBn ? "Tɔn biara nni bere yi mu" : "No sales in this period"}</p>
+        ) : null}
+        {topProducts.length > 0 && (
+          <section>
+            <div className={plain.section}>
+              <h2>{isBn ? "Nneɛma a ɛtɔn pa ara" : "Best sellers"}</h2>
+              {productStats.length > topProducts.length && (
+                <button onClick={() => setSheet("items")} className={plain.link}>
+                  {isBn ? "Hwɛ nyinaa" : "See all"} <span className="num">{tNum(productStats.length)}</span>
+                </button>
+              )}
+            </div>
+            <div className={`${plain.list} mt-2.5`}>{topProducts.map(productRow)}</div>
+          </section>
+        )}
+      </Split>
 
       {/* Profit breakdown */}
       {sheet === "profit" ? (

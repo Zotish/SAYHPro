@@ -13,28 +13,21 @@ export const dayStart = (stamp: number) => {
 export const daysInRange = (from: number, to: number) => Math.round((dayStart(to) - dayStart(from)) / DAY_MS) + 1;
 
 /** "Dec 4" / "Dec 4, 2025" — the year only when it is not this one. */
-export const dayText = (stamp: number, now: number = Date.now()) =>
+export const shortDay = (stamp: number, now: number = Date.now()) =>
   new Date(stamp).toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
     ...(new Date(stamp).getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }),
   });
 
-/** "23 Dec", and "23 Dec 2025" when it is not this year: how a date is written on a sheet. */
-export const shortDay = (stamp: number, now: number = Date.now()) =>
-  new Date(stamp).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    ...(new Date(stamp).getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }),
-  });
-
-/** "1 – 15 Dec", "25 Nov – 8 Dec", or one day alone. */
+/** "Dec 1 – 15", "Nov 25 – Dec 8", or one day alone. */
 export const rangeText = (from: number, to: number) => {
   if (dayStart(from) === dayStart(to)) return shortDay(from);
   const a = new Date(from);
   const b = new Date(to);
-  const sameMonth = a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
-  return `${sameMonth ? a.getDate() : shortDay(from)} – ${shortDay(to)}`;
+  if (a.getFullYear() !== b.getFullYear()) return `${shortDay(from)} – ${shortDay(to)}`;
+  const last = shortDay(to);
+  return `${shortDay(from, from)} – ${a.getMonth() === b.getMonth() ? last.slice(last.indexOf(" ") + 1) : last}`;
 };
 
 export const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
@@ -101,7 +94,7 @@ export default function DateRangeCalendar({ from, to, onPick, max, min }: Props)
         </button>
       </div>
 
-      <div className="grid grid-cols-7 text-[11px] text-ink/45 text-center mb-0.5">
+      <div className="grid grid-cols-7 text-[11px] text-ink/55 text-center mb-0.5">
         {WEEKDAYS.map((w, i) => (
           <span key={i} className="h-5 leading-5">
             {w}

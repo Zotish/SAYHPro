@@ -3,7 +3,7 @@ import { useApp, cleanProductName, type Product } from "../context/AppContext";
 import { canMake, partsCost } from "../utils/parts";
 import { r3 } from "../utils/stock";
 import { ListRow } from "./PlainPage";
-import PlainSheet, { Line, Row, Stepper, greenLink, mainButton } from "./SheetKit";
+import PlainSheet, { Line, MainButton, Row, Stepper, greenLink, mainButton } from "./SheetKit";
 
 /** A part while its number is typed. */
 export interface TypedPart {
@@ -106,17 +106,16 @@ export function MakePage({ item, isBn, depth, onBack, onClose }: { item: Product
       depth={depth}
       title={isBn ? "Yɛ" : "Make"}
       footer={
-        <button
-          type="button"
-          disabled={n <= 0}
+        <MainButton
+          isBn={isBn}
+          need={n <= 0 && (most ? { say: isBn ? "Kyerɛw dodoɔ" : "Enter how many", at: isBn ? "Dodoɔ" : "How many" } : { say: isBn ? "Deɛ ɛkɔ mu nnɔɔso" : "Not enough parts" })}
           onClick={() => {
             makeItem(item.id, n);
             onBack();
           }}
-          className={mainButton}
         >
           {isBn ? "Yɛ" : "Make"} {n > 0 ? tNum(n) : ""}
-        </button>
+        </MainButton>
       }
     >
       <Line label={isBn ? "Dodoɔ" : "How many"}>

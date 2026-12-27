@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { customerOf, useApp, type Sale } from "../context/AppContext";
-import PlainSheet, { Hero, Part, Stepper, Tap, greenLink, mainButton } from "./SheetKit";
+import PlainSheet, { Hero, MainButton, Part, Stepper, Tap, greenLink } from "./SheetKit";
 import { linesLeft, planReturn } from "../utils/returns";
 
 interface ReturnSheetProps {
@@ -53,10 +53,10 @@ export default function ReturnSheet({ sale, isBn, onClose }: ReturnSheetProps) {
       onClose={onClose}
       title={isBn ? "Nneɛma asan aba" : "Return"}
       footer={
-        <button type="button" onClick={save} disabled={!plan} className={mainButton}>
+        <MainButton isBn={isBn} onClick={save} need={!plan && { say: isBn ? "Paw deɛ asan aba" : "Choose what came back" }}>
           {plan?.last && all ? (isBn ? "Gyae tɔn no" : "Cancel sale") : isBn ? "Gye san" : "Return"}
           {plan ? ` · ${formatTaka(plan.total)}` : ""}
-        </button>
+        </MainButton>
       }
     >
       <Hero

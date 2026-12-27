@@ -6,7 +6,7 @@ import BuyStockSheet from "../components/BuyStockSheet";
 import { daysInRange } from "../components/DateRangeCalendar";
 import PeriodSheet, { lastDays, periodLabel, periodRange, type Period } from "../components/PeriodSheet";
 import PlainPage, { Figure, ListRow, Thumb, UTabs, counted, plain } from "../components/PlainPage";
-import { TickBox } from "../components/SheetKit";
+import { MainButton, TickBox } from "../components/SheetKit";
 import TitleBar, { BarPeriod } from "../components/TitleBar";
 import { inRange, recordTime, type RestockAdvice } from "../utils/erpCalculations";
 
@@ -86,23 +86,23 @@ export default function BuyAdvisory({ lang }: BuyAdvisoryProps) {
   return (
     <PlainPage
       pinned
+      bar={
+        <button onClick={() => setShowPeriod(true)} className={plain.headSide}>
+          <span className="num">{periodLabel(period, isBn, true)}</span>
+        </button>
+      }
       footer={
         filter === "buy" && toBuy.length > 0 ? (
-          <button onClick={() => setBuying(true)} disabled={ticked.length === 0} className={plain.btn}>
+          <MainButton isBn={isBn} onClick={() => setBuying(true)} need={ticked.length === 0 && { say: isBn ? "Paw adeɛ" : "Choose an item" }}>
             {isBn ? "Tɔ" : "Buy"}
             {ticked.length > 0 ? <span className="num -ml-1">{`${tNum(ticked.length)} · ${formatTaka(costOf(ticked))}`}</span> : null}
-          </button>
+          </MainButton>
         ) : null
       }
     >
       <TitleBar>
         <BarPeriod period={period} isBn={isBn} onClick={() => setShowPeriod(true)} />
       </TitleBar>
-      <div className="hidden lg:flex justify-end">
-        <button onClick={() => setShowPeriod(true)} className={plain.side}>
-          <span className="num">{periodLabel(period, isBn, true)}</span>
-        </button>
-      </div>
 
       <UTabs
         fit
@@ -124,11 +124,13 @@ export default function BuyAdvisory({ lang }: BuyAdvisoryProps) {
           <Figure big label={isBn ? "Sika a ɛhia" : "Restock cost"}>
             {formatTaka(costOf(toBuy))}
           </Figure>
-          {group(isBn ? "Tɔ seesei" : "Buy now", urgent)}
-          {group(isBn ? "Dapɛn yi" : "This week", soon)}
+          <div className={`flex flex-col gap-5 ${urgent.length && soon.length ? "lg:grid lg:grid-cols-2 lg:gap-x-10 lg:items-start" : ""}`}>
+            {group(isBn ? "Tɔ seesei" : "Buy now", urgent)}
+            {group(isBn ? "Dapɛn yi" : "This week", soon)}
+          </div>
         </>
       ) : (
-        <div className="-mt-5">{shown.map(row)}</div>
+        <div className="-mt-5 lg:grid lg:grid-cols-2 lg:gap-x-10">{shown.map(row)}</div>
       )}
       {showPeriod && (
         <PeriodSheet

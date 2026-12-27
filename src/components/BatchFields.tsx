@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { daysToExpiry, expiryText, readExpiry, typeExpiry } from "../utils/stock";
-import { Field, Row } from "./SheetKit";
+import { Field, Row, type Need } from "./SheetKit";
 
 /** As it is typed: the number on the pack, and its date ("06/27"). */
 export interface BatchText {
@@ -10,7 +10,9 @@ export interface BatchText {
 export const NO_BATCH: BatchText = { no: "", expiry: "" };
 
 /** Nothing typed, or a date that exists. */
-export const batchFits = (b: BatchText) => !b.expiry.trim() || !!readExpiry(b.expiry);
+const batchFits = (b: BatchText) => !b.expiry.trim() || !!readExpiry(b.expiry);
+/** For the button under them, while the date typed is not one. */
+export const batchNeed = (b: BatchText, isBn: boolean): Need => !batchFits(b) && { say: isBn ? "Hwɛ da a ɛbɛsɛe" : "Check the expiry date", at: isBn ? "Ɛbɛsɛe" : "Expires" };
 /** As the records keep it. */
 export const batchOf = (b: BatchText) => ({ batchNo: b.no.trim() || undefined, expiry: readExpiry(b.expiry) || undefined });
 /** "A12 · Jun 2027" */

@@ -7,8 +7,8 @@ import { recordTime, startOfDay } from "../utils/erpCalculations";
 import { usePrintedPages } from "../utils/printPages";
 import { printKitchenTicket } from "../utils/tickets";
 import AddOnPages, { AddOnTaps, addOnsLine } from "../components/AddOns";
-import PlainPage, { ListRow, UTabs, counted, plain } from "../components/PlainPage";
-import PlainSheet, { BareInput, Field, Hero, HeroField, OtherAmount, Pair, Part, Row, Stack, Stepper, Tap, TapHead, Words, canType, greenLink, mainButton, rawAmount } from "../components/SheetKit";
+import PlainPage, { HeadBar, ListRow, UTabs, counted, plain } from "../components/PlainPage";
+import PlainSheet, { BareInput, Field, Hero, HeroField, MainButton, OtherAmount, Pair, Part, Row, Stack, Stepper, Tap, TapHead, Words, canType, greenLink, mainButton, rawAmount, type Need } from "../components/SheetKit";
 
 interface RestaurantProps {
   lang: "en" | "bn";
@@ -61,8 +61,15 @@ export default function Restaurant({ lang, setScreen }: RestaurantProps) {
 
   const otherOrders = restaurantOrders.filter(o => o.orderType !== "dine-in");
 
+  const newOrder = (look: string) =>
+    (["takeaway", "delivery"] as const).map(t => (
+      <button key={t} onClick={() => openFor(t)} className={look}>
+        <Plus size={16} strokeWidth={1.8} className="text-em-700" /> {t === "takeaway" ? "Takeaway" : "Delivery"}
+      </button>
+    ));
+
   return (
-    <PlainPage wide>
+    <PlainPage bar={tab === "tables" ? newOrder(plain.headSide) : null}>
       {/* Summary — the cooking count shows on the Kitchen tab */}
       <div className="grid grid-cols-3 gap-3">
         {[
@@ -90,15 +97,9 @@ export default function Restaurant({ lang, setScreen }: RestaurantProps) {
 
       {tab === "tables" && (
         <>
-          <div className="flex gap-2.5">
-            {(["takeaway", "delivery"] as const).map(t => (
-              <button key={t} onClick={() => openFor(t)} className={`${plain.side} flex-1 lg:flex-none`}>
-                <Plus size={16} strokeWidth={1.8} className="text-em-700" /> {t === "takeaway" ? "Takeaway" : "Delivery"}
-              </button>
-            ))}
-          </div>
+          <div className="flex gap-2.5 lg:hidden">{newOrder(`${plain.side} flex-1`)}</div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2.5">
             {restaurantTables.map(t => {
               const order = restaurantOrders.find(o => o.tableId === t.id);
               const ks = order ? kitchenState(order.id) : null;
@@ -132,7 +133,7 @@ export default function Restaurant({ lang, setScreen }: RestaurantProps) {
           {otherOrders.length > 0 && (
             <section className="flex flex-col gap-1.5">
               <h2 className={plain.section}>Takeaway & delivery</h2>
-              <div className={plain.list}>
+              <div className={`${plain.list} lg:grid lg:grid-cols-2 lg:gap-x-10`}>
                 {otherOrders.map(o => {
                   const ks = kitchenState(o.id);
                   const n = o.lines.reduce((sum, l) => sum + l.qty, 0);
@@ -356,9 +357,9 @@ function OrderPanel({
                     <Send size={16} strokeWidth={1.8} className="text-em-700" /> {isBn ? "Kɔ gyaadeɛ" : "Send"}
                     {unsentCount > 0 && <span className="num text-ink/55">{tNum(unsentCount)}</span>}
                   </button>
-                  <button disabled={lines.length === 0} onClick={() => setBilling(true)} className={`${mainButton} flex-1`}>
+                  <MainButton isBn={isBn} onClick={() => setBilling(true)} need={lines.length === 0 && { say: isBn ? "Paw aduane fi menu no so" : "Tap dishes to add them" }} className="flex-1">
                     {isBn ? "Bill" : "Bill & pay"}
-                  </button>
+                  </MainButton>
                 </div>
               </div>
             </div>
@@ -444,7 +445,9 @@ function BillSheet({
   const cash = other !== null ? Number(other) || 0 : given !== null && rounds.includes(given) ? given : total;
   const change = Math.round((cash - total) * 100) / 100;
   const cooking = kitchenTickets.some(t => t.orderId === order.id && (t.status === "new" || t.status === "preparing"));
-  const ready = lines.length > 0 && (method !== "cash" || change >= 0) && (method !== "due" || !!customer);
+  const need: Need =
+    method === "cash" && change < 0 ? { say: isBn ? `Aka ${formatTaka(-change)}` : `${formatTaka(-change)} short`, at: isBn ? "Foforɔ" : "Other" }
+    : method === "due" && !customer && (isBn ? "Otɔfoɔ" : "Customer");
 
   const words = {
     service: isBn ? "Som ka" : "Service",
@@ -453,7 +456,7 @@ function BillSheet({
   const extras = [servicePct > 0 ? `${words.service} ${servicePct}%` : "", disc > 0 ? `−${formatTaka(disc)}` : ""].filter(Boolean).join(" ");
 
   const pay = () => {
-    if (!ready) return;
+    if (need || !lines.length) return;
     const sale = settleRestaurantOrder(order.id, {
       paymentMethod: method,
       discount: disc,
@@ -535,9 +538,9 @@ function BillSheet({
       onClose={onClose}
       title={orderLabel(order)}
       footer={
-        <button onClick={pay} disabled={!ready} className={mainButton}>
+        <MainButton isBn={isBn} onClick={pay} need={need}>
           {isBn ? "Tua" : "Pay"} · {formatTaka(total)}
-        </button>
+        </MainButton>
       }
       list={
         picking
@@ -679,37 +682,45 @@ function MenuManager({ isBn }: { isBn: boolean }) {
   const plateCost = (m: Pick<MenuItem, "recipe">) => m.recipe.reduce((s, r) => s + r.qty * (products.find(p => p.id === r.productId)?.buyPrice || 0), 0);
   const categories = Array.from(new Set(menuItems.map(m => m.category)));
 
+  const addDish = (look: string) => (
+    <button onClick={() => setEditing({ name: "", category: categories[0] || "Mains", price: 0, available: true, recipe: [] })} className={look}>
+      {isBn ? "Aduane foforɔ" : "Add dish"}
+    </button>
+  );
+  const setUp = (look: string) => (
+    <button
+      onClick={() => {
+        setTables(String(restaurantTables.length));
+        setService(String(settings.serviceChargePct ?? 0));
+        setShowSetup(true);
+      }}
+      className={look}
+    >
+      {isBn ? "Pon & som ka" : "Tables & service"}
+    </button>
+  );
+
   return (
     <>
-      <div className="flex gap-2.5">
-        <button
-          onClick={() => setEditing({ name: "", category: categories[0] || "Mains", price: 0, available: true, recipe: [] })}
-          className={`${mainButton} flex-1 lg:flex-none lg:w-auto lg:px-5`}
-        >
-          {isBn ? "Aduane foforɔ" : "Add dish"}
-        </button>
-        <button
-          onClick={() => {
-            setTables(String(restaurantTables.length));
-            setService(String(settings.serviceChargePct ?? 0));
-            setShowSetup(true);
-          }}
-          className={`${plain.side} flex-1 lg:flex-none`}
-        >
-          {isBn ? "Pon & som ka" : "Tables & service"}
-        </button>
+      <HeadBar>
+        {setUp(plain.headSide)}
+        {addDish(plain.headMain)}
+      </HeadBar>
+      <div className="flex gap-2.5 lg:hidden">
+        {addDish(`${mainButton} flex-1`)}
+        {setUp(`${plain.side} flex-1`)}
       </div>
 
-      <div className={plain.list}>
+      <div className={`${plain.list} lg:grid lg:grid-cols-2 lg:gap-x-10`}>
         {menuItems.map(m => {
           const cost = plateCost(m);
           const margin = m.price > 0 && m.recipe.length > 0 ? ((m.price - cost) / m.price) * 100 : null;
           return (
             <ListRow
               key={m.id}
-              name={<span className={m.available ? "" : "text-ink/45"}>{m.name}</span>}
+              name={<span className={m.available ? "" : "text-ink/55"}>{m.name}</span>}
               sub={`${m.category}${margin !== null ? ` · ${margin.toFixed(0)}% ${isBn ? "mfasoɔ" : "margin"}` : ""}`}
-              value={<span className={m.available ? "" : "text-ink/45"}>{formatTaka(m.price)}</span>}
+              value={<span className={m.available ? "" : "text-ink/55"}>{formatTaka(m.price)}</span>}
               valueSub={m.available ? undefined : isBn ? "Asa" : "Sold out"}
               onClick={() => setEditing(m)}
               action={
@@ -780,10 +791,10 @@ function DishSheet({ dish, categories, isBn, onClose }: { dish: Dish; categories
   const cost = used.reduce((sum, r) => sum + costOf(r), 0);
   const sells = Number(price) || 0;
   const profit = sells - cost;
-  const canSave = !!name.trim() && sells > 0;
+  const need = !name.trim() ? (isBn ? "Din" : "Name") : sells <= 0 && (isBn ? "Boɔ" : "Price");
 
   const save = () => {
-    if (!canSave) return;
+    if (need) return;
     saveMenuItem({ ...dish, name: name.trim(), category, price: sells, recipe: used.map(r => ({ productId: r.productId, qty: Number(r.qty) })), addOns: addOns.length ? addOns : undefined });
     onClose();
   };
@@ -898,9 +909,9 @@ function DishSheet({ dish, categories, isBn, onClose }: { dish: Dish; categories
                 <Trash2 size={19} strokeWidth={1.7} />
               </button>
             )}
-            <button onClick={save} disabled={!canSave} className={mainButton}>
+            <MainButton isBn={isBn} onClick={save} need={need}>
               {isBn ? "Kora" : "Save dish"}
-            </button>
+            </MainButton>
           </div>
         )
       }

@@ -7,7 +7,7 @@ import { useKept } from "../context/Trail";
 import CustomPeriodSheet, { daysText } from "../components/CustomPeriodSheet";
 import { dayStart, daysInRange } from "../components/DateRangeCalendar";
 import type { Period } from "../components/PeriodSheet";
-import PlainPage, { UTabs, plain } from "../components/PlainPage";
+import PlainPage, { Split, UTabs, plain } from "../components/PlainPage";
 import PlainSheet, { NumberLine, Row, Stepper, greenLink, mainButton } from "../components/SheetKit";
 
 interface VolumeSimulatorProps {
@@ -43,7 +43,7 @@ const RISK_TONE: Record<VolumeScenarioResult["risk"], string> = {
   low: "text-em-700",
   medium: "text-ink",
   high: "text-ink",
-  unknown: "text-ink/45",
+  unknown: "text-ink/55",
 };
 
 /**
@@ -153,8 +153,15 @@ export default function VolumeSimulator({ lang }: VolumeSimulatorProps) {
     return count === 1 ? one : /(s|x|ch|sh)$/.test(one) ? `${one}es` : `${one}s`;
   };
 
+  const canAdd = stocked.length > 0 && rows.length < 4;
+  const add = (look: string) => (
+    <button onClick={addRow} className={look}>
+      {isBn ? "Fa kwan foforɔ ka ho" : "Add scenario"}
+    </button>
+  );
+
   return (
-    <PlainPage>
+    <PlainPage bar={canAdd ? add(plain.headMain) : null}>
       <UTabs
         fit
         className={plain.edge}
@@ -168,77 +175,81 @@ export default function VolumeSimulator({ lang }: VolumeSimulatorProps) {
         onChange={id => (id === "custom" ? setCustomOpen(true) : setSpan(id))}
       />
 
-      {/* The option that earns most in the period without locking cash for long */}
-      <div>
-        <div className={plain.label}>
-          {isBn ? "Eyi na eye" : "Best pick"}
-          {best ? (
-            <>
-              {" "}
-              · {isBn ? "Kwan" : "Scenario"} {letter(bestIdx)}
-            </>
-          ) : null}
-        </div>
-        <div className={`${plain.big} ${best ? "text-em-700!" : "text-ink/40!"}`}>{best ? `+${formatTaka(Math.round(best.result.profitInHorizon))}` : "—"}</div>
-      </div>
+      <Split
+        side={
+          <>
+            {/* The option that earns most in the period without locking cash for long */}
+            <div>
+              <div className={plain.label}>
+                {isBn ? "Eyi na eye" : "Best pick"}
+                {best ? (
+                  <>
+                    {" "}
+                    · {isBn ? "Kwan" : "Scenario"} {letter(bestIdx)}
+                  </>
+                ) : null}
+              </div>
+              <div className={`${plain.big} ${best ? "text-em-700!" : "text-ink/55!"}`}>{best ? `+${formatTaka(Math.round(best.result.profitInHorizon))}` : "—"}</div>
+            </div>
 
-      <div className={plain.list}>
-        <div className={plain.row}>
-          <span className="text-ink/55">{isBn ? "Wo sika" : "Your cash"}</span>
-          <span className="num font-medium">{formatTaka(Math.round(cashOnHand))}</span>
-        </div>
-        {first && (
-          <button onClick={openShared} className={`${plain.row} cursor-pointer`}>
-            <span className="min-w-0">
-              <span className="block truncate">{first.product ? cleanProductName(first.product.name) : "—"}</span>
-              <span className={`block truncate num ${plain.sub}`}>
-                {formatTaka(first.row.costPerPack)}/{isBn ? "bɔkiso" : "pack"} · {isBn ? "tɔn" : "sell"} {formatTaka(first.row.sellPrice)}
-              </span>
-            </span>
-            <span className={`${plain.link} flex items-center gap-0.5 flex-shrink-0`}>
-              {isBn ? "Sesa" : "Edit"} <ChevronRight size={15} className="text-ink/30" />
-            </span>
-          </button>
-        )}
-      </div>
-
-      {/* Each quantity, and what it earns in the period */}
-      <div className="flex flex-col gap-2">
-        <div className={plain.section}>{profitIn}</div>
-        <div className={plain.list}>
-          {results.map(({ row, product, result }, idx) => (
-            <button key={row.key} onClick={() => openScenario(row.key)} className={`${plain.row} cursor-pointer`}>
-              <span className="min-w-0">
-                <span className="block truncate">
-                  {letter(idx)} · <span className="num">{tNum(row.packs)}</span> {packWordOf(product, row.packs)}
-                  {first && row.productId !== first.row.productId && product ? ` · ${cleanProductName(product.name)}` : ""}
-                </span>
-                <span className={`block num ${plain.sub}`}>
-                  {isBn ? "Sika" : "Cash"} {formatTaka(result.totalInvestment)}
-                  {result.risk !== "unknown" ? ` · ${isBn ? "bɛtɔn nyinaa" : "sells out"} ~${tNum(result.sellOutDays)} ${result.sellOutDays === 1 && !isBn ? "day" : daysWord}` : ""}
-                </span>
-              </span>
-              <span className="flex items-center gap-1 flex-shrink-0">
-                <span className="text-right">
-                  <span className={`block num font-medium ${result.risk === "unknown" ? "text-ink/40" : "text-em-700"}`}>
-                    {result.risk === "unknown" ? "—" : formatTaka(result.profitInHorizon)}
+            <div className={plain.list}>
+              <div className={plain.row}>
+                <span className="text-ink/55">{isBn ? "Wo sika" : "Your cash"}</span>
+                <span className="num font-medium">{formatTaka(Math.round(cashOnHand))}</span>
+              </div>
+              {first && (
+                <button onClick={openShared} className={`${plain.row} cursor-pointer`}>
+                  <span className="min-w-0">
+                    <span className="block truncate">{first.product ? cleanProductName(first.product.name) : "—"}</span>
+                    <span className={`block truncate num ${plain.sub}`}>
+                      {formatTaka(first.row.costPerPack)}/{isBn ? "bɔkiso" : "pack"} · {isBn ? "tɔn" : "sell"} {formatTaka(first.row.sellPrice)}
+                    </span>
                   </span>
-                  <span className={`block text-[13px] mt-0.5 ${RISK_TONE[result.risk]}`}>{riskLabel(result.risk)}</span>
+                  <span className={`${plain.link} flex items-center gap-0.5 flex-shrink-0`}>
+                    {isBn ? "Sesa" : "Edit"} <ChevronRight size={15} className="text-ink/30" />
+                  </span>
+                </button>
+              )}
+            </div>
+          </>
+        }
+      >
+        {/* Each quantity, and what it earns in the period */}
+        <div className="flex flex-col gap-2">
+          <div className={plain.section}>{profitIn}</div>
+          <div className={plain.list}>
+            {results.map(({ row, product, result }, idx) => (
+              <button key={row.key} onClick={() => openScenario(row.key)} className={`${plain.row} cursor-pointer`}>
+                <span className="min-w-0">
+                  <span className="block truncate">
+                    {letter(idx)} · <span className="num">{tNum(row.packs)}</span> {packWordOf(product, row.packs)}
+                    {first && row.productId !== first.row.productId && product ? ` · ${cleanProductName(product.name)}` : ""}
+                  </span>
+                  <span className={`block num ${plain.sub}`}>
+                    {isBn ? "Sika" : "Cash"} {formatTaka(result.totalInvestment)}
+                    {result.risk !== "unknown" ? ` · ${isBn ? "bɛtɔn nyinaa" : "sells out"} ~${tNum(result.sellOutDays)} ${result.sellOutDays === 1 && !isBn ? "day" : daysWord}` : ""}
+                  </span>
                 </span>
-                <ChevronRight size={15} className="text-ink/30" />
-              </span>
-            </button>
-          ))}
+                <span className="flex items-center gap-1 flex-shrink-0">
+                  <span className="text-right">
+                    <span className={`block num font-medium ${result.risk === "unknown" ? "text-ink/55" : "text-em-700"}`}>
+                      {result.risk === "unknown" ? "—" : formatTaka(result.profitInHorizon)}
+                    </span>
+                    <span className={`block text-[13px] mt-0.5 ${RISK_TONE[result.risk]}`}>{riskLabel(result.risk)}</span>
+                  </span>
+                  <ChevronRight size={15} className="text-ink/30" />
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
 
-      {!stocked.length ? (
-        <p className="pt-2 text-center text-sm text-ink/55">{isBn ? "Nneɛma biara nni hɔ" : "No items yet"}</p>
-      ) : rows.length < 4 ? (
-        <button onClick={addRow} className={plain.btn}>
-          {isBn ? "Fa kwan foforɔ ka ho" : "Add scenario"}
-        </button>
-      ) : null}
+        {!stocked.length ? (
+          <p className="pt-2 text-center text-sm text-ink/55">{isBn ? "Nneɛma biara nni hɔ" : "No items yet"}</p>
+        ) : canAdd ? (
+          add(`${plain.btn} lg:hidden!`)
+        ) : null}
+      </Split>
 
       {/* ---------------- One scenario, or the item every scenario shares ---------------- */}
       {editing ? (

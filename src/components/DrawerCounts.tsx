@@ -15,7 +15,7 @@ export default function DrawerCounts({ isBn, onCount }: { isBn: boolean; onCount
   const shift = open && shiftReport(open, drawerCounts, sales);
   usePrintedPages();
 
-  const dayOf = (c: { at: string | number }) => new Date(c.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const dayOf = (c: { at: string | number }) => new Date(c.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
   const timeOf = (c: { at: string | number }) => new Date(c.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   const offOf = (c: DrawerCount) => Math.round((c.counted - c.expected) * 100) / 100;
   const offWord = (off: number) => (off < 0 ? (isBn ? "Asua" : "Short") : off > 0 ? (isBn ? "Aboro so" : "Over") : isBn ? "Ɛyɛ pɛ" : "Correct");

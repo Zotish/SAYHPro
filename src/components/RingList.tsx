@@ -1,7 +1,41 @@
 import { Fragment, type ReactNode } from "react";
-import { namedParts, type DonutItem } from "./DonutBreakdown";
 import { Swatch } from "./PlainPage";
 import Ring from "./Ring";
+
+/**
+ * Every place money can sit or a customer can pay from, in a fixed order, so
+ * that each keeps one colour on every page. A card pays into the bank.
+ */
+export const MONEY_PLACES = ["bank", "due", "cash", "bkash", "rocket", "nagad"];
+
+/** Validated categorical order (fixed, never cycled past "Other"). */
+const SERIES_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#6250d6", "#e34948"]
+  // The dark theme has its own step of each (index.css)
+  .map((hex, i) => `var(--series-${i + 1}, ${hex})`);
+const OTHER_COLOR = "#a3a9b3";
+
+interface RingItem {
+  name: string;
+  value: number;
+}
+
+/**
+ * Cuts a whole into its largest named parts; the rest fold into "Other". `order`
+ * holds every name there can be, so a part keeps its colour when the data changes.
+ */
+function namedParts(items: RingItem[], order: string[] = [], max = 6, otherLabel = "Other"): Array<RingItem & { color: string }> {
+  const positive = items.filter(i => i.value > 0).sort((a, b) => b.value - a.value);
+  const stable = order.length ? order : positive.map(i => i.name);
+  const colorOf = (name: string) => (name === otherLabel ? undefined : SERIES_COLORS[stable.indexOf(name)]) ?? OTHER_COLOR;
+
+  // Names without a slot of their own fold into "Other" together with the tail
+  const named = positive.filter(i => colorOf(i.name) !== OTHER_COLOR).slice(0, max);
+  const rest = positive.filter(i => !named.includes(i));
+  return [
+    ...named.map(i => ({ ...i, color: colorOf(i.name) })),
+    ...(rest.length ? [{ name: otherLabel, value: rest.reduce((s, i) => s + i.value, 0), color: OTHER_COLOR }] : []),
+  ];
+}
 
 /** The whole, in the middle of its ring. A long amount is set smaller, so it never touches the ring. */
 export const RingTotal = ({ label, children }: { label?: string; children: string }) => (
@@ -12,7 +46,7 @@ export const RingTotal = ({ label, children }: { label?: string; children: strin
 );
 
 interface RingListProps {
-  items: DonutItem[];
+  items: RingItem[];
   /** Every name there can be, so each keeps its colour when the numbers change. */
   order: string[];
   /** Outer width of the ring, in px. */
@@ -42,7 +76,7 @@ export default function RingList({ items, order, size, children, format, otherLa
   const pad = onSelect ? "py-[5px]" : "";
 
   return (
-    <div className="flex flex-wrap items-center justify-center gap-4 max-[380px]:gap-x-3">
+    <div className="flex flex-wrap items-center justify-center gap-4 max-[380px]:gap-x-3 lg:gap-x-3">
       <div className="max-[380px]:[zoom:0.8]">
         <Ring size={size} stroke={13} gap={3} parts={parts.map(p => ({ share: p.value, color: p.color }))}>
           {children}
@@ -66,7 +100,7 @@ export default function RingList({ items, order, size, children, format, otherLa
               <span className={`num font-medium text-ink ${pad}`} style={{ gridArea: `${line} / 2` }}>
                 {format(r.value)}
               </span>
-              <span className={`num text-right text-xs text-ink/50 ${pad}`} style={{ gridArea: `${line} / 3` }}>
+              <span className={`num text-right text-xs text-ink/55 ${pad}`} style={{ gridArea: `${line} / 3` }}>
                 {shareOf(r.value)}
               </span>
               {/* The button lies over its whole line, so that all lines can share the columns of one grid */}

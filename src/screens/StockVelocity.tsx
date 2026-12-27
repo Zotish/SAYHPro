@@ -4,7 +4,7 @@ import { calculateStockMovements, StockMovementStatus, recordTime, itemMatchesPr
 import { useKept } from "../context/Trail";
 import usePageSearch from "../components/PageSearch";
 import PeriodTabs, { type PeriodChoice } from "../components/PeriodTabs";
-import PlainPage, { CutBar, Figure, HBar, Legend, Thumb, plain } from "../components/PlainPage";
+import PlainPage, { CutBar, Figure, HBar, Legend, Split, Thumb, plain } from "../components/PlainPage";
 import { periodRange } from "../components/PeriodSheet";
 import { daysInRange } from "../components/DateRangeCalendar";
 import PlainSheet, { Hero, Row, mainButton } from "../components/SheetKit";
@@ -103,10 +103,10 @@ export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
       const d = new Date(picked ? Math.max(start, picked.start) : start);
       const label =
         step === 1
-          ? d.toLocaleDateString("en-GB", { weekday: "short" })
+          ? d.toLocaleDateString("en-US", { weekday: "short" })
           : step === 7
-            ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })
-            : d.toLocaleDateString("en-GB", { month: "short" });
+            ? d.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+            : d.toLocaleDateString("en-US", { month: "short" });
       return { start, label, qty: 0 };
     });
     periodSales.forEach(sale => {
@@ -121,10 +121,9 @@ export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
   const barStep = activePeriodDays <= 14 ? (isBn ? "Da biara" : "Per day") : activePeriodDays <= 120 ? (isBn ? "Dapɛn biara" : "Per week") : isBn ? "Bosome biara" : "Per month";
 
   return (
-    <PlainPage>
+    <PlainPage bar={searchField}>
       <TitleBar>{searchIcon}</TitleBar>
       {searchBelow}
-      <div className="hidden lg:block">{searchField}</div>
 
       <PeriodTabs
         lang={lang}
@@ -137,68 +136,71 @@ export default function StockVelocity({ lang, setScreen }: StockVelocityProps) {
         ]}
       />
 
-      {q ? null : (
-        <div className="flex flex-col gap-2.5">
-          <div className="flex flex-col gap-1.5">
-            <Figure big label={isBn ? "Wɔatɔn" : "Units sold"}>
-              {tNum(r1(unitsSold))}
-            </Figure>
-            {stuckValue > 0 && <Figure label={isBn ? "Akorae a ɛtɔn brɛoo" : "Slow stock"}>{formatTaka(Math.round(stuckValue))}</Figure>}
+      <Split
+        folded={!!q}
+        side={
+          <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-1.5">
+              <Figure big label={isBn ? "Wɔatɔn" : "Units sold"}>
+                {tNum(r1(unitsSold))}
+              </Figure>
+              {stuckValue > 0 && <Figure label={isBn ? "Akorae a ɛtɔn brɛoo" : "Slow stock"}>{formatTaka(Math.round(stuckValue))}</Figure>}
+            </div>
+            {/* How many items sell at each speed. Tap a word to see only those */}
+            <CutBar parts={speeds} />
+            <Legend items={speeds.map(s => ({ ...s, value: tNum(s.value) }))} picked={pickedSpeed?.id} onPick={id => setStatusFilter(statusFilter === id ? "all" : id)} />
           </div>
-          {/* How many items sell at each speed. Tap a word to see only those */}
-          <CutBar parts={speeds} />
-          <Legend items={speeds.map(s => ({ ...s, value: tNum(s.value) }))} picked={pickedSpeed?.id} onPick={id => setStatusFilter(statusFilter === id ? "all" : id)} />
-        </div>
-      )}
-
-      <section>
-        {pickedSpeed && (
-          <div className={`${plain.section} mb-2.5`}>
-            <h2>
-              {pickedSpeed.label} · <span className="num">{tNum(pickedSpeed.value)}</span>
-            </h2>
-            <button onClick={() => setStatusFilter("all")} className={plain.link}>
-              {isBn ? "Hwɛ nyinaa" : "See all"} <span className="num">{tNum(movementList.length)}</span>
-            </button>
-          </div>
-        )}
-        {filteredList.length === 0 ? (
-          <p className="py-8 text-center text-sm text-ink/55">{sales.length === 0 ? (isBn ? "Tɔn biara nni hɔ" : "No sales yet") : isBn ? "Biribiara nni ha" : "No items here"}</p>
-        ) : (
-          <div className={plain.list}>
-            {filteredList.map(item => (
-              <button
-                key={item.productId}
-                onClick={() => setOpenId(item.productId)}
-                className="w-full py-2.5 flex items-center gap-3 border-b border-nv-100 text-left text-[15px] text-ink cursor-pointer"
-              >
-                <Thumb src={products.find(x => x.id === item.productId)?.image} />
-                <span className="flex-1 min-w-0">
-                  <span className="flex items-baseline justify-between gap-3 leading-5">
-                    <span className="min-w-0 truncate">{nameOf(item.productName, item.productNameBn)}</span>
-                    <span className="num font-medium flex-shrink-0">{tNum(r1(item.quantitySold))}</span>
-                  </span>
-                  <span className="block mt-1.5">
-                    <HBar share={(item.quantitySold / mostSold) * 100} tone={speeds.find(s => s.id === item.status)?.tone} />
-                  </span>
-                  <span className="num mt-1 flex justify-between gap-3 text-[13px] leading-[18px] text-ink/55">
-                    <span>{isBn ? `Aka ${tNum(r1(item.currentStock))}` : `${tNum(r1(item.currentStock))} left`}</span>
-                    <span>
-                      {item.currentStock <= 0
-                        ? isBn ? "Asa" : "Out of stock"
-                        : item.estimatedStockDurationDays === null
-                        ? isBn ? "Ɛntɔn" : "Not selling"
-                        : isBn
-                        ? `Ɛbɛtena nna ${tNum(item.estimatedStockDurationDays)}`
-                        : `Lasts ${tNum(item.estimatedStockDurationDays)} ${item.estimatedStockDurationDays === 1 ? "day" : "days"}`}
+        }
+      >
+        <section>
+          {pickedSpeed && (
+            <div className={`${plain.section} mb-2.5`}>
+              <h2>
+                {pickedSpeed.label} · <span className="num">{tNum(pickedSpeed.value)}</span>
+              </h2>
+              <button onClick={() => setStatusFilter("all")} className={plain.link}>
+                {isBn ? "Hwɛ nyinaa" : "See all"} <span className="num">{tNum(movementList.length)}</span>
+              </button>
+            </div>
+          )}
+          {filteredList.length === 0 ? (
+            <p className="py-8 text-center text-sm text-ink/55">{sales.length === 0 ? (isBn ? "Tɔn biara nni hɔ" : "No sales yet") : isBn ? "Biribiara nni ha" : "No items here"}</p>
+          ) : (
+            <div className={plain.list}>
+              {filteredList.map(item => (
+                <button
+                  key={item.productId}
+                  onClick={() => setOpenId(item.productId)}
+                  className="w-full py-2.5 flex items-center gap-3 border-b border-nv-100 text-left text-[15px] text-ink cursor-pointer"
+                >
+                  <Thumb src={products.find(x => x.id === item.productId)?.image} />
+                  <span className="flex-1 min-w-0">
+                    <span className="flex items-baseline justify-between gap-3 leading-5">
+                      <span className="min-w-0 truncate">{nameOf(item.productName, item.productNameBn)}</span>
+                      <span className="num font-medium flex-shrink-0">{tNum(r1(item.quantitySold))}</span>
+                    </span>
+                    <span className="block mt-1.5">
+                      <HBar share={(item.quantitySold / mostSold) * 100} tone={speeds.find(s => s.id === item.status)?.tone} />
+                    </span>
+                    <span className="num mt-1 flex justify-between gap-3 text-[13px] leading-[18px] text-ink/55">
+                      <span>{isBn ? `Aka ${tNum(r1(item.currentStock))}` : `${tNum(r1(item.currentStock))} left`}</span>
+                      <span>
+                        {item.currentStock <= 0
+                          ? isBn ? "Asa" : "Out of stock"
+                          : item.estimatedStockDurationDays === null
+                          ? isBn ? "Ɛntɔn" : "Not selling"
+                          : isBn
+                          ? `Ɛbɛtena nna ${tNum(item.estimatedStockDurationDays)}`
+                          : `Lasts ${tNum(item.estimatedStockDurationDays)} ${item.estimatedStockDurationDays === 1 ? "day" : "days"}`}
+                      </span>
                     </span>
                   </span>
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-      </section>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      </Split>
 
       {open ? (
         <PlainSheet

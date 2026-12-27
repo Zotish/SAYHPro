@@ -7,8 +7,9 @@ import { r3 } from "../utils/stock";
 import { countResult, offBy, toCount } from "../utils/stockCount";
 import { dayText } from "../utils/when";
 import BarcodeScanner from "./BarcodeScanner";
+import ItemSheet from "./ItemSheet";
 import { ListRow } from "./PlainPage";
-import PlainSheet, { AmountInput, Part, Row, SearchLine, Tap, greenLink, mainButton } from "./SheetKit";
+import PlainSheet, { AmountInput, MainButton, Part, Row, SearchLine, Tap, greenLink, mainButton } from "./SheetKit";
 
 /** The whole shelf counted by hand. It can be left and gone on with; nothing changes until it is finished. */
 export default function StockCountSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void }) {
@@ -19,6 +20,8 @@ export default function StockCountSheet({ isBn, onClose }: { isBn: boolean; onCl
   const [pastId, setPastId] = useState("");
   const [query, setQuery] = useState("");
   const [scanning, setScanning] = useState(false);
+  /** A scanned code that no item has, while that item is put on the list. */
+  const [newCode, setNewCode] = useState<string | null>(null);
   /** What is being typed, as it is typed ("1."), by item. */
   const [typed, setTyped] = useState<Record<number, string>>({});
   /** The item whose number is being typed: what it is off by waits until that is done. */
@@ -48,7 +51,7 @@ export default function StockCountSheet({ isBn, onClose }: { isBn: boolean; onCl
     const p = find(items);
     if (!going || !p) {
       const other = find(goods);
-      return { ok: false, text: other ? `${nameOf(other)} · ${other.category}` : `${isBn ? "Yɛanhu" : "Not found"} ${code}` };
+      return { ok: false, unknown: !other && !weighed, text: other ? `${nameOf(other)} · ${other.category}` : `${isBn ? "Yɛanhu" : "Not found"} ${code}` };
     }
     const n = r3((lineOf(p)?.counted || 0) + (weighed && !matchBarcode(code, [p]) ? inUnit(weighed.grams, p.unit) : 1));
     setTyped(({ [p.id]: _, ...rest }) => rest);
@@ -112,6 +115,20 @@ export default function StockCountSheet({ isBn, onClose }: { isBn: boolean; onCl
     );
   }
 
+  if (newCode !== null) {
+    return (
+      <ItemSheet
+        isBn={isBn}
+        depth={3}
+        start={{ barcode: newCode }}
+        onClose={() => {
+          setNewCode(null);
+          setScanning(true);
+        }}
+      />
+    );
+  }
+
   if (going && page === "count") {
     const q = query.trim().toLowerCase();
     const found = items.filter(p => `${p.name} ${p.nameBn} ${p.sku} ${p.barcode || ""}`.toLowerCase().includes(q));
@@ -132,9 +149,9 @@ export default function StockCountSheet({ isBn, onClose }: { isBn: boolean; onCl
             </>
           }
           footer={
-            <button type="button" onClick={() => setPage("result")} disabled={!going.lines.length} className={mainButton}>
+            <MainButton isBn={isBn} onClick={() => setPage("result")} need={!going.lines.length && { say: isBn ? "Kan adeɛ baako" : "Count an item first" }}>
               {isBn ? "Wie" : "Finish"}
-            </button>
+            </MainButton>
           }
         >
           <div className="sticky top-0 z-10 bg-white flex items-center">
@@ -186,7 +203,16 @@ export default function StockCountSheet({ isBn, onClose }: { isBn: boolean; onCl
           })}
           {found.length ? null : <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Biribiara nni hɔ" : "Nothing found"}</p>}
         </PlainSheet>
-        <BarcodeScanner open={scanning} lang={isBn ? "bn" : "en"} onClose={() => setScanning(false)} onDetected={onScan} />
+        <BarcodeScanner
+          open={scanning}
+          lang={isBn ? "bn" : "en"}
+          onClose={() => setScanning(false)}
+          onDetected={onScan}
+          onAdd={code => {
+            setScanning(false);
+            setNewCode(code);
+          }}
+        />
       </>
     );
   }

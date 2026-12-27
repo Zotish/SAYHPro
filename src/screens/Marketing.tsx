@@ -2,8 +2,8 @@ import { useState } from "react";
 import { RefreshCw, ExternalLink } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { useKept } from "../context/Trail";
-import PlainPage, { UTabs, plain } from "../components/PlainPage";
-import PlainSheet, { Ends, Field, LongField, Row, Tap, Words, greenLink, mainButton } from "../components/SheetKit";
+import PlainPage, { Split, UTabs, plain } from "../components/PlainPage";
+import PlainSheet, { Ends, Field, LongField, MainButton, Row, Tap, Words, greenLink, mainButton, type Need } from "../components/SheetKit";
 import { isPhoneNumber } from "../utils/auth";
 
 interface MarketingProps {
@@ -72,110 +72,116 @@ export default function Marketing({ lang }: MarketingProps) {
         )
       }
     >
-      {/* Summary */}
-      <div>
-        <div className={plain.label}>{isBn ? "SMS a aka" : "SMS left"}</div>
-        <div className="flex items-baseline justify-between gap-3">
-          <span className={plain.big}>{tNum(smsBalance)}</span>
-          <button onClick={() => setBuying(true)} className={plain.link}>
-            {isBn ? "Tɔ bi ka ho" : "Buy more"}
-          </button>
-        </div>
-      </div>
-      <div className={plain.list}>
-        <div className={plain.row}>
-          <span className="text-ink/55">{isBn ? "SMS a wɔamane" : "SMS sent"}</span>
-          <span className="num font-medium">{tNum(totalSent)}</span>
-        </div>
-        <div className={plain.row}>
-          <span className="text-ink/55">{isBn ? "Kampaen" : "Campaigns"}</span>
-          <span className="num font-medium">{tNum(sentCampaigns.length)}</span>
-        </div>
-      </div>
-
-      <UTabs
-        items={[
-          { id: "campaigns", label: isBn ? "Kampaen" : "Campaigns" },
-          { id: "templates", label: isBn ? "Nhwɛsodeɛ" : "Templates" },
-          { id: "facebook", label: "Facebook" },
-        ]}
-        value={tab}
-        onChange={setTab}
-      />
-
-      {/* Campaigns */}
-      {tab === "campaigns" &&
-        (smsCampaigns.length === 0 ? (
-          <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Kampaen biara nni hɔ" : "No campaigns yet"}</p>
-        ) : (
-          <div className={plain.list}>
-            {smsCampaigns.map(c => (
-              <div key={c.id} className={plain.row}>
-                <span className="min-w-0">
-                  <span className="block truncate">{isBn ? c.titleBn : c.title}</span>
-                  <span className={`block truncate ${plain.sub}`}>
-                    {c.status === "sent" ? c.date.replace(/,\s*\d{4}$/, "") : isBn ? "Wɔahyehyɛ" : "Scheduled"} ·{" "}
-                    {TYPE_LABEL[c.type] ? (isBn ? TYPE_LABEL[c.type].bn : TYPE_LABEL[c.type].en) : c.type}
-                  </span>
-                </span>
-                <span className="text-right flex-shrink-0">
-                  <span className="block num font-medium">{formatTaka(c.cost)}</span>
-                  <span className={`block ${plain.sub}`}>
-                    <span className="num">{tNum(c.recipientCount)}</span> {isBn ? "nnipa" : "people"}
-                  </span>
-                </span>
+      <Split
+        side={
+          <>
+            <div>
+              <div className={plain.label}>{isBn ? "SMS a aka" : "SMS left"}</div>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className={plain.big}>{tNum(smsBalance)}</span>
+                <button onClick={() => setBuying(true)} className={plain.link}>
+                  {isBn ? "Tɔ bi ka ho" : "Buy more"}
+                </button>
               </div>
-            ))}
-          </div>
-        ))}
+            </div>
+            <div className={plain.list}>
+              <div className={plain.row}>
+                <span className="text-ink/55">{isBn ? "SMS a wɔamane" : "SMS sent"}</span>
+                <span className="num font-medium">{tNum(totalSent)}</span>
+              </div>
+              <div className={plain.row}>
+                <span className="text-ink/55">{isBn ? "Kampaen" : "Campaigns"}</span>
+                <span className="num font-medium">{tNum(sentCampaigns.length)}</span>
+              </div>
+            </div>
+          </>
+        }
+      >
+        <UTabs
+          fit
+          items={[
+            { id: "campaigns", label: isBn ? "Kampaen" : "Campaigns" },
+            { id: "templates", label: isBn ? "Nhwɛsodeɛ" : "Templates" },
+            { id: "facebook", label: "Facebook" },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
 
-      {/* Templates */}
-      {tab === "templates" && (
-        <div className={plain.list}>
-          {templates.map((tpl, i) => (
-            <div key={tpl.title} className={plain.row}>
-              <span className="min-w-0">
-                <span className="block truncate">{tpl.title}</span>
-                <span className={`block truncate ${plain.sub}`}>{tpl.text}</span>
-              </span>
-              <button onClick={() => setWriting({ start: i })} className={`${plain.link} flex-shrink-0`}>
-                {isBn ? "Fa" : "Use"}
-              </button>
+        {/* Campaigns */}
+        {tab === "campaigns" &&
+          (smsCampaigns.length === 0 ? (
+            <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Kampaen biara nni hɔ" : "No campaigns yet"}</p>
+          ) : (
+            <div className={plain.list}>
+              {smsCampaigns.map(c => (
+                <div key={c.id} className={plain.row}>
+                  <span className="min-w-0">
+                    <span className="block truncate">{isBn ? c.titleBn : c.title}</span>
+                    <span className={`block truncate ${plain.sub}`}>
+                      {c.status === "sent" ? c.date.replace(/,\s*\d{4}$/, "") : isBn ? "Wɔahyehyɛ" : "Scheduled"} ·{" "}
+                      {TYPE_LABEL[c.type] ? (isBn ? TYPE_LABEL[c.type].bn : TYPE_LABEL[c.type].en) : c.type}
+                    </span>
+                  </span>
+                  <span className="text-right flex-shrink-0">
+                    <span className="block num font-medium">{formatTaka(c.cost)}</span>
+                    <span className={`block ${plain.sub}`}>
+                      <span className="num">{tNum(c.recipientCount)}</span> {isBn ? "nnipa" : "people"}
+                    </span>
+                  </span>
+                </div>
+              ))}
             </div>
           ))}
-        </div>
-      )}
 
-      {/* Facebook */}
-      {tab === "facebook" && (
-        <>
-          <div className={plain.section}>
-            <span>{isBn ? "Facebook katalɔg" : "Facebook catalog"}</span>
-            <button onClick={() => updateMetaSync({ catalogSynced: true, syncedProductsCount: products.length })} className={`${plain.link} flex items-center gap-1`}>
-              <RefreshCw size={13} /> {isBn ? "San ka bom" : "Sync now"}
-            </button>
-          </div>
-          <div className={`${plain.list} -mt-2.5`}>
-            {[
-              [isBn ? "Gyinabea" : "Status", metaAdSync.catalogSynced ? (isBn ? "Ɛreyɛ adwuma" : "Synced") : isBn ? "Ɛnka bom" : "Not synced"],
-              [isBn ? "Nneɛma" : "Products", `${tNum(products.length)}`],
-              ["Pixel ID", metaAdSync.pixelId],
-              [isBn ? "Nkrataa a ɛfiri dawubɔ" : "Orders from ads", tNum(metaAdSync.conversions)],
-            ].map(([k, v]) => (
-              <div key={k} className={plain.row}>
-                <span className="text-ink/55 flex-shrink-0">{k}</span>
-                <span className="num font-medium truncate">{v}</span>
+        {/* Templates */}
+        {tab === "templates" && (
+          <div className={plain.list}>
+            {templates.map((tpl, i) => (
+              <div key={tpl.title} className={plain.row}>
+                <span className="min-w-0">
+                  <span className="block truncate">{tpl.title}</span>
+                  <span className={`block truncate ${plain.sub}`}>{tpl.text}</span>
+                </span>
+                <button onClick={() => setWriting({ start: i })} className={`${plain.link} flex-shrink-0`}>
+                  {isBn ? "Fa" : "Use"}
+                </button>
               </div>
             ))}
-            <a href="https://adsmanager.facebook.com/" target="_blank" rel="noreferrer" className={plain.row}>
-              <span>{isBn ? "Yɛ dawubɔ" : "Run an ad"}</span>
-              <span className={`${plain.link} flex items-center gap-1 flex-shrink-0`}>
-                {isBn ? "Bue" : "Open Ads Manager"} <ExternalLink size={13} />
-              </span>
-            </a>
           </div>
-        </>
-      )}
+        )}
+
+        {/* Facebook */}
+        {tab === "facebook" && (
+          <>
+            <div className={plain.section}>
+              <span>{isBn ? "Facebook katalɔg" : "Facebook catalog"}</span>
+              <button onClick={() => updateMetaSync({ catalogSynced: true, syncedProductsCount: products.length })} className={`${plain.link} flex items-center gap-1`}>
+                <RefreshCw size={13} /> {isBn ? "San ka bom" : "Sync now"}
+              </button>
+            </div>
+            <div className={`${plain.list} -mt-2.5`}>
+              {[
+                [isBn ? "Gyinabea" : "Status", metaAdSync.catalogSynced ? (isBn ? "Ɛreyɛ adwuma" : "Synced") : isBn ? "Ɛnka bom" : "Not synced"],
+                [isBn ? "Nneɛma" : "Products", `${tNum(products.length)}`],
+                ["Pixel ID", metaAdSync.pixelId],
+                [isBn ? "Nkrataa a ɛfiri dawubɔ" : "Orders from ads", tNum(metaAdSync.conversions)],
+              ].map(([k, v]) => (
+                <div key={k} className={plain.row}>
+                  <span className="text-ink/55 flex-shrink-0">{k}</span>
+                  <span className="num font-medium truncate">{v}</span>
+                </div>
+              ))}
+              <a href="https://adsmanager.facebook.com/" target="_blank" rel="noreferrer" className={plain.row}>
+                <span>{isBn ? "Yɛ dawubɔ" : "Run an ad"}</span>
+                <span className={`${plain.link} flex items-center gap-1 flex-shrink-0`}>
+                  {isBn ? "Bue" : "Open Ads Manager"} <ExternalLink size={13} />
+                </span>
+              </a>
+            </div>
+          </>
+        )}
+      </Split>
 
       {/* Kept while credits are bought, so nothing written is lost */}
       {writing && <NewSmsSheet isBn={isBn} open={!buying} templates={templates} start={writing.start} onBuy={() => setBuying(true)} onClose={() => setWriting(null)} />}
@@ -256,10 +262,15 @@ function NewSmsSheet({ isBn, open, templates, start, onBuy, onClose }: NewSmsShe
   const credits = people * parts;
   const cost = Math.round(credits * PRICE_PER_SMS * 100) / 100;
   const enough = credits <= smsBalance;
-  const canSend = message.length > 0 && people > 0 && enough;
+  const need: Need = !message
+    ? !ownOpen && picked === null
+      ? { say: isBn ? "Paw nkrasɛm" : "Choose a message" }
+      : isBn ? "Nkrasɛm" : "Message"
+    : people === 0 ? { say: isBn ? "Obiara nni hɔ" : "No one to send to" }
+    : !enough && { say: isBn ? "SMS nnɔɔso" : "Not enough credits" };
 
   const send = () => {
-    if (!canSend) return;
+    if (need) return;
     const ready = ownOpen || picked === null ? null : templates[picked];
     const type = ready?.type || "promotional";
     const name = ready ? ready.title : own.name.trim();
@@ -307,7 +318,7 @@ function NewSmsSheet({ isBn, open, templates, start, onBuy, onClose }: NewSmsShe
               {isBn ? "SMS nnɔɔso — tɔ bi ka ho" : "Not enough credits — buy more"}
             </button>
           ) : null}
-          <button onClick={send} disabled={!canSend} className={mainButton}>
+          <MainButton isBn={isBn} onClick={send} need={need}>
             {people > 0
               ? isBn
                 ? `Mane kɔ nnipa ${tNum(people)}`
@@ -315,7 +326,7 @@ function NewSmsSheet({ isBn, open, templates, start, onBuy, onClose }: NewSmsShe
               : isBn
               ? "Obiara nni hɔ"
               : "No one to send to"}
-          </button>
+          </MainButton>
         </>
       }
     >

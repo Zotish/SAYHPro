@@ -5,8 +5,8 @@ import { useKept } from "../context/Trail";
 import ContactRow from "../components/ContactRow";
 import { WEEKDAYS, dayStart, daysInRange, shortDay } from "../components/DateRangeCalendar";
 import EditDelete from "../components/EditDelete";
-import PlainPage, { UTabs, plain } from "../components/PlainPage";
-import PlainSheet, { BigField, Field, HeroField, LongField, NumberPad, PadAmount, Part, PersonLine, Question, Row, Steps, Words, canType, mainButton, rawAmount } from "../components/SheetKit";
+import PlainPage, { Split, UTabs, plain } from "../components/PlainPage";
+import PlainSheet, { BigField, Field, HeroField, LongField, MainButton, NumberPad, PadAmount, Part, PersonLine, Question, Row, Steps, Words, canType, mainButton, rawAmount } from "../components/SheetKit";
 import { todayInputValue, parseDateInput, startOfDay } from "../utils/erpCalculations";
 import { phoneFits } from "../utils/phoneCheck";
 
@@ -88,77 +88,87 @@ export default function Jobs({ lang }: JobsProps) {
     setSheet("none");
   };
 
+  const add = (look: string) => (
+    <button onClick={() => setSheet("new")} className={look}>
+      {isBn ? "Adwuma foforɔ" : "New job"}
+    </button>
+  );
+
   return (
-    <PlainPage>
-      {/* Summary */}
-      <div>
-        <div className={plain.label}>{isBn ? "Sika a ɛsɛ sɛ wogye" : "To collect"}</div>
-        <div className={plain.big}>{formatTaka(Math.round(toCollect))}</div>
-      </div>
-      <div className={plain.list}>
-        {[
-          { l: isBn ? "Ayɛ krado" : "Ready", v: ready.length },
-          { l: isBn ? "Adwuma" : "Open jobs", v: open.length },
-          { l: isBn ? "Atwam" : "Late", v: late },
-        ].map(r => (
-          <div key={r.l} className={plain.row}>
-            <span className="text-ink/55">{r.l}</span>
-            <span className="num font-medium">{tNum(r.v)}</span>
-          </div>
-        ))}
-      </div>
+    <PlainPage bar={add(plain.headMain)}>
+      <Split
+        side={
+          <>
+            <div>
+              <div className={plain.label}>{isBn ? "Sika a ɛsɛ sɛ wogye" : "To collect"}</div>
+              <div className={plain.big}>{formatTaka(Math.round(toCollect))}</div>
+            </div>
+            <div className={plain.list}>
+              {[
+                { l: isBn ? "Ayɛ krado" : "Ready", v: ready.length },
+                { l: isBn ? "Adwuma" : "Open jobs", v: open.length },
+                { l: isBn ? "Atwam" : "Late", v: late },
+              ].map(r => (
+                <div key={r.l} className={plain.row}>
+                  <span className="text-ink/55">{r.l}</span>
+                  <span className="num font-medium">{tNum(r.v)}</span>
+                </div>
+              ))}
+            </div>
+          </>
+        }
+      >
+        <UTabs
+          fit
+          items={(
+            [
+              { id: "open", en: "Open", bn: "Ɛreyɛ", n: open.length },
+              { id: "ready", en: "Ready", bn: "Krado", n: ready.length },
+              { id: "done", en: "Done", bn: "Awie", n: done.length },
+            ] as const
+          ).map(t => ({
+            id: t.id,
+            label: (
+              <>
+                {isBn ? t.bn : t.en} <span className="num">{tNum(t.n)}</span>
+              </>
+            ),
+          }))}
+          value={tab}
+          onChange={setTab}
+        />
 
-      <UTabs
-        items={(
-          [
-            { id: "open", en: "Open", bn: "Ɛreyɛ", n: open.length },
-            { id: "ready", en: "Ready", bn: "Krado", n: ready.length },
-            { id: "done", en: "Done", bn: "Awie", n: done.length },
-          ] as const
-        ).map(t => ({
-          id: t.id,
-          label: (
-            <>
-              {isBn ? t.bn : t.en} <span className="num">{tNum(t.n)}</span>
-            </>
-          ),
-        }))}
-        value={tab}
-        onChange={setTab}
-      />
-
-      {shown.length === 0 ? (
-        <p className="py-7 text-center text-[13px] text-ink/55">
-          {jobs.length === 0 ? (isBn ? "Adwuma biara nni hɔ" : "No jobs yet") : isBn ? "Biribiara nni ha" : "Nothing here"}
-        </p>
-      ) : (
-        <div className={plain.list}>
-          {shown.map(j => (
-            <button key={j.id} onClick={() => setOpenId(j.id)} className={`${plain.row} cursor-pointer`}>
-              <span className="min-w-0">
-                <span className="block truncate">{j.title}</span>
-                <span className={`block truncate ${plain.sub}`}>
-                  {j.customer} · <span className={isLate(j) ? "font-medium text-ink" : ""}>{dueText(j)}</span>
-                </span>
-              </span>
-              <span className="text-right flex-shrink-0">
-                <span className="block num font-medium">{formatTaka(j.price)}</span>
-                {owes(j) > 0 ? (
-                  <span className="block text-[13px] text-ink/55 mt-0.5">
-                    {isBn ? "Aka" : "Owes"} <span className="num font-medium text-ink">{formatTaka(owes(j))}</span>
+        {shown.length === 0 ? (
+          <p className="py-7 text-center text-[13px] text-ink/55">
+            {jobs.length === 0 ? (isBn ? "Adwuma biara nni hɔ" : "No jobs yet") : isBn ? "Biribiara nni ha" : "Nothing here"}
+          </p>
+        ) : (
+          <div className={plain.list}>
+            {shown.map(j => (
+              <button key={j.id} onClick={() => setOpenId(j.id)} className={`${plain.row} cursor-pointer`}>
+                <span className="min-w-0">
+                  <span className="block truncate">{j.title}</span>
+                  <span className={`block truncate ${plain.sub}`}>
+                    {j.customer} · <span className={isLate(j) ? "font-medium text-ink" : ""}>{dueText(j)}</span>
                   </span>
-                ) : (
-                  <span className="block text-[13px] font-medium text-em-700 mt-0.5">{isBn ? "Wɔatua" : "Paid"}</span>
-                )}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
+                </span>
+                <span className="text-right flex-shrink-0">
+                  <span className="block num font-medium">{formatTaka(j.price)}</span>
+                  {owes(j) > 0 ? (
+                    <span className="block text-[13px] text-ink/55 mt-0.5">
+                      {isBn ? "Aka" : "Owes"} <span className="num font-medium text-ink">{formatTaka(owes(j))}</span>
+                    </span>
+                  ) : (
+                    <span className="block text-[13px] font-medium text-em-700 mt-0.5">{isBn ? "Wɔatua" : "Paid"}</span>
+                  )}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
 
-      <button onClick={() => setSheet("new")} className={plain.btn}>
-        {isBn ? "Adwuma foforɔ" : "New job"}
-      </button>
+        {add(`${plain.btn} lg:hidden!`)}
+      </Split>
 
       {/* Job details */}
       {job && sheet === "none" ? (
@@ -251,16 +261,16 @@ export default function Jobs({ lang }: JobsProps) {
           depth={2}
           title={isBn ? "Gye sika" : "Add payment"}
           footer={
-            <button
+            <MainButton
+              isBn={isBn}
               onClick={() => {
                 addJobPayment(job.id, Number(payAmount) || 0);
                 setSheet("none");
               }}
-              disabled={!(Number(payAmount) > 0)}
-              className={mainButton}
+              need={!(Number(payAmount) > 0) && (isBn ? "Sika dodoɔ" : "Amount")}
             >
               {isBn ? "Kora" : "Save"}
-            </button>
+            </MainButton>
           }
         >
           <HeroField label={isBn ? "Sika dodoɔ" : "Amount"} value={payAmount} onChange={setPayAmount} autoFocus />
@@ -368,10 +378,10 @@ function NewJobSheet({ isBn, onClose, onSaved }: { isBn: boolean; onClose: () =>
   const cost = Number(price) || 0;
   const paid = Number(deposit) || 0;
   const away = daysInRange(Date.now(), day) - 1;
-  const ready = step === 1 ? !!title.trim() : cost > 0;
+  const need = step === 1 ? !title.trim() && (isBn ? "Deɛ wobɛyɛ" : "What to make or fix") : cost <= 0 && (isBn ? "Boɔ" : "Price");
 
   const next = () => {
-    if (!ready || (step === 2 && !phoneFits(phone, isBn, true))) return;
+    if (need || (step === 2 && !phoneFits(phone, isBn, true))) return;
     if (step < 3) return setStep(step + 1);
     const materialCost = Number(material) || 0;
     // The material is bought from the drawer; the deposit goes in first
@@ -398,9 +408,9 @@ function NewJobSheet({ isBn, onClose, onSaved }: { isBn: boolean; onClose: () =>
       depth={step}
       title={step > 1 ? title.trim() : isBn ? "Adwuma foforɔ" : "New job"}
       footer={
-        <button onClick={next} disabled={!ready} className={mainButton}>
+        <MainButton isBn={isBn} onClick={next} need={need}>
           {step < 3 ? (isBn ? "Toa so" : "Next") : isBn ? "Kora adwuma no" : "Save job"}
-        </button>
+        </MainButton>
       }
     >
       <Steps at={step} of={3} />
@@ -477,7 +487,7 @@ function WeeksAhead({ isBn, day, onPick }: { isBn: boolean; day: number; onPick:
       </Question>
       <div className="num grid grid-cols-7 gap-y-0.5 pb-2.5 text-center text-sm">
         {WEEKDAYS.map((w, i) => (
-          <span key={i} className="h-7 leading-7 text-[11px] text-ink/45">
+          <span key={i} className="h-7 leading-7 text-[11px] text-ink/55">
             {w}
           </span>
         ))}

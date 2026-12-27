@@ -4,7 +4,7 @@ import { PAPERS, drawLabels, fontsReady, labelCode, type Label, type PaperId } f
 import { canvasPagesToPdf, downloadBlob, mmToPt } from "../utils/pdf";
 import { printPages, usePrintedPages } from "../utils/printPages";
 import { plain } from "./PlainPage";
-import PlainSheet, { SearchLine, Stepper, Words, greenLink, mainButton } from "./SheetKit";
+import PlainSheet, { MainButton, SearchLine, Stepper, Words, greenLink } from "./SheetKit";
 import { toast } from "./Toast";
 
 /** More at once would be too much for a small phone to draw. */
@@ -76,6 +76,7 @@ export default function LabelSheet({ isBn, onClose }: { isBn: boolean; onClose: 
   const q = query.trim().toLowerCase();
   const found = goods.filter(p => `${p.name} ${p.nameBn} ${p.sku} ${p.barcode || ""}`.toLowerCase().includes(q));
 
+  const need = !total && { say: isBn ? "Paw adeɛ" : "Choose an item" };
   return (
     <PlainSheet
       isBn={isBn}
@@ -83,12 +84,12 @@ export default function LabelSheet({ isBn, onClose }: { isBn: boolean; onClose: 
       title={isBn ? "Tintim labels" : "Print labels"}
       footer={
         <div className="flex gap-2.5">
-          <button type="button" onClick={pdf} disabled={!total || busy} className={`${plain.side} disabled:opacity-40`}>
+          <MainButton isBn={isBn} onClick={pdf} need={need} busy={busy} look={plain.side}>
             PDF
-          </button>
-          <button type="button" onClick={print} disabled={!total || busy} className={`${mainButton} flex-1`}>
+          </MainButton>
+          <MainButton isBn={isBn} onClick={print} need={need} busy={busy} className="flex-1">
             {isBn ? "Tintim" : "Print"} {total ? tNum(total) : ""}
-          </button>
+          </MainButton>
         </div>
       }
     >

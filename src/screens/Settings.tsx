@@ -7,7 +7,7 @@ import CloudSheet, { useCloud } from "../components/CloudSheet";
 import LoadBackupSheet from "../components/LoadBackupSheet";
 import PlainPage, { plain } from "../components/PlainPage";
 import PinSheet from "../components/PinSheet";
-import PlainSheet, { BigField, Field, LongField, NumberLine, Row as Line, Words, mainButton } from "../components/SheetKit";
+import PlainSheet, { BigField, Field, LongField, MainButton, NumberLine, Row as Line, Words, mainButton } from "../components/SheetKit";
 import { getSession } from "../utils/auth";
 import { backupName, backupText } from "../utils/backup";
 import { openDisplay } from "../utils/customerDisplay";
@@ -208,57 +208,59 @@ export default function Settings({ lang, setLang, setScreen, onLogout, focusId }
         <ChevronRight size={15} className="text-ink/30 flex-shrink-0" />
       </button>
 
-      {/* What belongs to the shop: it prints on every receipt */}
-      <Group title={isBn ? "Wo dukan" : "Your shop"}>
-        <Row icon={Store} title={isBn ? "Dukan" : "Shop"} value={businessTypeText} onClick={openShop} />
-        <Row
-          icon={ReceiptText}
-          title={isBn ? "Rasiid & takisi" : "Receipts & tax"}
-          value={settings.vatRegistered ? (isBn ? "VAT wɔ so" : "VAT on") : isBn ? "VAT nni so" : "VAT off"}
-          onClick={() => setSheet("tax")}
-        />
-        <Row
-          icon={Gift}
-          title="Points"
-          value={settings.pointsPct ? (isBn ? "Ɛso" : "On") : isBn ? "Ɛnni so" : "Off"}
-          onClick={() => {
-            setPointsOn(!!settings.pointsPct);
-            setSheet("points");
-          }}
-        />
-        {isOwner && (
+      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:gap-x-10 lg:items-start">
+        {/* What belongs to the shop: it prints on every receipt */}
+        <Group title={isBn ? "Wo dukan" : "Your shop"}>
+          <Row icon={Store} title={isBn ? "Dukan" : "Shop"} value={businessTypeText} onClick={openShop} />
           <Row
-            icon={UserCheck}
-            title={isBn ? "Adwumayɛfoɔ PIN" : "Staff login"}
-            value={settings.staffLogin ? (isBn ? "Ɛso" : "On") : isBn ? "Ɛnni so" : "Off"}
-            onClick={() => setSheet("staff")}
+            icon={ReceiptText}
+            title={isBn ? "Rasiid & takisi" : "Receipts & tax"}
+            value={settings.vatRegistered ? (isBn ? "VAT wɔ so" : "VAT on") : isBn ? "VAT nni so" : "VAT off"}
+            onClick={() => setSheet("tax")}
           />
-        )}
-        {isOwner && <Row icon={MapPin} title={isBn ? "Dukan ahodoɔ" : "Shops"} value={tNum(shopsFor(getSession()).length)} onClick={() => setScreen("shops")} />}
-        {isOwner && <Row icon={Cloud} title="Cloud" value={cloudWord} onClick={() => setSheet("cloud")} />}
-      </Group>
+          <Row
+            icon={Gift}
+            title="Points"
+            value={settings.pointsPct ? (isBn ? "Ɛso" : "On") : isBn ? "Ɛnni so" : "Off"}
+            onClick={() => {
+              setPointsOn(!!settings.pointsPct);
+              setSheet("points");
+            }}
+          />
+          {isOwner && (
+            <Row
+              icon={UserCheck}
+              title={isBn ? "Adwumayɛfoɔ PIN" : "Staff login"}
+              value={settings.staffLogin ? (isBn ? "Ɛso" : "On") : isBn ? "Ɛnni so" : "Off"}
+              onClick={() => setSheet("staff")}
+            />
+          )}
+          {isOwner && <Row icon={MapPin} title={isBn ? "Dukan ahodoɔ" : "Shops"} value={tNum(shopsFor(getSession()).length)} onClick={() => setScreen("shops")} />}
+          {isOwner && <Row icon={Cloud} title="Cloud" value={cloudWord} onClick={() => setSheet("cloud")} />}
+        </Group>
 
-      {/* What belongs to this phone: language, sounds, the backup file, the app itself */}
-      <Group title={isBn ? "Saa fon yi" : "This phone"}>
-        <Row icon={Globe} title="App" value={lang === "bn" ? "Twi" : "English"} onClick={() => setSheet("app")} />
-        {isOwner && <Row icon={Database} title={isBn ? "Nsɛm" : "Data"} value="Backup" onClick={() => setSheet("data")} />}
-        {installMode && (
-          <Row
-            icon={InstallIcon}
-            title={isBn ? "Fa app no hyɛ so" : "Install app"}
-            onClick={() => window.dispatchEvent(new Event(OPEN_INSTALL_EVENT))}
-          />
-        )}
-      </Group>
+        {/* What belongs to this phone: language, sounds, the backup file, the app itself */}
+        <Group title={isBn ? "Saa fon yi" : "This phone"}>
+          <Row icon={Globe} title="App" value={lang === "bn" ? "Twi" : "English"} onClick={() => setSheet("app")} />
+          {isOwner && <Row icon={Database} title={isBn ? "Nsɛm" : "Data"} value="Backup" onClick={() => setSheet("data")} />}
+          {installMode && (
+            <Row
+              icon={InstallIcon}
+              title={isBn ? "Fa app no hyɛ so" : "Install app"}
+              onClick={() => window.dispatchEvent(new Event(OPEN_INSTALL_EVENT))}
+            />
+          )}
+        </Group>
+      </div>
 
       {settings.staffLogin && (
-        <button onClick={lock} className="self-start flex items-center gap-3 text-[15px] text-ink cursor-pointer">
+        <button onClick={lock} className="self-start -my-2 h-11 pr-3 flex items-center gap-3 text-[15px] text-ink cursor-pointer">
           <LockKeyhole size={20} strokeWidth={1.8} className="flex-shrink-0" aria-hidden />
           {isBn ? "Sesa onipa" : "Switch user"}
         </button>
       )}
       {onLogout && isOwner && (
-        <button onClick={onLogout} className="self-start flex items-center gap-3 text-[15px] text-ink/55 hover:text-ink cursor-pointer">
+        <button onClick={onLogout} className="self-start -my-2 h-11 pr-3 flex items-center gap-3 text-[15px] text-ink/60 hover:text-ink cursor-pointer">
           <LogOut size={20} strokeWidth={1.8} className="flex-shrink-0" aria-hidden />
           {isBn ? "Pue" : "Sign out"}
         </button>
@@ -411,9 +413,13 @@ export default function Settings({ lang, setLang, setScreen, onLogout, focusId }
           onClose={() => setSheet(null)}
           title={isBn ? "Dukan ho nsɛm" : "Shop details"}
           footer={
-            <button onClick={saveShop} disabled={!shopName.trim() || !ownerName.trim()} className={mainButton}>
+            <MainButton
+              isBn={isBn}
+              onClick={saveShop}
+              need={!shopName.trim() ? (isBn ? "Dukan din" : "Shop name") : !ownerName.trim() && (isBn ? "Wura din" : "Owner name")}
+            >
               {isBn ? "Kora" : "Save"}
-            </button>
+            </MainButton>
           }
           list={
             pickingType

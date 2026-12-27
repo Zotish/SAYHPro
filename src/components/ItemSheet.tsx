@@ -10,10 +10,10 @@ import { smallPhoto } from "../utils/photo";
 import { daysToExpiry } from "../utils/stock";
 import AddOnPages, { addOnsLine } from "./AddOns";
 import BarcodeScanner from "./BarcodeScanner";
-import BatchFields, { NO_BATCH, batchFits, batchOf, batchText } from "./BatchFields";
+import BatchFields, { NO_BATCH, batchNeed, batchOf, batchText } from "./BatchFields";
 import ItemHistory from "./ItemHistory";
 import { MakePage, PartsPage, asParts, asTyped, type TypedPart } from "./ItemParts";
-import PlainSheet, { BareInput, Field, Part, Row, Stepper, Tap, Words, canType, greenLink, mainButton, rawAmount } from "./SheetKit";
+import PlainSheet, { BareInput, Field, MainButton, Part, Row, Stepper, Tap, Words, canType, greenLink, mainButton, rawAmount, type Need } from "./SheetKit";
 
 const UNITS = ["pcs", "pack", "box", "carton", "bottle", "can", "tin", "sachet", "bag", "pair", "dozen", "kg", "g", "litre", "ml", "metre", "yard", "strip"];
 const SIZES = ["S", "M", "L", "XL", "XXL", "38", "39", "40", "41", "42", "43", "44", "45"];
@@ -61,8 +61,8 @@ interface ItemSheetProps {
   isBn: boolean;
   /** The item to change. Without one this is a new item. */
   item?: Product;
-  /** What is known of a new item: a name that was typed, a code that was scanned, a photo. */
-  start?: { name?: string; barcode?: string; image?: string };
+  /** What is known of a new item: a name that was typed, a code that was scanned, a photo, how many there are. */
+  start?: { name?: string; barcode?: string; image?: string; stock?: string };
   /** The goods come in with a purchase, so none are in stock yet: what is typed is how many came. */
   bought?: boolean;
   /** How often "back" can be pressed while it is open. More than once when another popup is behind it. */
@@ -85,7 +85,7 @@ export default function ItemSheet({ isBn, item, start = {}, bought = false, dept
   /** Until something is typed the box follows the item: making some of it changes what one costs. */
   const [typedBuy, setBuy] = useState<string | null>(null);
   const buy = typedBuy ?? rawAmount(item?.buyPrice || 0);
-  const [stock, setStock] = useState("");
+  const [stock, setStock] = useState(start.stock || "");
   const [unit, setUnit] = useState(item?.unit || "pcs");
   const [category, setCategory] = useState(item?.category || "");
   const [barcode, setBarcode] = useState(item?.barcode || start.barcode || "");
@@ -135,7 +135,17 @@ export default function ItemSheet({ isBn, item, start = {}, bought = false, dept
   const weighed = !service && isWeighed(unit);
   const scaleTaken = weighed && scaleNumber(scaleNo) ? products.find(p => p.id !== item?.id && scaleNumber(p.scaleNo || "") === scaleNumber(scaleNo)) : undefined;
   const twice = !!base && ((!!item || !many) && owned.has(same(fullName)) || kinds.some(k => owned.has(same(k.name))));
-  const canSave = !!base && Number(sell) > 0 && !twice && !codeTaken && !scaleTaken && kinds.every(k => !codeOwner(codes[k.label])) && batchFits(batch);
+  const already = (p: Product) => (isBn ? `Ɛwɔ ${p.name} so dada` : `Already on ${p.name}`);
+  const listed = isBn ? "Din yi wɔ hɔ dada" : "This name is already on the list";
+  const kindTaken = kinds.map(k => codeOwner(codes[k.label])).find(Boolean);
+  const need: Need =
+    !base ? (isBn ? "Din" : "Name")
+    : twice ? { say: listed, at: isBn ? "Din" : "Name" }
+    : !(Number(sell) > 0) ? (isBn ? "Tɔn boɔ" : "Selling price")
+    : codeTaken ? { say: already(codeTaken), at: "Barcode" }
+    : scaleTaken ? { say: already(scaleTaken), at: isBn ? "Nsenia nɔma" : "Scale number" }
+    : kindTaken ? { say: already(kindTaken) }
+    : batchNeed(batch, isBn);
 
   // What was changed that the other sizes and colours have as well
   const shared: Partial<Product> = item
@@ -164,7 +174,7 @@ export default function ItemSheet({ isBn, item, start = {}, bought = false, dept
   };
 
   const save = () => {
-    if (!canSave) return;
+    if (need) return;
     const nextSku = skus();
     const facts = {
       category: category || (service ? "Services" : "General"),
@@ -313,9 +323,9 @@ export default function ItemSheet({ isBn, item, start = {}, bought = false, dept
         depth={depth}
         title={item ? item.name : isBn ? "Adeɛ foforɔ" : "New product"}
         footer={
-          <button type="button" onClick={save} disabled={!canSave} className={mainButton}>
+          <MainButton isBn={isBn} onClick={save} need={need}>
             {isBn ? "Kora" : "Save"}
-          </button>
+          </MainButton>
         }
         list={
           picking === "unit"
@@ -359,7 +369,7 @@ export default function ItemSheet({ isBn, item, start = {}, bought = false, dept
             </label>
           }
         />
-        {twice ? problem(isBn ? "Din yi wɔ hɔ dada" : "This name is already on the list") : null}
+        {twice ? problem(listed) : null}
         {item?.group ? (
           <>
             <Field label={isBn ? "Kɛseɛ" : "Size"} value={size} onChange={setSize} />
@@ -397,7 +407,7 @@ export default function ItemSheet({ isBn, item, start = {}, bought = false, dept
         {service || (many && !item) ? null : (
           <>
             <Field label="Barcode" value={barcode} onChange={setBarcode} type="tel" after={scan("", barcode)} />
-            {codeTaken ? problem(isBn ? `Ɛwɔ ${codeTaken.name} so dada` : `Already on ${codeTaken.name}`) : null}
+            {codeTaken ? problem(already(codeTaken)) : null}
           </>
         )}
         <Row label={isBn ? "Nkyekyɛmu" : "Category"} onClick={() => setPicking("category")}>
@@ -423,7 +433,7 @@ export default function ItemSheet({ isBn, item, start = {}, bought = false, dept
                 ) : null}
                 <Field label="SKU" value={sku} onChange={setSku} placeholder={isBn ? "Ɛyɛ ne ho" : "Automatic"} />
                 {weighed ? <Field label={isBn ? "Nsenia nɔma" : "Scale number"} value={scaleNo} onChange={v => setScaleNo(v.replace(/\D/g, "").slice(0, 5))} type="tel" placeholder="00042" /> : null}
-                {scaleTaken ? problem(isBn ? `Ɛwɔ ${scaleTaken.name} so dada` : `Already on ${scaleTaken.name}`) : null}
+                {scaleTaken ? problem(already(scaleTaken)) : null}
                 <Row label={isBn ? "Deɛ ɛkɔ mu" : "Made of"} onClick={() => setPage("parts")}>
                   {asParts(parts).length ? `${tNum(asParts(parts).length)} · ${formatTaka(madeFor)}` : ""}
                 </Row>

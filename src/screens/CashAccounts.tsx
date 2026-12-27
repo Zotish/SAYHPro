@@ -7,9 +7,9 @@ import { usePaidNow } from "../context/usePaidNow";
 import { useWhen } from "../context/useWhen";
 import DrawerCounts from "../components/DrawerCounts";
 import DrawerSheet from "../components/DrawerSheet";
-import PlainPage, { BarRow, Legend, ListRow, UTabs, plain } from "../components/PlainPage";
-import RingList, { RingTotal } from "../components/RingList";
-import PlainSheet, { Bars, Field, Hero, HeroField, Part, Row, Words, greenLink, mainButton, rawAmount } from "../components/SheetKit";
+import PlainPage, { BarRow, Legend, ListRow, Split, UTabs, plain } from "../components/PlainPage";
+import RingList, { MONEY_PLACES, RingTotal } from "../components/RingList";
+import PlainSheet, { Bars, Field, Hero, HeroField, MainButton, Part, Row, Words, greenLink, mainButton, rawAmount } from "../components/SheetKit";
 import TapBars from "../components/TapBars";
 import TitleBar, { BarAdd } from "../components/TitleBar";
 import { shortName } from "../utils/avatar";
@@ -134,11 +134,11 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
       rows={accounts.filter(a => a.id !== exclude).map(a => ({ id: a.id, label: nameOf(a), value: Math.max(0, a.balance), added: a.id === value ? coming : 0, on: a.id === value }))}
     />
   );
-  const save = (text: string, onSave: () => void, off: boolean) => (
-    <button onClick={onSave} disabled={off} className={mainButton}>
+  const save = (text: string, onSave: () => void, wrong?: string | null) => (
+    <MainButton isBn={isBn} onClick={onSave} need={amountNum <= 0 ? (isBn ? "Sika dodoɔ" : "Amount") : !!wrong && { say: wrong, at: isBn ? "Sika dodoɔ" : "Amount" }}>
       {text}
       {amountNum > 0 ? ` · ${formatTaka(amountNum)}` : ""}
-    </button>
+    </MainButton>
   );
 
   /** What a sale brought in, and under it what became of the rest. */
@@ -174,8 +174,33 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
           />
         ));
 
+  // Each account in its own place, so that it has the same colour here as on Business Analytics
+  const ringOrder = [
+    ...MONEY_PLACES.map(id => accounts.find(a => a.id === id)),
+    ...accounts.filter(a => !MONEY_PLACES.includes(a.id)),
+  ].map(a => (a ? nameOf(a) : ""));
+
   return (
-    <PlainPage wide>
+    <PlainPage
+      bar={
+        <>
+          {can("drawer") && (
+            <button onClick={() => setSheet("count")} className={plain.headSide}>
+              {isBn ? "Kan sika adaka" : "Count drawer"}
+            </button>
+          )}
+          <button onClick={() => openSheet("add")} className={plain.headSide}>
+            {isBn ? "Hyɛ mu" : "Deposit"}
+          </button>
+          <button onClick={() => openSheet("transfer")} className={plain.headSide}>
+            {isBn ? "Mane" : "Transfer"}
+          </button>
+          <button onClick={() => openSheet("income")} className={plain.headMain}>
+            {isBn ? "Sika aba" : "Income"}
+          </button>
+        </>
+      }
+    >
       <TitleBar>
         <BarAdd
           items={[
@@ -186,104 +211,92 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
           ]}
         />
       </TitleBar>
-      <div className="hidden lg:flex justify-end gap-2">
-        <button onClick={() => openSheet("income")} className={`${plain.btn} w-auto! px-5`}>
-          {isBn ? "Sika aba" : "Income"}
-        </button>
-        <button onClick={() => openSheet("transfer")} className={plain.side}>
-          {isBn ? "Mane" : "Transfer"}
-        </button>
-        <button onClick={() => openSheet("add")} className={plain.side}>
-          {isBn ? "Hyɛ mu" : "Deposit"}
-        </button>
-        {can("drawer") && (
-          <button onClick={() => setSheet("count")} className={plain.side}>
-            {isBn ? "Kan sika adaka" : "Count drawer"}
-          </button>
-        )}
-      </div>
 
-      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:gap-x-10 lg:items-start">
-        {/* Where the money sits. Tap an account to put money in it */}
-        <div className="min-w-0 flex flex-col gap-5">
-          <RingList
-            size={124}
-            items={accounts.map(a => ({ name: nameOf(a), value: a.balance }))}
-            order={accounts.map(nameOf)}
-            format={formatTaka}
-            otherLabel={isBn ? "Afoforɔ" : "Other"}
-            showZero
-            onSelect={name => {
-              const acc = accounts.find(a => nameOf(a) === name);
-              if (acc) openSheet("add", { accountId: acc.id });
-            }}
-          >
-            <RingTotal label={isBn ? "Sika nyinaa" : "Balance"}>{formatTaka(totalBalance)}</RingTotal>
-          </RingList>
-          <div className="flex flex-col gap-3">
-            <BarRow label={`${isBn ? "Aba mu" : "Money in"} · ${monthName}`} value={formatTaka(month.in)} share={(month.in / Math.max(1, month.in, month.out)) * 100} />
-            <BarRow label={`${isBn ? "Afiri mu" : "Money out"} · ${monthName}`} value={formatTaka(month.out)} share={(month.out / Math.max(1, month.in, month.out)) * 100} light />
-          </div>
-        </div>
+      <Split
+        side={
+          <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:gap-x-7 lg:items-start xl:flex xl:items-stretch">
+            {/* Where the money sits. Tap an account to put money in it */}
+            <div className="min-w-0 flex flex-col gap-5">
+              <RingList
+                size={124}
+                items={accounts.map(a => ({ name: nameOf(a), value: a.balance }))}
+                order={ringOrder}
+                format={formatTaka}
+                otherLabel={isBn ? "Afoforɔ" : "Other"}
+                showZero
+                onSelect={name => {
+                  const acc = accounts.find(a => nameOf(a) === name);
+                  if (acc) openSheet("add", { accountId: acc.id });
+                }}
+              >
+                <RingTotal label={isBn ? "Sika nyinaa" : "Balance"}>{formatTaka(totalBalance)}</RingTotal>
+              </RingList>
+              <div className="flex flex-col gap-3">
+                <BarRow label={`${isBn ? "Aba mu" : "Money in"} · ${monthName}`} value={formatTaka(month.in)} share={(month.in / Math.max(1, month.in, month.out)) * 100} />
+                <BarRow label={`${isBn ? "Afiri mu" : "Money out"} · ${monthName}`} value={formatTaka(month.out)} share={(month.out / Math.max(1, month.in, month.out)) * 100} light />
+              </div>
+            </div>
 
-        {/* The last 7 days, real figures */}
-        <div className="min-w-0 flex flex-col gap-2.5">
-          <div className="flex items-baseline justify-between gap-3">
-            <h2 className={`num ${plain.label}`}>{isBn ? "Nna 7 sika akɔneaba" : "Cash flow · 7 days"}</h2>
-            <span className={`num text-[15px] font-medium ${net >= 0 ? "text-em-700" : "text-ink"}`}>
-              {net > 0 ? "+" : net < 0 ? "−" : ""}
-              {formatTaka(Math.abs(net))}
-            </span>
+            {/* The last 7 days, real figures */}
+            <div className="min-w-0 flex flex-col gap-2.5">
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 className={`num ${plain.label}`}>{isBn ? "Nna 7 sika akɔneaba" : "Cash flow · 7 days"}</h2>
+                <span className={`num text-[15px] font-medium ${net >= 0 ? "text-em-700" : "text-ink"}`}>
+                  {net > 0 ? "+" : net < 0 ? "−" : ""}
+                  {formatTaka(Math.abs(net))}
+                </span>
+              </div>
+              <TapBars
+                height={104}
+                tones={["bg-em-700", "bg-em-300"]}
+                bars={flowData.map((d, i) => ({
+                  key: d.start,
+                  tick: d.day,
+                  name: d.day,
+                  amount: `${words.in} ${formatTaka(d.in)} · ${words.out} ${formatTaka(d.out)}`,
+                  values: [d.in, d.out],
+                  now: i === flowData.length - 1,
+                }))}
+              />
+              <Legend
+                items={[
+                  { label: words.in, tone: "bg-em-700", value: formatTaka(weekIn) },
+                  { label: words.out, tone: "bg-em-300", value: formatTaka(weekOut) },
+                ]}
+              />
+            </div>
           </div>
-          <TapBars
-            height={104}
-            tones={["bg-em-700", "bg-em-300"]}
-            bars={flowData.map((d, i) => ({
-              key: d.start,
-              tick: d.day,
-              name: d.day,
-              amount: `${words.in} ${formatTaka(d.in)} · ${words.out} ${formatTaka(d.out)}`,
-              values: [d.in, d.out],
-              now: i === flowData.length - 1,
-            }))}
-          />
-          <Legend
+        }
+      >
+        <div>
+          <UTabs
+            fit
             items={[
-              { label: words.in, tone: "bg-em-700", value: formatTaka(weekIn) },
-              { label: words.out, tone: "bg-em-300", value: formatTaka(weekOut) },
+              { id: "income", label: isBn ? "Sika aba" : "Income" },
+              { id: "all", label: isBn ? "Nhoma" : "Ledger" },
+              { id: "drawer", label: isBn ? "Sika adaka" : "Drawer" },
             ]}
+            value={activeTab}
+            onChange={setActiveTab}
           />
+          {activeTab === "drawer" ? (
+            <DrawerCounts isBn={isBn} onCount={() => setSheet("count")} />
+          ) : lines.length === 0 ? (
+            <p className="py-8 text-center text-sm text-ink/55">
+              {activeTab === "income" ? (isBn ? "Sika kyerɛw biara nni hɔ" : "No income yet") : isBn ? "Biribiara nni hɔ" : "No entries yet"}
+            </p>
+          ) : (
+            <>
+              {showAll ? lines : lines.slice(0, FIRST_LINES)}
+              {!showAll && lines.length > FIRST_LINES && (
+                <button onClick={() => setShowAll(true)} className={`${plain.link} block py-3`}>
+                  {isBn ? "Hwɛ nyinaa" : "See all"} <span className="num">{tNum(lines.length)}</span>
+                </button>
+              )}
+            </>
+          )}
         </div>
-      </div>
-
-      <div>
-        <UTabs
-          fit
-          items={[
-            { id: "income", label: isBn ? "Sika aba" : "Income" },
-            { id: "all", label: isBn ? "Nhoma" : "Ledger" },
-            { id: "drawer", label: isBn ? "Sika adaka" : "Drawer" },
-          ]}
-          value={activeTab}
-          onChange={setActiveTab}
-        />
-        {activeTab === "drawer" ? (
-          <DrawerCounts isBn={isBn} onCount={() => setSheet("count")} />
-        ) : lines.length === 0 ? (
-          <p className="py-8 text-center text-sm text-ink/55">
-            {activeTab === "income" ? (isBn ? "Sika kyerɛw biara nni hɔ" : "No income yet") : isBn ? "Biribiara nni hɔ" : "No entries yet"}
-          </p>
-        ) : (
-          <>
-            {showAll ? lines : lines.slice(0, FIRST_LINES)}
-            {!showAll && lines.length > FIRST_LINES && (
-              <button onClick={() => setShowAll(true)} className={`${plain.link} block py-3`}>
-                {isBn ? "Hwɛ nyinaa" : "See all"} <span className="num">{tNum(lines.length)}</span>
-              </button>
-            )}
-          </>
-        )}
-      </div>
+      </Split>
 
       {sheet === "income" && <MoneyInSheet isBn={isBn} onClose={() => setSheet(null)} />}
       {sheet === "count" && <DrawerSheet isBn={isBn} onClose={() => setSheet(null)} />}
@@ -294,7 +307,7 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
         open={sheet === "add"}
         onClose={() => setSheet(null)}
         title={isBn ? "Hyɛ sika mu" : "Add money"}
-        footer={save(isBn ? "Fa" : "Add", saveDeposit, amountNum <= 0)}
+        footer={save(isBn ? "Fa" : "Add", saveDeposit)}
       >
         <Words
           items={[
@@ -322,7 +335,7 @@ export default function CashAccounts({ lang, setScreen }: CashAccountsProps) {
         open={sheet === "transfer"}
         onClose={() => setSheet(null)}
         title={isBn ? "Mane sika" : "Move money"}
-        footer={save(isBn ? "Mane" : "Move", saveTransfer, amountNum <= 0 || !!transferError)}
+        footer={save(isBn ? "Mane" : "Move", saveTransfer, transferError)}
       >
         <Part>{isBn ? "Firi" : "From"}</Part>
         {accountBars(fromId, id => {
@@ -393,10 +406,10 @@ function MoneyInSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void })
       onClose={onClose}
       title={isBn ? "Sika a aba" : "Money in"}
       footer={
-        <button onClick={save} disabled={received <= 0} className={mainButton}>
+        <MainButton isBn={isBn} onClick={save} need={received <= 0 && (isBn ? "Sika dodoɔ" : "Amount")}>
           {isBn ? "Kora" : "Save"}
           {received > 0 ? ` · ${formatTaka(received)}` : ""}
-        </button>
+        </MainButton>
       }
       list={
         picking

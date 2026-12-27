@@ -12,7 +12,7 @@ import LabelSheet from "../components/LabelSheet";
 import RestockSheet from "../components/RestockSheet";
 import StockCountSheet from "../components/StockCountSheet";
 import usePageSearch from "../components/PageSearch";
-import PlainPage, { Figure, ListRow, Thumb, UTabs, counted, plain } from "../components/PlainPage";
+import PlainPage, { Figure, ListRow, Split, Thumb, UTabs, counted, plain } from "../components/PlainPage";
 import RingList from "../components/RingList";
 import TitleBar, { BarAdd, BarIcon } from "../components/TitleBar";
 import { toast } from "../components/Toast";
@@ -175,6 +175,9 @@ export default function Inventory({ lang, adding = false }: InventoryProps) {
   );
 
   const cell = "py-2.5 pl-3 num text-right whitespace-nowrap";
+  // Beside the ring on a laptop the names need the category's room: there it stands on their second line
+  const column = "xl:max-[1400px]:hidden";
+  const inLine = (category: string) => <span className="hidden xl:max-[1400px]:inline"> · {category}</span>;
   /** The same on a computer. */
   const tableRow = (p: Product, inside = false) => (
     <tr key={p.id} className="border-b border-nv-100">
@@ -183,11 +186,14 @@ export default function Inventory({ lang, adding = false }: InventoryProps) {
           {inside ? null : <Thumb src={p.image} />}
           <span className="min-w-0">
             <span className="block truncate">{inside ? kindOf(p) : nameOf(p)}</span>
-            <span className={`block truncate ${plain.sub}`}>{p.sku}</span>
+            <span className={`block truncate ${plain.sub}`}>
+              {p.sku}
+              {inside ? null : inLine(p.category)}
+            </span>
           </span>
         </button>
       </td>
-      <td className="py-2.5 pl-3 text-ink/55 whitespace-nowrap">{inside ? "" : p.category}</td>
+      <td className={`py-2.5 pl-3 text-ink/55 whitespace-nowrap ${column}`}>{inside ? "" : p.category}</td>
       <td className={cell}>{p.type === "service" ? (isBn ? "Adwuma" : "Service") : `${tNum(p.stock)} ${p.unit.split("/")[0]}`}</td>
       <td className={cell}>{formatTaka(p.sellPrice)}</td>
       <td className={`${cell} font-medium`}>{p.type === "service" ? "" : formatTaka(p.sellPrice * p.stock)}</td>
@@ -236,7 +242,22 @@ export default function Inventory({ lang, adding = false }: InventoryProps) {
   );
 
   return (
-    <PlainPage wide>
+    <PlainPage
+      bar={
+        <>
+          {searchField}
+          {[actions.export, actions.import, actions.add].map(({ icon: Icon, label, onClick }) => (
+            <button key={label} onClick={onClick} className={plain.headSide}>
+              <Icon size={16} /> {label}
+            </button>
+          ))}
+          <button onClick={actions.restock.onClick} className={plain.headMain}>
+            {actions.restock.label}
+          </button>
+          {tools("w-10 h-10 -mr-2 rounded-xl")}
+        </>
+      }
+    >
       <TitleBar>
         {searchIcon}
         <BarIcon {...actions.export} />
@@ -244,18 +265,6 @@ export default function Inventory({ lang, adding = false }: InventoryProps) {
         {tools()}
       </TitleBar>
       {searchBelow}
-      <div className="hidden lg:flex items-center gap-2">
-        <div className="flex-1 min-w-0">{searchField}</div>
-        {[actions.export, actions.import, actions.add].map(({ icon: Icon, label, onClick }) => (
-          <button key={label} onClick={onClick} className={plain.side}>
-            <Icon size={16} /> {label}
-          </button>
-        ))}
-        <button onClick={actions.restock.onClick} className={`${plain.btn} w-auto! px-5`}>
-          {actions.restock.label}
-        </button>
-        {tools("w-10 h-12 -mr-2 rounded-xl")}
-      </div>
 
       <UTabs
         fit
@@ -269,141 +278,145 @@ export default function Inventory({ lang, adding = false }: InventoryProps) {
         ]}
       />
 
-      {narrowed ? null : (
-        <>
-          <div className={`flex flex-col gap-5 ${lowItems.length ? "lg:grid lg:grid-cols-2 lg:gap-x-10 lg:items-start" : ""}`}>
-            <div className="min-w-0 flex flex-col gap-4">
-              <Figure big label={isBn ? "Akorae boɔ" : "Stock value"}>
-                {formatTaka(Math.round(totalValue))}
-              </Figure>
-              {totalUnits > 0 ? (
-                <RingList
-                  size={132}
-                  items={categoryStockData}
-                  order={categoryOrder}
-                  format={v => tNum(Math.round(v))}
-                  otherLabel={isBn ? "Afoforɔ" : "Other"}
-                >
-                  <span className={`num font-medium text-ink ${units.length > 7 ? "text-base leading-5" : "text-xl leading-6"}`}>{units}</span>
-                  <span className="text-xs text-ink/55">{isBn ? "dodoɔ" : "units"}</span>
-                </RingList>
-              ) : null}
-            </div>
-            {lowItems.length ? <ShortList isBn={isBn} title={isBn ? "Akorae a ɛso aba fam" : "Running low"} lines={lowItems.map(lowRow)} /> : null}
-          </div>
-
-          {/* Goods whose date is near or past. A shop without dated goods never sees this. */}
-          {datedSoon.length ? (
-            <ShortList
-              isBn={isBn}
-              title={isBn ? "Ɛrebɛsɛe" : "Expiring soon"}
-              lines={datedSoon.map(b => (
-                <ListRow
-                  key={b.id}
-                  pic={<Thumb src={b.item.image} />}
-                  name={nameOf(b.item)}
-                  sub={`${batchText(b)} · ${left(b.qty)}`}
-                  onClick={openLine(b.item)}
-                  action={
-                    b.days < 0 ? (
-                      <button onClick={() => adjustStock(b.productId, -b.qty, "Expired", { id: b.id })} aria-label={`${isBn ? "Yi fi hɔ" : "Take out"}: ${nameOf(b.item)}`} className={plain.act}>
-                        {isBn ? "Yi fi hɔ" : "Take out"}
-                      </button>
-                    ) : (
-                      <span className="num text-[13px] text-ink/55 whitespace-nowrap flex-shrink-0">
-                        {b.days === 0 ? (isBn ? "ɛnnɛ" : "today") : isBn ? `nna ${tNum(b.days)}` : `${tNum(b.days)} ${b.days === 1 ? "day" : "days"}`}
-                      </span>
-                    )
-                  }
-                />
-              ))}
-            />
-          ) : null}
-        </>
-      )}
-
-      {/* The items */}
-      <section>
-        {narrowed ? null : <h2 className={plain.section}>{isBn ? "Nnoɔma nyinaa" : "All items"}</h2>}
-        {filtered.length === 0 ? (
-          <p className="py-8 text-center text-sm text-ink/55">
-            {products.length === 0 ? (isBn ? "Akorae biara nni hɔ" : "No stock yet") : isBn ? "Biribiara nni hɔ" : "No items found"}
-          </p>
-        ) : (
+      <Split
+        folded={narrowed}
+        side={
           <>
-            <div className={`${narrowed ? "" : `${plain.list} mt-2.5`} lg:hidden`}>
-              {statusFilter === "low-stock" || statusFilter === "out-of-stock"
-                ? [...filtered].sort((a, b) => level(a) - level(b)).map(lowRow)
-                : lines.map(({ key, items }) => {
-                    if (items.length === 1) return phoneRow(items[0]);
-                    const g = groupFacts(items);
-                    return (
-                      <div key={key}>
-                        <ListRow
-                          pic={<Thumb src={items.find(p => p.image)?.image} />}
-                          name={g.name}
-                          sub={`${left(g.stock)} · ${g.price}`}
-                          value={formatTaka(Math.round(g.value))}
-                          valueSub={
-                            <>
-                              {g.kinds}
-                              {more(g.open)}
-                            </>
-                          }
-                          onClick={g.toggle}
-                          expanded={g.open}
-                        />
-                        {g.open ? items.map(p => phoneRow(p, true)) : null}
-                      </div>
-                    );
-                  })}
+            <div className={`flex flex-col gap-5 ${lowItems.length ? "lg:grid lg:grid-cols-2 lg:gap-x-10 lg:items-start xl:flex xl:items-stretch" : ""}`}>
+              <div className="min-w-0 flex flex-col gap-4">
+                <Figure big label={isBn ? "Akorae boɔ" : "Stock value"}>
+                  {formatTaka(Math.round(totalValue))}
+                </Figure>
+                {totalUnits > 0 ? (
+                  <RingList
+                    size={132}
+                    items={categoryStockData}
+                    order={categoryOrder}
+                    format={v => tNum(Math.round(v))}
+                    otherLabel={isBn ? "Afoforɔ" : "Other"}
+                  >
+                    <span className={`num font-medium text-ink ${units.length > 7 ? "text-base leading-5" : "text-xl leading-6"}`}>{units}</span>
+                    <span className="text-xs text-ink/55">{isBn ? "dodoɔ" : "units"}</span>
+                  </RingList>
+                ) : null}
+              </div>
+              {lowItems.length ? <ShortList isBn={isBn} title={isBn ? "Akorae a ɛso aba fam" : "Running low"} lines={lowItems.map(lowRow)} /> : null}
             </div>
 
-            <table className="hidden lg:table w-full mt-1 text-sm text-ink text-left">
-              <thead>
-                <tr className="border-b border-nv-200 text-[13px] text-ink/55">
-                  <th className="py-2 font-normal">{isBn ? "Nnoɔma" : "Product"}</th>
-                  <th className="py-2 pl-3 font-normal">{isBn ? "Nkyekyɛmu" : "Category"}</th>
-                  <th className="py-2 pl-3 font-normal text-right">{isBn ? "Akorae" : "Stock"}</th>
-                  <th className="py-2 pl-3 font-normal text-right">{isBn ? "Boɔ" : "Price"}</th>
-                  <th className="py-2 pl-3 font-normal text-right">{isBn ? "Ne nyinaa" : "Value"}</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {lines.flatMap(({ key, items }) => {
-                  if (items.length === 1) return [tableRow(items[0])];
-                  const g = groupFacts(items);
-                  return [
-                    <tr key={key} className="border-b border-nv-100">
-                      <td className="py-2.5 max-w-0 w-full">
-                        <button onClick={g.toggle} aria-expanded={g.open} className="w-full flex items-center gap-3 text-left cursor-pointer">
-                          <Thumb src={items.find(p => p.image)?.image} />
-                          <span className="min-w-0">
-                            <span className="block truncate">{g.name}</span>
-                            <span className={`block num ${plain.sub}`}>
-                              {g.kinds}
-                              {more(g.open)}
-                            </span>
-                          </span>
+            {/* Goods whose date is near or past. A shop without dated goods never sees this. */}
+            {datedSoon.length ? (
+              <ShortList
+                isBn={isBn}
+                title={isBn ? "Ɛrebɛsɛe" : "Expiring soon"}
+                lines={datedSoon.map(b => (
+                  <ListRow
+                    key={b.id}
+                    pic={<Thumb src={b.item.image} />}
+                    name={nameOf(b.item)}
+                    sub={`${batchText(b)} · ${left(b.qty)}`}
+                    onClick={openLine(b.item)}
+                    action={
+                      b.days < 0 ? (
+                        <button onClick={() => adjustStock(b.productId, -b.qty, "Expired", { id: b.id })} aria-label={`${isBn ? "Yi fi hɔ" : "Take out"}: ${nameOf(b.item)}`} className={plain.act}>
+                          {isBn ? "Yi fi hɔ" : "Take out"}
                         </button>
-                      </td>
-                      <td className="py-2.5 pl-3 text-ink/55 whitespace-nowrap">{items[0].category}</td>
-                      <td className={cell}>
-                        {qty(g.stock)} {items[0].unit.split("/")[0]}
-                      </td>
-                      <td className={cell}>{g.price}</td>
-                      <td className={`${cell} font-medium`}>{formatTaka(g.value)}</td>
-                      <td />
-                    </tr>,
-                    ...(g.open ? items.map(p => tableRow(p, true)) : []),
-                  ];
-                })}
-              </tbody>
-            </table>
+                      ) : (
+                        <span className="num text-[13px] text-ink/55 whitespace-nowrap flex-shrink-0">
+                          {b.days === 0 ? (isBn ? "ɛnnɛ" : "today") : isBn ? `nna ${tNum(b.days)}` : `${tNum(b.days)} ${b.days === 1 ? "day" : "days"}`}
+                        </span>
+                      )
+                    }
+                  />
+                ))}
+              />
+            ) : null}
           </>
-        )}
-      </section>
+        }
+      >
+        {/* The items */}
+        <section>
+          {narrowed ? null : <h2 className={plain.section}>{isBn ? "Nnoɔma nyinaa" : "All items"}</h2>}
+          {filtered.length === 0 ? (
+            <p className="py-8 text-center text-sm text-ink/55">
+              {products.length === 0 ? (isBn ? "Akorae biara nni hɔ" : "No stock yet") : isBn ? "Biribiara nni hɔ" : "No items found"}
+            </p>
+          ) : (
+            <>
+              <div className={`${narrowed ? "" : `${plain.list} mt-2.5`} lg:hidden`}>
+                {statusFilter === "low-stock" || statusFilter === "out-of-stock"
+                  ? [...filtered].sort((a, b) => level(a) - level(b)).map(lowRow)
+                  : lines.map(({ key, items }) => {
+                      if (items.length === 1) return phoneRow(items[0]);
+                      const g = groupFacts(items);
+                      return (
+                        <div key={key}>
+                          <ListRow
+                            pic={<Thumb src={items.find(p => p.image)?.image} />}
+                            name={g.name}
+                            sub={`${left(g.stock)} · ${g.price}`}
+                            value={formatTaka(Math.round(g.value))}
+                            valueSub={
+                              <>
+                                {g.kinds}
+                                {more(g.open)}
+                              </>
+                            }
+                            onClick={g.toggle}
+                            expanded={g.open}
+                          />
+                          {g.open ? items.map(p => phoneRow(p, true)) : null}
+                        </div>
+                      );
+                    })}
+              </div>
+
+              <table className="hidden lg:table w-full mt-1 text-sm text-ink text-left">
+                <thead>
+                  <tr className="border-b border-nv-200 text-[13px] text-ink/55">
+                    <th className="py-2 font-normal">{isBn ? "Nnoɔma" : "Product"}</th>
+                    <th className={`py-2 pl-3 font-normal ${column}`}>{isBn ? "Nkyekyɛmu" : "Category"}</th>
+                    <th className="py-2 pl-3 font-normal text-right">{isBn ? "Akorae" : "Stock"}</th>
+                    <th className="py-2 pl-3 font-normal text-right">{isBn ? "Boɔ" : "Price"}</th>
+                    <th className="py-2 pl-3 font-normal text-right">{isBn ? "Ne nyinaa" : "Value"}</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {lines.flatMap(({ key, items }) => {
+                    if (items.length === 1) return [tableRow(items[0])];
+                    const g = groupFacts(items);
+                    return [
+                      <tr key={key} className="border-b border-nv-100">
+                        <td className="py-2.5 max-w-0 w-full">
+                          <button onClick={g.toggle} aria-expanded={g.open} className="w-full flex items-center gap-3 text-left cursor-pointer">
+                            <Thumb src={items.find(p => p.image)?.image} />
+                            <span className="min-w-0">
+                              <span className="block truncate">{g.name}</span>
+                              <span className={`block num ${plain.sub}`}>
+                                {g.kinds}
+                                {inLine(items[0].category)}
+                                {more(g.open)}
+                              </span>
+                            </span>
+                          </button>
+                        </td>
+                        <td className={`py-2.5 pl-3 text-ink/55 whitespace-nowrap ${column}`}>{items[0].category}</td>
+                        <td className={cell}>
+                          {qty(g.stock)} {items[0].unit.split("/")[0]}
+                        </td>
+                        <td className={cell}>{g.price}</td>
+                        <td className={`${cell} font-medium`}>{formatTaka(g.value)}</td>
+                        <td />
+                      </tr>,
+                      ...(g.open ? items.map(p => tableRow(p, true)) : []),
+                    ];
+                  })}
+                </tbody>
+              </table>
+            </>
+          )}
+        </section>
+      </Split>
 
       {adjusting ? <AdjustSheet item={adjusting} isBn={isBn} onClose={() => setAdjusting(null)} /> : null}
 

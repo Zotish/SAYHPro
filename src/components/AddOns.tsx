@@ -4,7 +4,7 @@ import { useApp, type AddOn, type AddOnSet } from "../context/AppContext";
 import { addOnsText } from "../utils/addOns";
 import { newId } from "../utils/ids";
 import { ListRow, plain } from "./PlainPage";
-import PlainSheet, { AmountInput, BareInput, Field, Part, Tap, TickBox, greenLink, mainButton, rawAmount } from "./SheetKit";
+import PlainSheet, { AmountInput, BareInput, Field, MainButton, Part, Tap, TickBox, greenLink, mainButton, rawAmount } from "./SheetKit";
 
 /** The add-ons of an item to tick, on its way into a cart or an order. */
 export function AddOnTaps({ sets, chosen, onChange }: { sets: AddOnSet[]; chosen: AddOn[]; onChange: (chosen: AddOn[]) => void }) {
@@ -78,9 +78,14 @@ export default function AddOnPages({ isBn, depth, value, onChange, onBack, onClo
         depth={depth + 1}
         title={draft.id ? (isBn ? "Sesa add-ons" : "Edit add-ons") : isBn ? "Add-ons foforɔ" : "New add-ons"}
         footer={
-          <button type="button" onClick={save} disabled={!draft.name.trim() || !options.length} className={mainButton}>
+          <MainButton
+            isBn={isBn}
+            onClick={save}
+            // In Twi both lines are called "Din"
+            need={!draft.name.trim() ? (isBn ? "Din" : "Name") : !options.length && { say: isBn ? "Kyerɛw add-on baako" : "Enter an add-on", at: isBn ? undefined : "Extra meat" }}
+          >
             {isBn ? "Kora" : "Save"}
-          </button>
+          </MainButton>
         }
       >
         <Field label={isBn ? "Din" : "Name"} value={draft.name} onChange={name => setDraft({ ...draft, name })} placeholder="Extras" />

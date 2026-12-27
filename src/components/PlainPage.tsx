@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { ChevronRight } from "lucide-react";
 import ProductThumb from "./ProductThumb";
 
@@ -15,41 +16,73 @@ export const plain = {
   list: "border-t border-nv-100",
   row: "w-full flex items-center justify-between gap-3 py-3 border-b border-nv-100 text-[15px] text-ink text-left",
   sub: "text-[13px] text-ink/55 mt-0.5",
-  link: "text-[13px] font-medium text-em-700 hover:text-em-800 cursor-pointer",
+  /** A green word on a line. It answers a finger well above and below itself. */
+  link: "relative text-[13px] font-medium text-em-700 hover:text-em-800 cursor-pointer after:absolute after:-inset-x-2 after:-inset-y-3",
   btn: "w-full h-12 flex-shrink-0 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-[15px] font-medium flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed",
-  /** Beside the main button on a computer. */
+  /** Beside a main button. */
   side: "h-12 flex-shrink-0 px-4 rounded-xl border border-nv-200 bg-white hover:bg-nv-50 active:bg-nv-100 text-ink text-sm flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer",
+  /** The buttons beside the page's name on a computer: the main one, and the others. */
+  headMain: "h-10 flex-shrink-0 px-4 rounded-xl bg-em-700 hover:bg-em-800 active:bg-em-900 text-white text-sm font-medium flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed",
+  headSide: "h-10 flex-shrink-0 px-4 rounded-xl border border-nv-200 bg-white hover:bg-nv-50 active:bg-nv-100 text-ink text-sm flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer",
   /** The green word at the end of a list line, as tall as the line so a finger finds it. */
   act: "self-stretch flex-shrink-0 flex items-center pl-3 text-sm font-medium text-em-700 hover:text-em-800 whitespace-nowrap cursor-pointer",
   avatar: "w-9 h-9 rounded-full border border-nv-200 flex items-center justify-center text-xs font-medium text-ink/70 flex-shrink-0",
-  /** Takes a line past the page's side padding, to both edges. */
-  edge: "-mx-5 px-5 lg:-mx-6 lg:px-6",
+  /** Takes a line past a phone's side padding, to both edges. */
+  edge: "-mx-5 px-5 lg:mx-0 lg:px-0",
 };
+
+/** The name of the page being shown. Layout knows it. */
+export const PageName = createContext("");
+
+/** A computer's line with the page's name and, on the right, its buttons. A phone has its title bar for both. */
+export function PageHead({ children }: { children?: ReactNode }) {
+  return (
+    <div className="hidden lg:flex print:hidden sticky top-0 z-20 -mx-8 px-8 h-[72px] flex-shrink-0 items-center gap-2.5 bg-white">
+      <h1 className="mr-auto pr-3 flex-shrink-0 whitespace-nowrap font-display text-xl font-semibold text-ink">{useContext(PageName)}</h1>
+      <div id="page-head-actions" className="contents" />
+      {children}
+    </div>
+  );
+}
+
+/** Puts the buttons of one part of a page beside the page's name on a computer. */
+export function HeadBar({ children }: { children: ReactNode }) {
+  const [bar, setBar] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => setBar(document.getElementById("page-head-actions")), []);
+  return bar && createPortal(children, bar);
+}
 
 interface PlainPageProps {
   children: ReactNode;
-  /** The page's main button: sits at the bottom of the screen on a short page, after the content on a long one. */
+  /** Beside the page's name on a computer: its search and its buttons. */
+  bar?: ReactNode;
+  /** The page's main button. On a phone it is at the bottom of the screen on a short page, after the content on a long one; on a computer beside the name. */
   footer?: ReactNode;
   /** Keeps the main button in sight while a long page is scrolled. */
   pinned?: boolean;
-  /** A wider panel on desktop, for pages with lists side by side. */
-  wide?: boolean;
 }
 
-/** White page: edge to edge on phones and tablets, a centred panel on desktop. */
-export default function PlainPage({ children, footer, pinned, wide }: PlainPageProps) {
+/** White page, from edge to edge. */
+export default function PlainPage({ children, bar, footer, pinned }: PlainPageProps) {
   return (
-    <div className="relative bg-white min-h-full flex flex-col after:absolute after:inset-x-0 after:top-full after:h-20 after:bg-white lg:after:hidden lg:min-h-0 lg:bg-transparent lg:p-5">
-      <div className={`flex-1 w-full max-w-xl ${wide ? "lg:max-w-3xl" : ""} mx-auto flex flex-col gap-5 px-5 pt-[18px] pb-4 lg:flex-none lg:bg-white lg:rounded-2xl lg:border lg:border-nv-200 lg:p-6`}>
+    <div className="relative bg-white min-h-full flex flex-col after:absolute after:inset-x-0 after:top-full after:h-20 after:bg-white lg:after:hidden">
+      <div className="flex-1 w-full max-w-xl lg:max-w-[1400px] mx-auto flex flex-col gap-5 px-5 pt-[18px] pb-4 lg:px-8 lg:pt-0 lg:pb-10">
+        {/* The page's first line stands close under its name */}
+        <div className="hidden lg:contents">
+          <PageHead>
+            {bar}
+            {footer ? <div className="flex gap-2.5 [&>button]:h-10 [&>button]:w-auto [&>button]:px-4 [&>button]:text-sm">{footer}</div> : null}
+          </PageHead>
+        </div>
         {children}
         {footer ? (
           <div
-            className={
+            className={`lg:hidden mt-auto ${
               pinned
                 ? // The page ends 16px above the phone's bottom bar; the button's strip reaches down to it
-                  "mt-auto sticky bottom-[calc(env(safe-area-inset-bottom,0px)-1rem)] -mx-5 px-5 pt-3 pb-4 -mb-8 bg-white lg:bottom-0 lg:-mx-6 lg:px-6 lg:pb-6 lg:-mb-6 lg:rounded-b-2xl"
-                : "mt-auto pt-1 lg:mt-1"
-            }
+                  "sticky bottom-[calc(env(safe-area-inset-bottom,0px)-1rem)] -mx-5 px-5 pt-3 pb-4 -mb-8 bg-white"
+                : "pt-1"
+            }`}
           >
             {footer}
           </div>
@@ -59,11 +92,38 @@ export default function PlainPage({ children, footer, pinned, wide }: PlainPageP
   );
 }
 
+interface SplitProps {
+  /** What the page opens with: above the sum where they stand one above the other, above the list where they stand side by side. */
+  top?: ReactNode;
+  side: ReactNode;
+  /** Where they stand one above the other, the sum comes last. */
+  after?: boolean;
+  /** Where they stand one above the other, the sum is left out: something is being looked for in the list. */
+  folded?: boolean;
+  children?: ReactNode;
+}
+
+/** A wide computer's two columns: the list, and beside it what sums it up. Elsewhere they stand one above the other. */
+export function Split({ top, side, after, folded, children }: SplitProps) {
+  const column = "flex-col gap-5 min-w-0 empty:hidden";
+  return (
+    <div className={`flex flex-col gap-5 xl:grid xl:grid-cols-[minmax(0,1fr)_382px] xl:gap-x-0 ${top ? "xl:grid-rows-[auto_1fr] xl:gap-y-7" : ""}`}>
+      {top ? <div className={`flex ${column} xl:pr-8`}>{top}</div> : null}
+      <div
+        className={`${folded ? "hidden xl:flex" : "flex"} ${column} xl:col-start-2 xl:row-start-1 ${top ? "xl:row-span-2" : ""} xl:pl-8 xl:border-l xl:border-nv-100 ${after ? "order-1 xl:order-none" : ""}`}
+      >
+        {side}
+      </div>
+      <div className={`flex ${column} xl:col-start-1 ${top ? "xl:row-start-2" : ""} xl:pr-8`}>{children}</div>
+    </div>
+  );
+}
+
 interface UTabsProps<T extends string> {
   items: Array<{ id: T; label: ReactNode }>;
   value: T;
   onChange: (id: T) => void;
-  /** Like the row on the home screen: the words spread evenly over the whole width. */
+  /** Like the row on the home screen: the words spread evenly over a phone's whole width. */
   fit?: boolean;
   /** The room around the words, so that the line runs from edge to edge. */
   className?: string;
@@ -73,7 +133,7 @@ interface UTabsProps<T extends string> {
 export function UTabs<T extends string>({ items, value, onChange, fit, className = "" }: UTabsProps<T>) {
   return (
     <div
-      className={`flex text-sm overflow-x-auto no-scrollbar ${fit ? "justify-between gap-4 max-[380px]:gap-3 shadow-[inset_0_-1px_0_var(--color-nv-200)]" : "gap-[18px] border-b border-nv-200"} ${className}`}
+      className={`flex text-sm overflow-x-auto no-scrollbar ${fit ? "justify-between gap-4 max-[380px]:gap-3 lg:justify-start lg:gap-8 shadow-[inset_0_-1px_0_var(--color-nv-200)]" : "gap-[18px] border-b border-nv-200"} ${className}`}
       role="tablist"
     >
       {items.map(t => (
@@ -97,7 +157,7 @@ export function UTabs<T extends string>({ items, value, onChange, fit, className
 /** Page tabs: the words only, with a mark under the one being shown. */
 export function Seg<T extends string>({ items, value, onChange }: { items: Array<{ id: T; label: ReactNode }>; value: T; onChange: (id: T) => void }) {
   return (
-    <div className={`flex justify-between gap-3 border-b border-nv-200 ${items.length > 3 ? "text-xs" : "text-[13px]"}`} role="tablist">
+    <div className={`flex justify-between gap-3 lg:justify-start lg:gap-8 border-b border-nv-200 lg:text-sm ${items.length > 3 ? "text-xs" : "text-[13px]"}`} role="tablist">
       {items.map(t => (
         <button
           key={t.id}
@@ -164,7 +224,7 @@ export function BarRow({
 /** A tab's word with how many it holds. */
 export const counted = (word: ReactNode, count: ReactNode) => (
   <>
-    {word} <span className="num text-ink/50">{count}</span>
+    {word} <span className="num text-ink/55">{count}</span>
   </>
 );
 

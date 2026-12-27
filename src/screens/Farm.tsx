@@ -2,8 +2,8 @@ import { useMemo, useState } from "react";
 import { useApp, FarmCrop, Sale } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import EditDelete from "../components/EditDelete";
-import PlainPage, { BarRow, ListRow, Seg, plain } from "../components/PlainPage";
-import PlainSheet, { AmountInput, Ends, Field, HeroField, Icons, Part, PersonLine, Row, Stack, Words, canType, mainButton } from "../components/SheetKit";
+import PlainPage, { BarRow, ListRow, Seg, Split, plain } from "../components/PlainPage";
+import PlainSheet, { AmountInput, Ends, Field, HeroField, Icons, MainButton, Part, PersonLine, Row, Stack, Words, canType, mainButton, type Need } from "../components/SheetKit";
 import CROPS from "../components/cropIcons";
 import useAccountPick from "../components/useAccountPick";
 import { idTime } from "../utils/ids";
@@ -104,8 +104,14 @@ export default function Farm({ lang }: FarmProps) {
   // Sold and Spent are drawn against the larger of the two
   const flowMax = Math.max(1, sum.sold, sum.spent);
 
+  const add = (look: string) => (
+    <button onClick={() => setSheet("new")} className={look}>
+      {isBn ? "Nnɔbae foforɔ" : "New crop"}
+    </button>
+  );
+
   return (
-    <PlainPage>
+    <PlainPage bar={add(plain.headMain)}>
       <Seg
         items={(
           [
@@ -124,52 +130,56 @@ export default function Farm({ lang }: FarmProps) {
         onChange={setTab}
       />
 
-      {/* This season: profit, and what it is made of */}
-      <div className="flex items-baseline justify-between gap-3">
-        <span className={plain.label}>{isBn ? "Mfasoɔ" : "Profit"}</span>
-        <span className={plain.mid}>{formatTaka(Math.round(sum.sold - sum.spent)).replace("-", "−")}</span>
-      </div>
-      <div className="flex flex-col gap-3.5">
-        <BarRow label={<span className="text-ink/55">{isBn ? "Tɔn" : "Sold"}</span>} value={formatTaka(Math.round(sum.sold))} share={(sum.sold / flowMax) * 100} />
-        <BarRow label={<span className="text-ink/55">{isBn ? "Ka" : "Spent"}</span>} value={formatTaka(Math.round(sum.spent))} share={(sum.spent / flowMax) * 100} light />
-      </div>
-
-      <div className={plain.section}>
-        <span>{isBn ? "Nnɔbae" : "Crops"}</span>
-        <span className="num">{tNum(shown.length)}</span>
-      </div>
-      {shown.length === 0 ? (
-        <p className="py-7 text-center text-[13px] text-ink/55">
-          {farmCrops.length === 0 ? (isBn ? "Nnɔbae biara nni hɔ" : "No crops yet") : isBn ? "Biribiara nni ha" : "Nothing here"}
-        </p>
-      ) : (
-        <div className={`${plain.list} -mt-2.5`}>
-          {shown.map(c => {
-            const ct = totals(c);
-            return (
-              <button key={c.id} onClick={() => setOpenId(c.id)} className={`${plain.row} cursor-pointer`}>
-                <span className="min-w-0">
-                  <span className="block truncate">{c.crop}</span>
-                  <span className={`block truncate ${plain.sub}`}>{[c.season, c.field].filter(Boolean).join(" · ")}</span>
-                </span>
-                <span className="text-right flex-shrink-0 text-[13px] text-ink/55">
-                  <span className="block">
-                    {isBn ? "Mfasoɔ" : "Profit"}{" "}
-                    <span className={`num text-[15px] font-medium ${ct.profit >= 0 ? "text-em-700" : "text-ink"}`}>{formatTaka(Math.round(ct.profit)).replace("-", "−")}</span>
-                  </span>
-                  <span className="block mt-0.5">
-                    {isBn ? "Aka" : "Left"} <span className="num font-medium text-ink">{tNum(ct.left)}</span> {c.unit}
-                  </span>
-                </span>
-              </button>
-            );
-          })}
+      <Split
+        side={
+          <>
+            {/* This season: profit, and what it is made of */}
+            <div className="flex items-baseline justify-between gap-3">
+              <span className={plain.label}>{isBn ? "Mfasoɔ" : "Profit"}</span>
+              <span className={plain.mid}>{formatTaka(Math.round(sum.sold - sum.spent)).replace("-", "−")}</span>
+            </div>
+            <div className="flex flex-col gap-3.5">
+              <BarRow label={<span className="text-ink/55">{isBn ? "Tɔn" : "Sold"}</span>} value={formatTaka(Math.round(sum.sold))} share={(sum.sold / flowMax) * 100} />
+              <BarRow label={<span className="text-ink/55">{isBn ? "Ka" : "Spent"}</span>} value={formatTaka(Math.round(sum.spent))} share={(sum.spent / flowMax) * 100} light />
+            </div>
+          </>
+        }
+      >
+        <div className={plain.section}>
+          <span>{isBn ? "Nnɔbae" : "Crops"}</span>
+          <span className="num">{tNum(shown.length)}</span>
         </div>
-      )}
+        {shown.length === 0 ? (
+          <p className="py-7 text-center text-[13px] text-ink/55">
+            {farmCrops.length === 0 ? (isBn ? "Nnɔbae biara nni hɔ" : "No crops yet") : isBn ? "Biribiara nni ha" : "Nothing here"}
+          </p>
+        ) : (
+          <div className={`${plain.list} -mt-2.5`}>
+            {shown.map(c => {
+              const ct = totals(c);
+              return (
+                <button key={c.id} onClick={() => setOpenId(c.id)} className={`${plain.row} cursor-pointer`}>
+                  <span className="min-w-0">
+                    <span className="block truncate">{c.crop}</span>
+                    <span className={`block truncate ${plain.sub}`}>{[c.season, c.field].filter(Boolean).join(" · ")}</span>
+                  </span>
+                  <span className="text-right flex-shrink-0 text-[13px] text-ink/55">
+                    <span className="block">
+                      {isBn ? "Mfasoɔ" : "Profit"}{" "}
+                      <span className={`num text-[15px] font-medium ${ct.profit >= 0 ? "text-em-700" : "text-ink"}`}>{formatTaka(Math.round(ct.profit)).replace("-", "−")}</span>
+                    </span>
+                    <span className="block mt-0.5">
+                      {isBn ? "Aka" : "Left"} <span className="num font-medium text-ink">{tNum(ct.left)}</span> {c.unit}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
-      <button onClick={() => setSheet("new")} className={plain.btn}>
-        {isBn ? "Nnɔbae foforɔ" : "New crop"}
-      </button>
+        {add(`${plain.btn} lg:hidden!`)}
+      </Split>
 
       {/* Crop details */}
       {crop && t && sheet === "none" ? (
@@ -281,9 +291,9 @@ function CropCostSheet({ crop, isBn, onClose }: { crop: FarmCrop; isBn: boolean;
       depth={2}
       title={isBn ? "Ka" : "Add cost"}
       footer={
-        <button onClick={save} disabled={spent <= 0} className={mainButton}>
+        <MainButton isBn={isBn} onClick={save} need={spent <= 0 && (isBn ? "Sika dodoɔ" : "Amount")}>
           {isBn ? "Kora" : "Save"}
-        </button>
+        </MainButton>
       }
       list={from.list}
       onPickClose={from.close}
@@ -311,6 +321,7 @@ function CropCostSheet({ crop, isBn, onClose }: { crop: FarmCrop; isBn: boolean;
 function HarvestSheet({ crop, isBn, onClose }: { crop: FarmCrop; isBn: boolean; onClose: () => void }) {
   const { addFarmHarvest } = useApp();
   const [qty, setQty] = useState("");
+  const label = `${isBn ? "Dodoɔ" : "How many"} (${crop.unit})`;
   return (
     <PlainSheet
       isBn={isBn}
@@ -318,19 +329,19 @@ function HarvestSheet({ crop, isBn, onClose }: { crop: FarmCrop; isBn: boolean; 
       depth={2}
       title={isBn ? "Twaeɛ" : "Add harvest"}
       footer={
-        <button
+        <MainButton
+          isBn={isBn}
           onClick={() => {
             addFarmHarvest(crop.id, Number(qty) || 0);
             onClose();
           }}
-          disabled={!(Number(qty) > 0)}
-          className={mainButton}
+          need={!(Number(qty) > 0) && { say: isBn ? "Kyerɛw dodoɔ" : "Enter how many", at: label }}
         >
           {isBn ? "Kora" : "Save"}
-        </button>
+        </MainButton>
       }
     >
-      <HeroField label={`${isBn ? "Dodoɔ" : "How many"} (${crop.unit})`} value={qty} onChange={setQty} unit="" decimals={1} autoFocus />
+      <HeroField label={label} value={qty} onChange={setQty} unit="" decimals={1} autoFocus />
     </PlainSheet>
   );
 }
@@ -360,9 +371,9 @@ function NewCropSheet({ isBn, onClose, onSaved }: { isBn: boolean; onClose: () =
       onClose={onClose}
       title={isBn ? "Nnɔbae foforɔ" : "New crop"}
       footer={
-        <button onClick={save} disabled={!name} className={mainButton}>
+        <MainButton isBn={isBn} onClick={save} need={!name && { say: isBn ? "Paw nnɔbae" : "Choose a crop" }}>
           {isBn ? "Kora" : "Save crop"}
-        </button>
+        </MainButton>
       }
       list={
         picking
@@ -425,11 +436,16 @@ function SellHarvestSheet({ crop, left, costPerUnit, isBn, onClose }: { crop: Fa
   const price = sold > 0 && total > 0 ? Math.round((total / sold) * 100) / 100 : 0;
   const cost = Math.round(costPerUnit * 100) / 100;
   const gain = Math.round((price - cost) * 100) / 100;
-  // Nothing is sold that was not harvested
-  const ready = sold > 0 && sold <= left && total > 0 && (method !== "due" || !!buyer.trim());
+  const many = `${isBn ? "Dodoɔ" : "How many"} ${crop.unit}`;
+  const need: Need =
+    total <= 0 ? (isBn ? "Sika nyinaa" : "Total")
+    : sold <= 0 ? { say: isBn ? "Kyerɛw dodoɔ" : "Enter how many", at: many }
+    // Nothing is sold that was not harvested
+    : sold > left ? { say: isBn ? `Aka ${tNum(left)}` : `Only ${tNum(left)} left`, at: many }
+    : method === "due" && !buyer.trim() && (isBn ? "Otɔfoɔ" : "Buyer");
 
   const save = () => {
-    if (!ready || !phoneFits(phone, isBn, true)) return;
+    if (need || !phoneFits(phone, isBn, true)) return;
     sellFarmHarvest(crop.id, { qty: sold, amount: total, buyer: buyer.trim() || undefined, buyerPhone: phone.trim() || undefined, paymentMethod: method });
     onClose();
   };
@@ -446,10 +462,10 @@ function SellHarvestSheet({ crop, left, costPerUnit, isBn, onClose }: { crop: Fa
       depth={2}
       title={isBn ? `Tɔn ${crop.crop}` : `Sell ${crop.crop.toLowerCase()}`}
       footer={
-        <button onClick={save} disabled={!ready} className={mainButton}>
+        <MainButton isBn={isBn} onClick={save} need={need}>
           {isBn ? "Kora" : "Save sale"}
           {total > 0 ? ` · ${formatTaka(total)}` : ""}
-        </button>
+        </MainButton>
       }
     >
       <HeroField label={isBn ? "Sika nyinaa" : "Total"} value={amount} onChange={setAmount} autoFocus={canType()} className="mb-3" />
@@ -471,7 +487,7 @@ function SellHarvestSheet({ crop, left, costPerUnit, isBn, onClose }: { crop: Fa
           <label className="inline-flex items-baseline gap-1 cursor-text">
             {isBn ? "Tɔn" : "Selling"}
             <span className="border-b border-nv-300 focus-within:border-em-700">
-              <AmountInput value={qty} onChange={setQty} unit="" decimals={1} name={`${isBn ? "Dodoɔ" : "How many"} ${crop.unit}`} />
+              <AmountInput value={qty} onChange={setQty} unit="" decimals={1} name={many} />
             </span>
             {crop.unit}
           </label>

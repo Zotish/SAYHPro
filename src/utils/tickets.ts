@@ -14,7 +14,7 @@ async function printRows(rows: PaperRow[]) {
   await printPages([page], WIDTH_MM, Math.ceil((page.height / page.width) * WIDTH_MM));
 }
 
-const stamp = (iso: string | number) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const stamp = (iso: string | number) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 /** What the kitchen has to make. No prices: those are nobody's business there. */
 export const printKitchenTicket = (t: KitchenTicket) =>

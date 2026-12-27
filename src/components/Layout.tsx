@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import {
-  LayoutDashboard, Package, Boxes, Users, Truck,
+  LayoutDashboard, Box, Boxes, Users, Truck, Building2, ShoppingBag, FileText,
   CreditCard, Receipt, Wallet, UserCheck, BarChart2, Bell, MapPin, Settings,
   Search, Globe, LogOut, Menu, ArrowLeft,
   Plus, ChevronDown, Clock, Calculator, Sliders, Target,
@@ -8,18 +8,19 @@ import {
 } from "lucide-react";
 import { useApp, businessKindOf } from "../context/AppContext";
 import { useWhen } from "../context/useWhen";
-import { BOTTOM_NAV, MORE } from "./bottomNav";
+import { BOTTOM_NAV, MORE, navWord } from "./bottomNav";
 import GlobalSearchModal from "./GlobalSearchModal";
 import MobileMoreSheet from "./MobileMoreSheet";
+import { PageHead, PageName } from "./PlainPage";
 import { getSession } from "../utils/auth";
 import { shopsFor } from "../utils/shops";
 import { mayOpen } from "../utils/rights";
 
 type Screen = string;
 
-/** Short titles for the phone app bar (back arrow + title) that Layout
- *  shows above every screen below `lg`. */
-const MOBILE_TITLES: Record<string, { en: string; bn: string }> = {
+/** The name of every page: in the phone's title bar, and on a computer above the page. */
+const PAGE_NAMES: Record<string, { en: string; bn: string }> = {
+  dashboard: { en: "Dashboard", bn: "Dwumadibea" },
   pos: { en: "New Sale", bn: "Tɔn Foforɔ" },
   sales: { en: "New Sale", bn: "Tɔn Foforɔ" },
   restaurant: { en: "Restaurant", bn: "Adidibea" },
@@ -57,6 +58,17 @@ const MOBILE_TITLES: Record<string, { en: string; bn: string }> = {
   shops: { en: "Shops", bn: "Dukan ahodoɔ" },
   invoice: { en: "Invoice & Receipt", bn: "Krataa & Rasiid" },
 };
+
+/** A computer's side menu: what is opened every day (the same as on the phone's Home and in its bottom menu), then the rest by what it is for. */
+const DAILY = ["dashboard", "inventory", "dues", "customers", "purchases", "suppliers", "expenses", "cash", "reports"];
+const MENU_GROUPS = [
+  { id: "services", label: "Services", labelBn: "Adwuma", pages: ["restaurant", "jobs", "farm", "messages", "marketing", "delivery", "reselling"] },
+  { id: "advice", label: "Advice", labelBn: "Afotu", pages: ["advisory", "priceshock", "stockvelocity", "volumesimulator", "targetprofit", "analytics", "alerts"] },
+  { id: "office", label: "Office", labelBn: "Ɔfese", pages: ["employees", "fintech", "tax", "shops", "notifications"] },
+];
+/** Pages that are a part of another one in the menu. */
+const MENU_LINE: Record<string, string> = { products: "inventory", addproduct: "inventory", customerdetail: "dues", profitloss: "reports" };
+const groupOf = (page: string) => MENU_GROUPS.find(g => g.pages.includes(page))?.id;
 
 /** Full-height screens that draw their own top bar on a phone. */
 const SCREENS_WITH_OWN_MOBILE_BAR = ["messages", "pos", "sales", "dashboard"];
@@ -101,12 +113,14 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
   const profileRef = useRef<HTMLDivElement>(null);
 
   const isBn = lang === "bn";
+  const atSell = currentScreen === "pos" || currentScreen === "sales";
+  const pageName = PAGE_NAMES[currentScreen]?.[lang] ?? "";
   const when = useWhen(isBn);
   const unreadNotifs = notifications.filter(n => !n.read);
   const lowStockCount = products.filter(p => p.status === "low-stock" || p.status === "out-of-stock").length;
   const dueCustomersCount = customers.filter(c => c.due > 0).length;
 
-  const today = new Date().toLocaleDateString(isBn ? "bn-BD" : "en-US", {
+  const today = new Date().toLocaleDateString("en-US", {
     weekday: "short",
     year: "numeric",
     month: "short",
@@ -129,36 +143,77 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
 
   const navItems = [
     { id: "dashboard", icon: LayoutDashboard, label: "Dashboard", labelBn: "Dwumadibea" },
+    { id: "inventory", icon: Boxes, label: "Stock", labelBn: "Akorae (Stock)", badge: lowStockCount > 0 ? lowStockCount : undefined },
+    { id: "dues", icon: CreditCard, label: "Customer Dues", labelBn: "Aka / Bosea (Dues)", badge: dueCustomersCount > 0 ? dueCustomersCount : undefined },
+    { id: "customers", icon: Users, label: "Customers", labelBn: "Atɔfoɔ (Customers)" },
+    { id: "purchases", icon: ShoppingBag, label: "Purchases", labelBn: "Nnoɔma a Wɔatɔ" },
+    { id: "suppliers", icon: Building2, label: "Suppliers", labelBn: "Agorɔfoɔ (Suppliers)" },
+    { id: "expenses", icon: Receipt, label: "Expenses", labelBn: "Ka a Wɔabɔ (Expenses)" },
+    { id: "cash", icon: Wallet, label: "Money", labelBn: "Sika" },
+    { id: "reports", icon: FileText, label: "Reports", labelBn: "Amanneɛbɔ" },
     { id: "restaurant", icon: UtensilsCrossed, label: "Restaurant", labelBn: "Adidibea" },
     { id: "jobs", icon: Scissors, label: "Job Orders", labelBn: "Adwuma" },
     { id: "farm", icon: Sprout, label: "Farm", labelBn: "Afuo" },
-    { id: "messages", icon: MessageCircle, label: "Messages", labelBn: "Nkitahodie & Nkɔmbɔ", badge: ownShop ? undefined : 3, badgeColor: "bg-em-600" },
+    { id: "messages", icon: MessageCircle, label: "Messages", labelBn: "Nkitahodie & Nkɔmbɔ", badge: ownShop ? undefined : 3 },
     { id: "marketing", icon: MessageSquare, label: "Marketing", labelBn: "Dawubɔ" },
     { id: "delivery", icon: Truck, label: "Delivery Hub", labelBn: "Kɔmafoɔ Hub" },
-    { id: "fintech", icon: Landmark, label: "Banking & Loans", labelBn: "Sikakorabea & Bosea" },
     { id: "reselling", icon: Store, label: "Reselling", labelBn: "Tɔ Na Tɔn" },
-    { id: "alerts", icon: ShieldAlert, label: "Business Alerts", labelBn: "Kɔkɔbɔ" },
-    { id: "inventory", icon: Boxes, label: "Stock", labelBn: "Akorae (Stock)", badge: lowStockCount > 0 ? lowStockCount : undefined, badgeColor: "bg-em-600" },
-    { id: "customers", icon: Users, label: "Customers", labelBn: "Atɔfoɔ (Customers)", badge: customers.length },
-    { id: "dues", icon: CreditCard, label: "Customer Dues", labelBn: "Aka / Bosea (Dues)", badge: dueCustomersCount > 0 ? dueCustomersCount : undefined, badgeColor: "bg-em-600" },
-    { id: "expenses", icon: Receipt, label: "Expenses", labelBn: "Ka a Wɔabɔ (Expenses)" },
-    { id: "cash", icon: Wallet, label: "Money", labelBn: "Sika" },
-    { id: "purchases", icon: Truck, label: "Purchases", labelBn: "Nnoɔma a Wɔatɔ" },
-    { id: "suppliers", icon: Users, label: "Suppliers", labelBn: "Agorɔfoɔ (Suppliers)" },
-    { id: "employees", icon: UserCheck, label: "Employees", labelBn: "Adwumayɛfoɔ (Staff)" },
-    { id: "stockvelocity", icon: Clock, label: "Stock Movement Rates", labelBn: "Nnoɔma Kɔ Ntɛm" },
-    { id: "advisory", icon: Package, label: "Restock Advisory", labelBn: "Deɛ Ɛsɛ Sɛ Wotɔ" },
+    { id: "advisory", icon: Box, label: "Restock Advisory", labelBn: "Deɛ Ɛsɛ Sɛ Wotɔ" },
     { id: "priceshock", icon: Calculator, label: "Price Advisory", labelBn: "Tɔn Boɔ Afotu" },
+    { id: "stockvelocity", icon: Clock, label: "Stock Movement Rates", labelBn: "Nnoɔma Kɔ Ntɛm" },
     { id: "volumesimulator", icon: Sliders, label: "Volume Predictor", labelBn: "Dodow Nhwehwɛmu" },
     { id: "targetprofit", icon: Target, label: "Performance Comparison", labelBn: "Dwumadie Ntoto" },
     { id: "analytics", icon: BarChart2, label: "Business Analytics", labelBn: "Nhwehwɛmu (Analytics)" },
-    { id: "reports", icon: BarChart2, label: "Reports", labelBn: "Amanneɛbɔ" },
+    { id: "alerts", icon: ShieldAlert, label: "Business Alerts", labelBn: "Kɔkɔbɔ" },
+    { id: "employees", icon: UserCheck, label: "Employees", labelBn: "Adwumayɛfoɔ (Staff)" },
+    { id: "fintech", icon: Landmark, label: "Banking & Loans", labelBn: "Sikakorabea & Bosea" },
     { id: "tax", icon: Percent, label: "Tax & VAT", labelBn: "GRA Tax & VAT" },
-    { id: "notifications", icon: Bell, label: "Notifications", labelBn: "Nkaebɔ (Alerts)", badge: unreadNotifs.length > 0 ? unreadNotifs.length : undefined, badgeColor: "bg-em-600" },
     // Only for an owner with more than one
     ...(isOwner && shopsFor(getSession()).length > 1 ? [{ id: "shops", icon: MapPin, label: "Shops", labelBn: "Dukan ahodoɔ" }] : []),
+    { id: "notifications", icon: Bell, label: "Notifications", labelBn: "Nkaebɔ (Alerts)", badge: unreadNotifs.length > 0 ? unreadNotifs.length : undefined },
     { id: "settings", icon: Settings, label: "Settings", labelBn: "Nhyehyɛeɛ (Settings)" },
-  ];
+  ].filter(item => !bizSlotHidden.includes(item.id) && opens(item.id));
+
+  const atPage = MENU_LINE[currentScreen] ?? currentScreen;
+  // One group is open at a time. A page that is opened opens its own
+  const [openGroup, setOpenGroup] = useState(groupOf(atPage));
+  const [seenPage, setSeenPage] = useState(atPage);
+  if (seenPage !== atPage) {
+    setSeenPage(atPage);
+    setOpenGroup(groupOf(atPage) ?? openGroup);
+  }
+  // On a low screen the menu scrolls: the page that is open, and a group just opened, are brought into view
+  const menuRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    menuRef.current?.querySelector("[data-open-group]")?.scrollIntoView({ block: "nearest" });
+    menuRef.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
+  }, [atPage, openGroup]);
+
+  const menuLines = (pages: string[]) =>
+    pages
+      .flatMap(id => navItems.filter(item => item.id === id))
+      .map(item => {
+        const here = atPage === item.id;
+        return (
+          <button
+            key={item.id}
+            onClick={() => {
+              setScreen(item.id);
+              setSidebarOpen(false);
+            }}
+            aria-current={here ? "page" : undefined}
+            className={`w-full h-[34px] flex items-center gap-3 px-3 rounded-lg text-sm transition-colors group text-left cursor-pointer ${
+              here ? "bg-nv-100 text-ink font-medium" : "text-ink/65 hover:text-ink hover:bg-nv-50"
+            }`}
+          >
+            <item.icon size={17} strokeWidth={1.8} className={`flex-shrink-0 ${here ? "text-ink" : "text-ink/55 group-hover:text-ink"}`} />
+            <span className="flex-1 truncate">{isBn ? item.labelBn : item.label}</span>
+            {item.badge !== undefined && (
+              <span className="num min-w-5 h-5 px-1.5 rounded-md bg-em-700 text-white text-[11px] font-medium flex items-center justify-center">{tNum(item.badge)}</span>
+            )}
+          </button>
+        );
+      });
 
   return (
     <div className="flex h-screen overflow-hidden bg-nv-50 select-none">
@@ -188,7 +243,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
         {/* Shop */}
         <div className="px-3 pt-3">
           <div className="flex items-center gap-2.5 p-2.5 rounded-xl bg-nv-50 border border-nv-200">
-            <div className="w-8 h-8 rounded-lg bg-em-600 flex items-center justify-center flex-shrink-0 text-white text-xs font-bold shadow-xs">
+            <div className="w-8 h-8 rounded-lg bg-em-700 flex items-center justify-center flex-shrink-0 text-white text-xs font-bold">
               {settings.shopName.slice(0, 2).toUpperCase()}
             </div>
             <div className="flex-1 min-w-0">
@@ -205,7 +260,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
               setScreen("pos");
               setSidebarOpen(false);
             }}
-            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-em-600 hover:bg-em-700 text-white font-semibold text-sm transition-colors shadow-xs cursor-pointer"
+            className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-em-700 hover:bg-em-800 text-white font-medium text-sm transition-colors cursor-pointer"
           >
             <Plus size={17} />
             <span>{isBn ? "Tɔn Foforɔ" : "New Sale"}</span>
@@ -213,58 +268,39 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
         </div>}
 
         {/* Nav Links */}
-        <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-0.5 mt-1 scrollbar-none">
-          {navItems.filter(item => item.id !== bizSlotHidden[0] && item.id !== bizSlotHidden[1] && opens(item.id)).map(item => {
-            const isActive =
-              currentScreen === item.id ||
-              (item.id === "inventory" && (currentScreen === "products" || currentScreen === "addproduct")) ||
-              (item.id === "dues" && currentScreen === "customerdetail") ||
-              (item.id === "reports" && currentScreen === "profitloss") ||
-              (item.id === "pos" && currentScreen === "invoice");
-
+        <nav ref={menuRef} className="flex-1 overflow-y-auto px-3 py-3 mt-1 scrollbar-none">
+          {menuLines(DAILY)}
+          {MENU_GROUPS.map(g => {
+            const inIt = g.pages.filter(id => navItems.some(item => item.id === id));
+            // A group of one is no group
+            if (inIt.length < 2) return menuLines(inIt);
+            const open = openGroup === g.id;
             return (
-              <button
-                key={item.id}
-                onClick={() => {
-                  setScreen(item.id);
-                  setSidebarOpen(false);
-                }}
-                className={`
-                  w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm transition-colors group text-left cursor-pointer
-                  ${isActive
-                    ? "bg-nv-100 text-ink font-semibold"
-                    : "text-ink/65 hover:text-ink hover:bg-nv-50"
-                  }
-                `}
-              >
-                <item.icon size={17} className={`flex-shrink-0 group-hover:text-em-600 ${isActive ? "text-ink" : "text-ink/55"}`} />
-                <span className="flex-1 truncate">{isBn ? item.labelBn : item.label}</span>
-                {item.badge !== undefined && (
-                  <span
-                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                      item.badgeColor
-                        ? `${item.badgeColor} text-white`
-                        : "bg-em-100 text-em-800"
-                    }`}
-                  >
-                    {tNum(item.badge)}
-                  </span>
-                )}
-              </button>
+              <div key={g.id} data-open-group={open || undefined}>
+                <button
+                  onClick={() => setOpenGroup(open ? undefined : g.id)}
+                  aria-expanded={open}
+                  className="w-full h-[34px] flex items-center gap-3 px-3 rounded-lg text-sm text-ink/65 hover:text-ink hover:bg-nv-50 text-left cursor-pointer"
+                >
+                  <span className="flex-1 truncate">{isBn ? g.labelBn : g.label}</span>
+                  <ChevronDown size={16} strokeWidth={1.8} className={`flex-shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+                </button>
+                {open ? menuLines(inIt) : null}
+              </div>
             );
           })}
-
+          {menuLines(["settings"])}
         </nav>
 
         {/* Sidebar Footer User */}
         <div className="p-3 border-t border-nv-200 bg-nv-50/75">
           <div className="flex items-center gap-2.5 px-2 py-1.5">
-            <div className="w-8 h-8 rounded-full bg-em-600 flex items-center justify-center flex-shrink-0 text-white font-bold text-xs shadow-xs">
+            <div className="w-8 h-8 rounded-full bg-em-700 flex items-center justify-center flex-shrink-0 text-white font-bold text-xs">
               {userName.slice(0, 1)}
             </div>
             <div className="flex-1 min-w-0">
               <div className="text-ink text-xs font-semibold truncate">{userName}</div>
-              <div className="text-ink/55 text-[10px]">{isOwner ? "Owner / Admin" : isBn ? "Adwumayɛfoɔ" : "Staff"}</div>
+              <div className="text-ink/55 text-[11px]">{isOwner ? "Owner / Admin" : isBn ? "Adwumayɛfoɔ" : "Staff"}</div>
             </div>
             <button
               onClick={() => (settings.staffLogin ? lock() : onLogout?.())}
@@ -292,20 +328,21 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
           >
             <Search size={15} className="text-ink flex-shrink-0" />
             <span className="flex-1 truncate">{isBn ? "Hwehwɛ nnoɔma anaa atɔfoɔ..." : "Search anything..."}</span>
-            <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono bg-white border border-nv-200 text-ink rounded">
+            <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[11px] font-mono bg-white border border-nv-200 text-ink rounded">
               ⌘K
             </kbd>
           </button>
 
-          <div className="flex-1" />
+          {/* On a small laptop the search needs this room itself */}
+          <div className="flex-1 hidden xl:block" />
 
           {/* Date Indicator (Tablet/Desktop) */}
-          <span className="text-xs font-medium text-ink hidden md:block">{today}</span>
+          <span className="text-xs font-medium text-ink whitespace-nowrap hidden md:block">{today}</span>
 
           {/* Language Switcher */}
           <button
             onClick={() => setLang(isBn ? "en" : "bn")}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-nv-200 text-xs font-medium text-ink hover:bg-nv-50 hover:text-ink bg-white transition-colors"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-nv-200 text-xs font-medium text-ink hover:bg-nv-50 hover:text-ink bg-white whitespace-nowrap transition-colors"
           >
             <Globe size={14} className="text-ink" />
             <span>{isBn ? "English" : "Twi (Akan)"}</span>
@@ -319,7 +356,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
           >
             <MessageCircle size={18} />
             {!ownShop && (
-              <span className="absolute -top-1 -right-1 w-4 h-4 bg-em-600 text-white text-[10px] font-bold rounded-full flex items-center justify-center shadow-sm">
+              <span className="absolute -top-1 -right-1 w-4 h-4 bg-em-700 text-white text-[10px] font-bold rounded-full flex items-center justify-center shadow-sm">
                 {tNum(3)}
               </span>
             )}
@@ -334,7 +371,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
             >
               <Bell size={18} />
               {unreadNotifs.length > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 bg-em-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center shadow-sm">
+                <span className="absolute -top-1 -right-1 w-4 h-4 bg-em-700 text-white text-[10px] font-bold rounded-full flex items-center justify-center shadow-sm">
                   {tNum(unreadNotifs.length)}
                 </span>
               )}
@@ -372,7 +409,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
                         <span className={`text-xs font-semibold ${!n.read ? "text-ink" : "text-ink"}`}>
                           {isBn ? n.titleBn : n.title}
                         </span>
-                        <span className="text-[10px] text-ink flex-shrink-0">{when.row(n)}</span>
+                        <span className="text-[11px] text-ink flex-shrink-0">{when.row(n)}</span>
                       </div>
                       <p className="text-xs text-ink mt-0.5 line-clamp-2">{isBn ? n.bodyBn : n.body}</p>
                     </div>
@@ -403,10 +440,10 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
               onClick={() => setProfileOpen(!profileOpen)}
               className="flex items-center gap-2 p-1 rounded-xl hover:bg-nv-100 transition-fast"
             >
-              <div className="w-8 h-8 rounded-full bg-em-600 flex items-center justify-center text-white text-xs font-bold shadow-xs">
+              <div className="w-8 h-8 rounded-full bg-em-700 flex items-center justify-center text-white text-xs font-bold">
                 {userName.slice(0, 1)}
               </div>
-              <span className="text-xs font-semibold text-ink hidden sm:inline">{userName}</span>
+              <span className="text-xs font-semibold text-ink whitespace-nowrap hidden sm:inline">{userName}</span>
               <ChevronDown size={14} className="text-ink hidden sm:inline" />
             </button>
 
@@ -477,7 +514,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
               <ArrowLeft size={20} />
             </button>
             <h1 className="flex-1 min-w-0 truncate font-display font-bold text-[15px] text-ink">
-              {MOBILE_TITLES[currentScreen] ? (isBn ? MOBILE_TITLES[currentScreen].bn : MOBILE_TITLES[currentScreen].en) : ""}
+              {pageName}
             </h1>
             {/* Screens can place their own icon buttons here (e.g. Reports: print, download) */}
             <div id="mobile-bar-actions" className="flex items-center flex-shrink-0" />
@@ -487,18 +524,30 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
         {/* Content Area */}
         <main
           className={`flex-1 ${
-            currentScreen === "messages" || currentScreen === "pos" || currentScreen === "sales"
+            currentScreen === "messages" || atSell
               ? "overflow-hidden flex flex-col h-full"
               : "overflow-y-auto"
           } bg-nv-50 ${
             currentScreen === "messages"
               ? "pb-0"
-              : currentScreen === "pos" || currentScreen === "sales"
+              : atSell
               ? "pb-[calc(4rem+env(safe-area-inset-bottom,0px))] lg:pb-0"
               : "pb-20 lg:pb-0"
           }`}
         >
-          {children}
+          <PageName value={pageName}>
+            {/* Sell fills the screen by itself: its name stands above it */}
+            {atSell ? (
+              <>
+                <div className="hidden lg:block px-6 -mb-3 [&>*]:bg-transparent">
+                  <PageHead />
+                </div>
+                <div className="flex-1 min-h-0 lg:[&>*]:h-full!">{children}</div>
+              </>
+            ) : (
+              children
+            )}
+          </PageName>
         </main>
       </div>
 
@@ -526,7 +575,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
                   }`}
                 >
                   <item.icon size={20} strokeWidth={isActive ? 2.5 : 1.75} />
-                  <span className={`text-[10px] leading-tight text-center ${isActive ? "font-extrabold text-em-700" : "font-semibold"}`}>
+                  <span className={`${navWord} ${isActive ? "font-semibold text-em-700" : "font-medium"}`}>
                     {isBn ? item.labelBn : item.label}
                   </span>
                 </button>
@@ -541,7 +590,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
               }`}
             >
               <Menu size={20} strokeWidth={mobileMoreOpen ? 2.5 : 1.75} />
-              <span className={`text-[10px] leading-tight text-center ${mobileMoreOpen ? "font-extrabold text-em-700" : "font-semibold"}`}>
+              <span className={`${navWord} ${mobileMoreOpen ? "font-semibold text-em-700" : "font-medium"}`}>
                 {isBn ? MORE.labelBn : MORE.label}
               </span>
             </button>

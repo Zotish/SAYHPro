@@ -4,7 +4,7 @@ import { useApp } from "../context/AppContext";
 import { newId } from "../utils/ids";
 import { COLUMNS, SAMPLE_CSV, guessColumns, hasHeading, planImport, readTable, type Column, type FileProblem, type Mapping, type RowProblem, type Table } from "../utils/itemImport";
 import { downloadBlob } from "../utils/pdf";
-import PlainSheet, { Hero, Row, greenLink, mainButton } from "./SheetKit";
+import PlainSheet, { Hero, MainButton, Row, greenLink, mainButton } from "./SheetKit";
 
 const FILE_PROBLEM: Record<FileProblem, { en: string; bn: string }> = {
   "old-excel": { en: "This is an old Excel file. Save it as .xlsx or CSV first.", bn: "Eyi yɛ Excel dada. Di kan kora no sɛ .xlsx anaa CSV." },
@@ -104,9 +104,9 @@ export default function ImportItemsSheet({ isBn, onClose }: { isBn: boolean; onC
         onBack={() => setPage("plan")}
         title={isBn ? "Emu nkyekyɛmu" : "Columns"}
         footer={
-          <button type="button" onClick={() => setPage("plan")} disabled={map.name === undefined} className={mainButton}>
+          <MainButton isBn={isBn} onClick={() => setPage("plan")} need={map.name === undefined && COLUMNS.find(c => c.id === "name")![isBn ? "labelBn" : "label"]}>
             {isBn ? "Ɛyɛ" : "Done"}
-          </button>
+          </MainButton>
         }
         list={
           picking

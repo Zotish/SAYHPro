@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, Undo2, X } from "lucide-react";
+import { KEYBOARD } from "../utils/typeOver";
 
 export type ToastType = "success" | "error" | "warning" | "info";
 
@@ -36,14 +37,16 @@ export function clearToast() {
 const oneLine = ({ type, title, message }: Toast, isBn: boolean) =>
   (type === "warning" && !isBn && message && /\d/.test(message) ? message : title).replace(/[!.]+$/, "");
 
-/** The popup, bar or button a toast standing `up` pixels from the bottom would cover, if any. */
-function inTheWay(pill: HTMLElement, floor: number, up: number) {
+/** The popup, bar or button a toast standing `up` pixels from the bottom would cover, if any. With a keyboard open it may cover the popup, not the line being typed in. */
+function inTheWay(pill: HTMLElement, floor: number, up: number, typing: boolean) {
   const middle = window.innerWidth / 2;
   const side = pill.offsetWidth / 2 - 20;
   for (const x of [middle - side, middle, middle + side]) {
     for (let y = floor - up; y >= floor - up - pill.offsetHeight; y -= pill.offsetHeight / 4) {
       const under = document.elementsFromPoint(x, y).find(el => !pill.contains(el));
-      const popup = under?.closest('[role="dialog"]');
+      const line = typing && under?.closest("label:focus-within, input:focus, textarea:focus");
+      if (line) return line;
+      const popup = !typing && under?.closest('[role="dialog"]');
       // Over a popup that leaves room for it; on a taller one, over the buttons at its foot
       if (popup && popup.getBoundingClientRect().top > pill.offsetHeight + 24) return popup;
       // A total above the buttons is part of the foot
@@ -69,11 +72,21 @@ function Pill({ item, isBn, onGone }: { item: Toast; isBn: boolean; onGone: () =
       const row = el.parentElement!;
       const floor = row.getBoundingClientRect().bottom;
       const rest = parseFloat(getComputedStyle(row).paddingBottom);
-      let up = rest;
-      for (let i = 0; i < 4; i++) {
-        const block = inTheWay(el, floor, up);
-        if (!block) break;
-        up = floor - block.getBoundingClientRect().top + (block.tagName === "NAV" ? 8 : 12);
+      const clear = (from: number, typing = false) => {
+        let up = from;
+        for (let i = 0; i < 4; i++) {
+          const block = inTheWay(el, floor, up, typing);
+          if (!block) break;
+          up = floor - block.getBoundingClientRect().top + (block.tagName === "NAV" ? 8 : 12);
+        }
+        return up;
+      };
+      let up = clear(rest);
+      // A keyboard covers the foot of the page, or slides its top out of sight
+      const view = window.visualViewport;
+      if (view && floor - view.height > KEYBOARD) {
+        const end = view.offsetTop + view.height;
+        if (floor - up > end || floor - up - el.offsetHeight < view.offsetTop) up = clear(floor - end + 12, true);
       }
       setPlace(was => (was.up === up - rest ? was : { up: up - rest, glide }));
     };

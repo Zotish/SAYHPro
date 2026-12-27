@@ -89,7 +89,7 @@ export default function StaffSales({ isBn, setScreen, choice, onChoice }: StaffS
                 </span>
               </span>
               <span className="text-right flex-shrink-0">
-                <span className={`block num ${marks.get(s.id) === "all" ? "text-ink/45" : ""}`}>{formatTaka(s.grandTotal)}</span>
+                <span className={`block num ${marks.get(s.id) === "all" ? "text-ink/55" : ""}`}>{formatTaka(s.grandTotal)}</span>
                 {isReturn(s) || marks.has(s.id) ? <span className="block text-[13px] text-ink/55">{returnWord(marks.get(s.id), isBn)}</span> : null}
               </span>
             </button>

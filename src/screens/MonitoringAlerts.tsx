@@ -4,7 +4,7 @@ import { useApp, cleanProductName, MonitoringRule } from "../context/AppContext"
 import { useKept } from "../context/Trail";
 import { useBuyAdvice } from "../context/useBuyAdvice";
 import PlainPage, { Figure, ListRow, Thumb, UTabs, counted, plain } from "../components/PlainPage";
-import PlainSheet, { Ends, HeroField, Words, canType, mainButton } from "../components/SheetKit";
+import PlainSheet, { Ends, HeroField, MainButton, Words, canType } from "../components/SheetKit";
 import { initialsOf } from "../utils/avatar";
 import { inRange, recordTime, startOfDay, monthRange, summarizeNonOperationalExpenses } from "../utils/erpCalculations";
 
@@ -143,7 +143,7 @@ export default function MonitoringAlerts({ lang, setScreen }: MonitoringAlertsPr
   );
 
   return (
-    <PlainPage wide>
+    <PlainPage>
       <UTabs
         fit
         items={[
@@ -167,7 +167,7 @@ export default function MonitoringAlerts({ lang, setScreen }: MonitoringAlertsPr
               {onCount === 0 ? <div className={plain.sub}>{isBn ? "Nhwehwɛmu nyinaa adum" : "All checks are switched off"}</div> : null}
             </div>
           )}
-          <div className="flex flex-col gap-5 empty:hidden lg:grid lg:grid-cols-2 lg:gap-x-10 lg:items-start">
+          <div className="flex flex-col gap-5 empty:hidden lg:grid lg:grid-cols-2 xl:grid-cols-3 lg:gap-x-10 lg:items-start">
             {lowStock.length > 0 &&
               section(
                 isBn ? CHECKS.low_stock.bn : CHECKS.low_stock.en,
@@ -241,7 +241,7 @@ export default function MonitoringAlerts({ lang, setScreen }: MonitoringAlertsPr
           </div>
         </>
       ) : (
-        <div className="-mt-5">
+        <div className="-mt-5 lg:grid lg:grid-cols-2 lg:gap-x-10 lg:items-start">
           {rules.map(rule => (
             <div key={rule.id} className="border-b border-nv-100">
               <button
@@ -275,9 +275,9 @@ export default function MonitoringAlerts({ lang, setScreen }: MonitoringAlertsPr
           onClose={() => setShowLimit(false)}
           title={isBn ? "Aka botae" : "Debt limit"}
           footer={
-            <button onClick={saveLimit} disabled={!(tempNum > 0)} className={mainButton}>
+            <MainButton isBn={isBn} onClick={saveLimit} need={!(tempNum > 0) && (isBn ? "Sika dodoɔ" : "Amount")}>
               {isBn ? "Kora" : "Save limit"}
-            </button>
+            </MainButton>
           }
         >
           <HeroField label={isBn ? "Sika dodoɔ" : "Amount"} value={tempLimit} onChange={setTempLimit} decimals={0} autoFocus={canType()} />

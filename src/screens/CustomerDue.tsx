@@ -1,13 +1,14 @@
-import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import { useState } from "react";
 import { Search, Check, X, UserPlus } from "lucide-react";
 import { useApp, Customer } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import { useWhen } from "../context/useWhen";
 import ContactRow from "../components/ContactRow";
 import { isPhoneNumber } from "../utils/auth";
-import PlainPage, { BarRow, plain } from "../components/PlainPage";
-import PlainSheet, { Field, Hero, Part, Row, Stack, canType, greenLink, mainButton, rawAmount } from "../components/SheetKit";
+import usePageSearch from "../components/PageSearch";
+import PlainPage, { BarRow, Split, plain } from "../components/PlainPage";
+import PlainSheet, { Field, Hero, MainButton, Part, Row, Stack, canType, greenLink, rawAmount, type Need } from "../components/SheetKit";
+import TitleBar from "../components/TitleBar";
 import useAccountPick from "../components/useAccountPick";
 import { initialsOf } from "../utils/avatar";
 import { dayWithoutYear } from "../utils/erpCalculations";
@@ -30,11 +31,7 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
   const isBn = lang === "bn";
 
   const [search, setSearch] = useKept("dues.search", "");
-  const [searching, setSearching] = useState(!!search);
   const [showAll, setShowAll] = useKept("dues.all", false);
-  // The phone app bar's slot for this page's own icon
-  const [barEl, setBarEl] = useState<HTMLElement | null>(null);
-  useEffect(() => setBarEl(document.getElementById("mobile-bar-actions")), []);
   const [openId, setOpenId] = useKept<number | null>("dues.open", focusId ?? null);
 
   const [showAdd, setShowAdd] = useState(false);
@@ -61,52 +58,55 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
     .sort((x, y) => sinceTime(x) - sinceTime(y))
     .slice(0, 2);
 
-  const searchField = (
-    <div className="relative">
-      <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/40" />
-      <input
-        value={search}
-        onChange={e => setSearch(e.target.value)}
-        type="text"
-        autoFocus={searching && !search}
-        aria-label={isBn ? "Hwehwɛ" : "Search"}
-        placeholder={isBn ? "Hwehwɛ din anaa fon nɔma" : "Search name or phone"}
-        className="w-full h-[46px] pl-10 pr-3 text-[15px] bg-white border border-nv-200 rounded-xl placeholder:text-ink/40 focus:border-ink focus:outline-hidden focus:shadow-none!"
-      />
-    </div>
-  );
+  const { searchIcon, searchBelow, searchField } = usePageSearch({
+    isBn,
+    value: search,
+    onChange: setSearch,
+    placeholder: isBn ? "Hwehwɛ din anaa fon nɔma" : "Search name or phone",
+  });
 
   return (
     <PlainPage
+      bar={searchField}
       footer={
         <button onClick={() => setShowAdd(true)} className={plain.btn}>
           {isBn ? "Kyerɛw ka foforɔ" : "Record a due"}
         </button>
       }
     >
-      {/* Search lives behind the icon in the app bar on phones; it is always there on desktop */}
-      {barEl &&
-        createPortal(
-          <button
-            onClick={() => {
-              setSearching(v => !v);
-              setSearch("");
-            }}
-            aria-label={isBn ? "Hwehwɛ" : "Search"}
-            aria-pressed={searching}
-            className="w-10 h-10 rounded-full flex items-center justify-center text-ink hover:bg-nv-100 active:bg-nv-100 cursor-pointer"
-          >
-            {searching ? <X size={19} /> : <Search size={19} />}
-          </button>,
-          barEl
-        )}
-      {searching ? <div className="lg:hidden">{searchField}</div> : null}
-      <div className="hidden lg:block">{searchField}</div>
+      <TitleBar>{searchIcon}</TitleBar>
+      {searchBelow}
 
       {owing.length === 0 ? (
         <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Obiara mfa wo ka" : "Nobody owes you"}</p>
       ) : (
-        <>
+        <Split
+          after
+          folded={!!q}
+          side={
+            longest.length > 0 ? (
+              <>
+                <div className={plain.section}>{isBn ? "Wɔn a akyɛ" : "Owing longest"}</div>
+                <div className={`${plain.list} -mt-2.5`}>
+                  {longest.map(c => (
+                    <button key={c.id} onClick={() => setOpenId(c.id)} className={`${plain.row} cursor-pointer`}>
+                      <span className="flex items-center gap-3 min-w-0">
+                        <span className={plain.avatar}>{initialsOf(c.name)}</span>
+                        <span className="min-w-0">
+                          <span className="block truncate">{isBn ? c.nameBn : c.name}</span>
+                          <span className={`block ${plain.sub}`}>
+                            {isBn ? "Efi" : "Since"} {c.dueSince}
+                          </span>
+                        </span>
+                      </span>
+                      <span className="num font-medium flex-shrink-0">{formatTaka(c.due)}</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : null
+          }
+        >
           {/* Who owes how much, largest first */}
           <div className="flex flex-col gap-3.5">
             <div className="flex items-baseline justify-between gap-3">
@@ -125,29 +125,7 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
               </button>
             )}
           </div>
-
-          {!q && longest.length > 0 && (
-            <>
-              <div className={plain.section}>{isBn ? "Wɔn a akyɛ" : "Owing longest"}</div>
-              <div className={`${plain.list} -mt-2.5`}>
-                {longest.map(c => (
-                  <button key={c.id} onClick={() => setOpenId(c.id)} className={`${plain.row} cursor-pointer`}>
-                    <span className="flex items-center gap-3 min-w-0">
-                      <span className={plain.avatar}>{initialsOf(c.name)}</span>
-                      <span className="min-w-0">
-                        <span className="block truncate">{isBn ? c.nameBn : c.name}</span>
-                        <span className={`block ${plain.sub}`}>
-                          {isBn ? "Efi" : "Since"} {c.dueSince}
-                        </span>
-                      </span>
-                    </span>
-                    <span className="num font-medium flex-shrink-0">{formatTaka(c.due)}</span>
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-        </>
+        </Split>
       )}
 
       {/* ---------------- One due ---------------- */}
@@ -186,10 +164,13 @@ function NewDueSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void }) 
   const customer = isNew ? undefined : customers.find(c => c.id === pickId);
   const owesNow = customer?.due ?? 0;
   const added = Number(amount) || 0;
-  const canSave = added > 0 && (isNew ? name.trim().length > 1 : !!customer);
+  const need: Need =
+    isNew && name.trim().length < 2 ? (isBn ? "Din" : "Name")
+    : !isNew && !customer ? (isBn ? "Otɔfoɔ" : "Customer")
+    : added <= 0 && { say: isBn ? "Kyerɛw sika dodoɔ" : "Enter amount", at: isBn ? "Ka foforɔ" : "New due" };
 
   const save = () => {
-    if (!canSave) return;
+    if (need) return;
     if (customer) {
       updateCustomer(customer.id, {
         due: customer.due + added,
@@ -220,10 +201,10 @@ function NewDueSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void }) 
       title={picking ? (isBn ? "Paw otɔfoɔ" : "Choose customer") : isBn ? "Ka foforɔ" : "New due"}
       footer={
         picking ? undefined : (
-          <button onClick={save} disabled={!canSave} className={mainButton}>
+          <MainButton isBn={isBn} onClick={save} need={need}>
             {isBn ? "Kora" : "Save"}
             {added > 0 ? ` · ${formatTaka(added)}` : ""}
-          </button>
+          </MainButton>
         )
       }
     >
@@ -413,9 +394,9 @@ function DueSheet({ customer, message, isBn, onClose, onCollect, formatTaka }: D
       onClose={onClose}
       title={isBn ? customer.nameBn : customer.name}
       footer={
-        <button onClick={() => onCollect(pay, into.accountId)} disabled={pay <= 0} className={mainButton}>
+        <MainButton isBn={isBn} onClick={() => onCollect(pay, into.accountId)} need={pay <= 0 && (isBn ? "Sika dodoɔ" : "Amount")}>
           {isBn ? "Gye" : "Collect"} · {formatTaka(pay)}
-        </button>
+        </MainButton>
       }
       list={into.list}
       onPickClose={into.close}

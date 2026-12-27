@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useApp } from "../context/AppContext";
-import PlainSheet, { Field, HeroField, Row, Stepper, canType, greenLink, mainButton } from "./SheetKit";
+import PlainSheet, { Field, HeroField, MainButton, Row, Stepper, canType, greenLink, mainButton } from "./SheetKit";
 
 interface DrawerSheetProps {
   isBn: boolean;
@@ -78,9 +78,9 @@ export default function DrawerSheet({ isBn, onClose }: DrawerSheetProps) {
       onClose={onClose}
       title={isBn ? "Kan sika adaka no" : "Count drawer"}
       footer={
-        <button type="button" onClick={save} disabled={counted === null} className={mainButton}>
+        <MainButton isBn={isBn} onClick={save} need={counted === null && (isBn ? "Sika a wokanee" : "Cash counted")}>
           {isBn ? "Kora" : "Save count"}
-        </button>
+        </MainButton>
       }
     >
       <HeroField

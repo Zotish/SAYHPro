@@ -5,8 +5,8 @@ import { useKept } from "../context/Trail";
 import { useWhen } from "../context/useWhen";
 import { loanBalances } from "../utils/financialStatements";
 import { toast } from "../components/Toast";
-import PlainPage, { UTabs, plain } from "../components/PlainPage";
-import PlainSheet, { Bars, Ends, Field, Hero, HeroField, Question, Row, Steps, Tap, canType, mainButton, rawAmount } from "../components/SheetKit";
+import PlainPage, { Split, UTabs, plain } from "../components/PlainPage";
+import PlainSheet, { Bars, Ends, Field, Hero, HeroField, MainButton, Question, Row, Steps, Tap, canType, mainButton, rawAmount, type Need } from "../components/SheetKit";
 import useAccountPick from "../components/useAccountPick";
 import { toWhatsAppNumber } from "../utils/receiptPdf";
 
@@ -263,150 +263,156 @@ export default function FintechBanking({ lang }: FintechBankingProps) {
         ) : undefined
       }
     >
-      {/* Summary */}
-      <div>
-        <div className={plain.label}>{isBn ? "Sika a ɛbɛba" : "To receive"}</div>
-        <div className={plain.big}>{formatTaka(waiting)}</div>
-      </div>
-      <div className={plain.list}>
-        <div className={plain.row}>
-          <span className="text-ink/55">{isBn ? "Bosea a aka" : "Loan left"}</span>
-          <span className="num font-medium">{formatTaka(Math.round(loanOwed))}</span>
-        </div>
-        <button onClick={() => setTab("paid")} className={`${plain.row} cursor-pointer`}>
-          <span className="text-ink/55">{isBn ? "Link a wɔntuaeɛ" : "Unpaid links"}</span>
-          <span className="flex items-center gap-1 flex-shrink-0">
-            <span className="num font-medium">{tNum(pendingLinks.length)}</span>
-            <ChevronRight size={15} className="text-ink/30" />
-          </span>
-        </button>
-      </div>
-
-      <UTabs
-        items={tabs.map(t => ({
-          id: t.id,
-          label:
-            t.id === "accounts" ? (
-              <>
-                {isBn ? t.bn : t.en} <span className="num">{tNum(bankApplications.length)}</span>
-              </>
-            ) : isBn ? t.bn : t.en,
-        }))}
-        value={tab}
-        onChange={setTab}
-      />
-
-      {/* ACCOUNTS */}
-      {tab === "accounts" &&
-        (bankApplications.length === 0 ? (
-          <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Akawnt biara nni hɔ" : "No accounts yet"}</p>
-        ) : (
-          <div className={plain.list}>
-            {bankApplications.map(a => (
-              <button key={a.id} onClick={() => setOpenAccount(a)} className={`${plain.row} cursor-pointer`}>
-                <span className="min-w-0">
-                  <span className="block truncate">{shortBank(a.bankName)}</span>
-                  <span className={`block truncate ${plain.sub}`}>
-                    {accountTypeText(a.accountType)} · <span className="num">{masked(a.accountNumber)}</span>
-                  </span>
-                </span>
-                <span className={`flex items-center gap-1 flex-shrink-0 text-[13px] ${a.status === "active" ? "text-ink" : "text-ink/55"}`}>
-                  {statusText(a.status)}
+      <Split
+        side={
+          <>
+            <div>
+              <div className={plain.label}>{isBn ? "Sika a ɛbɛba" : "To receive"}</div>
+              <div className={plain.big}>{formatTaka(waiting)}</div>
+            </div>
+            <div className={plain.list}>
+              <div className={plain.row}>
+                <span className="text-ink/55">{isBn ? "Bosea a aka" : "Loan left"}</span>
+                <span className="num font-medium">{formatTaka(Math.round(loanOwed))}</span>
+              </div>
+              <button onClick={() => setTab("paid")} className={`${plain.row} cursor-pointer`}>
+                <span className="text-ink/55">{isBn ? "Link a wɔntuaeɛ" : "Unpaid links"}</span>
+                <span className="flex items-center gap-1 flex-shrink-0">
+                  <span className="num font-medium">{tNum(pendingLinks.length)}</span>
                   <ChevronRight size={15} className="text-ink/30" />
                 </span>
               </button>
-            ))}
-          </div>
-        ))}
+            </div>
+          </>
+        }
+      >
+        <UTabs
+          fit
+          items={tabs.map(t => ({
+            id: t.id,
+            label:
+              t.id === "accounts" ? (
+                <>
+                  {isBn ? t.bn : t.en} <span className="num">{tNum(bankApplications.length)}</span>
+                </>
+              ) : isBn ? t.bn : t.en,
+          }))}
+          value={tab}
+          onChange={setTab}
+        />
 
-      {/* LOANS */}
-      {tab === "loans" && (
-        <>
-          <div className={plain.section}>
-            <span>{isBn ? "Wo tɔn nna 30" : "Sales, last 30 days"}</span>
-            <span className="num">{formatTaka(Math.round(monthlySales))}</span>
-          </div>
-          <div className={plain.list}>
-            {smeLoanOffers.map(l => {
-              const active = l.status === "disbursed";
-              return (
-                <button key={l.id} onClick={() => setOpenLoan(l)} className={`${plain.row} cursor-pointer`}>
-                  <span className="min-w-0">
-                    <span className="block truncate">{l.bankPartner}</span>
-                    <span className={`block truncate num ${plain.sub}`}>
-                      {l.interestRate}% · {tNum(l.tenureMonths)} {isBn ? "bosome" : "months"} · {formatTaka(l.monthlyEMI)}/{isBn ? "bosome" : "mo"}
-                    </span>
-                  </span>
-                  <span className="flex items-center gap-1 flex-shrink-0">
-                    <span className="text-right">
-                      <span className="block num font-medium">{formatTaka(l.eligibleAmount)}</span>
-                      <span className={`block text-[13px] ${active ? "text-em-700 font-medium" : "text-ink/55"}`}>
-                        {active ? (isBn ? "Wɔagye" : "Active") : isBn ? "Wɔapene so" : "Pre-approved"}
-                      </span>
-                    </span>
-                    <ChevronRight size={15} className="text-ink/30" />
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </>
-      )}
-
-      {/* GET PAID */}
-      {tab === "paid" && (
-        <>
-          <div className={plain.section}>
-            <span>{isBn ? "Sɛ wobɛtua me a" : "How customers pay you"}</span>
-            <button onClick={sharePayDetails} className={`${plain.link} flex items-center gap-1`}>
-              <Share2 size={14} /> {isBn ? "Kyɛ" : "Share"}
-            </button>
-          </div>
-          <div className={plain.list}>
-            {[
-              { k: "MTN MoMo", v: digitalPayments.bkashMerchantNumber },
-              { k: "Telecel Cash", v: digitalPayments.nagadMerchantNumber },
-            ].map(r => (
-              <div key={r.k} className={plain.row}>
-                <span className="min-w-0">
-                  <span className="block truncate">{r.k}</span>
-                  <span className={`block num ${plain.sub}`}>{r.v}</span>
-                </span>
-                <button onClick={() => copy(r.v, r.k)} className={`${plain.link} flex items-center gap-1 flex-shrink-0`}>
-                  <Copy size={14} /> {isBn ? "Kɔpi" : "Copy"}
-                </button>
-              </div>
-            ))}
-          </div>
-
-          <div className={plain.section}>
-            <span>Payment links</span>
-            <span className="num">{tNum(paymentLinks.length)}</span>
-          </div>
-          {paymentLinks.length === 0 ? (
-            <p className="py-6 text-center text-sm text-ink/55">{isBn ? "Link biara nni hɔ" : "No links yet"}</p>
+        {/* ACCOUNTS */}
+        {tab === "accounts" &&
+          (bankApplications.length === 0 ? (
+            <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Akawnt biara nni hɔ" : "No accounts yet"}</p>
           ) : (
             <div className={plain.list}>
-              {paymentLinks.map(l => (
-                <button key={l.id} onClick={() => setOpenLink(l)} className={`${plain.row} cursor-pointer`}>
+              {bankApplications.map(a => (
+                <button key={a.id} onClick={() => setOpenAccount(a)} className={`${plain.row} cursor-pointer`}>
                   <span className="min-w-0">
-                    <span className="block truncate">{l.customerName}</span>
+                    <span className="block truncate">{shortBank(a.bankName)}</span>
                     <span className={`block truncate ${plain.sub}`}>
-                      {l.purpose} · {when.words(l.createdDate, l.id)}
+                      {accountTypeText(a.accountType)} · <span className="num">{masked(a.accountNumber)}</span>
                     </span>
                   </span>
-                  <span className="text-right flex-shrink-0">
-                    <span className="block num font-medium">{formatTaka(l.amount)}</span>
-                    <span className={`block text-[13px] ${l.status === "paid" ? "text-em-700 font-medium" : "text-ink/55"}`}>
-                      {linkStatus(l.status)}
-                    </span>
+                  <span className={`flex items-center gap-1 flex-shrink-0 text-[13px] ${a.status === "active" ? "text-ink" : "text-ink/55"}`}>
+                    {statusText(a.status)}
+                    <ChevronRight size={15} className="text-ink/30" />
                   </span>
                 </button>
               ))}
             </div>
-          )}
-        </>
-      )}
+          ))}
+
+        {/* LOANS */}
+        {tab === "loans" && (
+          <>
+            <div className={plain.section}>
+              <span>{isBn ? "Wo tɔn nna 30" : "Sales, last 30 days"}</span>
+              <span className="num">{formatTaka(Math.round(monthlySales))}</span>
+            </div>
+            <div className={plain.list}>
+              {smeLoanOffers.map(l => {
+                const active = l.status === "disbursed";
+                return (
+                  <button key={l.id} onClick={() => setOpenLoan(l)} className={`${plain.row} cursor-pointer`}>
+                    <span className="min-w-0">
+                      <span className="block truncate">{l.bankPartner}</span>
+                      <span className={`block truncate num ${plain.sub}`}>
+                        {l.interestRate}% · {tNum(l.tenureMonths)} {isBn ? "bosome" : "months"} · {formatTaka(l.monthlyEMI)}/{isBn ? "bosome" : "mo"}
+                      </span>
+                    </span>
+                    <span className="flex items-center gap-1 flex-shrink-0">
+                      <span className="text-right">
+                        <span className="block num font-medium">{formatTaka(l.eligibleAmount)}</span>
+                        <span className={`block text-[13px] ${active ? "text-em-700 font-medium" : "text-ink/55"}`}>
+                          {active ? (isBn ? "Wɔagye" : "Active") : isBn ? "Wɔapene so" : "Pre-approved"}
+                        </span>
+                      </span>
+                      <ChevronRight size={15} className="text-ink/30" />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        {/* GET PAID */}
+        {tab === "paid" && (
+          <>
+            <div className={plain.section}>
+              <span>{isBn ? "Sɛ wobɛtua me a" : "How customers pay you"}</span>
+              <button onClick={sharePayDetails} className={`${plain.link} flex items-center gap-1`}>
+                <Share2 size={14} /> {isBn ? "Kyɛ" : "Share"}
+              </button>
+            </div>
+            <div className={plain.list}>
+              {[
+                { k: "MTN MoMo", v: digitalPayments.bkashMerchantNumber },
+                { k: "Telecel Cash", v: digitalPayments.nagadMerchantNumber },
+              ].map(r => (
+                <div key={r.k} className={plain.row}>
+                  <span className="min-w-0">
+                    <span className="block truncate">{r.k}</span>
+                    <span className={`block num ${plain.sub}`}>{r.v}</span>
+                  </span>
+                  <button onClick={() => copy(r.v, r.k)} className={`${plain.link} flex items-center gap-1 flex-shrink-0`}>
+                    <Copy size={14} /> {isBn ? "Kɔpi" : "Copy"}
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className={plain.section}>
+              <span>Payment links</span>
+              <span className="num">{tNum(paymentLinks.length)}</span>
+            </div>
+            {paymentLinks.length === 0 ? (
+              <p className="py-6 text-center text-sm text-ink/55">{isBn ? "Link biara nni hɔ" : "No links yet"}</p>
+            ) : (
+              <div className={plain.list}>
+                {paymentLinks.map(l => (
+                  <button key={l.id} onClick={() => setOpenLink(l)} className={`${plain.row} cursor-pointer`}>
+                    <span className="min-w-0">
+                      <span className="block truncate">{l.customerName}</span>
+                      <span className={`block truncate ${plain.sub}`}>
+                        {l.purpose} · {when.words(l.createdDate, l.id)}
+                      </span>
+                    </span>
+                    <span className="text-right flex-shrink-0">
+                      <span className="block num font-medium">{formatTaka(l.amount)}</span>
+                      <span className={`block text-[13px] ${l.status === "paid" ? "text-em-700 font-medium" : "text-ink/55"}`}>
+                        {linkStatus(l.status)}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </Split>
 
       {/* SHEET: account details */}
       {openAccount ? (
@@ -457,7 +463,8 @@ function NewLinkSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void })
 
   const debtors = useMemo(() => customers.filter(c => c.due > 0).sort((a, b) => b.due - a.due).slice(0, TOP_DEBTORS), [customers]);
   const asked = Number(amount) || 0;
-  const ready = !!name && asked > 0;
+  const someone = debtors.length ? (isBn ? "Obi foforɔ" : "Someone else") : isBn ? "Otɔfoɔ" : "Customer";
+  const need: Need = !name ? { say: isBn ? "Paw otɔfoɔ" : "Choose customer", at: someone } : asked <= 0 && (isBn ? "Sika dodoɔ" : "Amount");
   const forDebt = isBn ? "Ka a wobɛtua" : "Pay what you owe";
 
   const owedBy = (who: string) => customers.find(c => c.name === who)?.due || 0;
@@ -472,7 +479,7 @@ function NewLinkSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void })
   };
 
   const create = () => {
-    if (!ready) return;
+    if (need) return;
     createPaymentLink(name, asked, purpose.trim() || (isBn ? "Adetɔ" : "Shop order"));
     onClose();
   };
@@ -483,10 +490,10 @@ function NewLinkSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void })
       onClose={onClose}
       title={isBn ? "Payment link foforɔ" : "Payment link"}
       footer={
-        <button onClick={create} disabled={!ready} className={mainButton}>
+        <MainButton isBn={isBn} onClick={create} need={need}>
           {isBn ? "Yɛ link" : "Create link"}
           {asked > 0 ? ` · ${formatTaka(asked)}` : ""}
-        </button>
+        </MainButton>
       }
       list={
         picking
@@ -504,7 +511,7 @@ function NewLinkSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void })
       <HeroField label={isBn ? "Sika dodoɔ" : "Amount"} value={amount} onChange={setAmount} autoFocus={canType()} />
       <Bars format={formatTaka} onPick={pick} rows={debtors.map(c => ({ id: c.name, label: c.name, value: c.due, on: c.name === name }))} />
       <div className="h-1.5" />
-      <Row label={debtors.length ? (isBn ? "Obi foforɔ" : "Someone else") : isBn ? "Otɔfoɔ" : "Customer"} item onClick={() => setPicking(true)}>
+      <Row label={someone} item onClick={() => setPicking(true)}>
         {debtors.some(c => c.name === name) ? null : name}
       </Row>
       <Field label={isBn ? "Deɛ nti" : "For"} value={purpose} onChange={setPurpose} placeholder={isBn ? "Adetɔ" : "Shop order"} end />
@@ -523,9 +530,9 @@ function NewBankSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void })
   const [ghanaCard, setGhanaCard] = useState("");
   const [rgdNo, setRgdNo] = useState("");
 
-  const ready = step < 3 || (!!ghanaCard.trim() && !!rgdNo.trim());
+  const need = step === 3 && (!ghanaCard.trim() ? "Ghana Card" : !rgdNo.trim() && (isBn ? "RGD nɔma" : "RGD number"));
   const next = () => {
-    if (!ready) return;
+    if (need) return;
     if (step < 3) return setStep(step + 1);
     applyBankKYC(bank, type, ghanaCard.trim(), rgdNo.trim());
     onClose();
@@ -545,9 +552,9 @@ function NewBankSheet({ isBn, onClose }: { isBn: boolean; onClose: () => void })
       depth={step}
       title={step > 1 ? shortBank(bank) : isBn ? "Bue akawnt foforɔ" : "New bank account"}
       footer={
-        <button onClick={next} disabled={!ready} className={mainButton}>
+        <MainButton isBn={isBn} onClick={next} need={need}>
           {step < 3 ? (isBn ? "Toa so" : "Next") : isBn ? "Mane kɔ" : "Submit"}
-        </button>
+        </MainButton>
       }
     >
       <Steps at={step} of={3} />

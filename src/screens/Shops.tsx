@@ -3,7 +3,7 @@ import { ArrowLeftRight, ChevronRight, Plus } from "lucide-react";
 import { isReturn, useApp, type Sale } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import AddShopSheet from "../components/AddShopSheet";
-import PlainPage, { BarRow, plain } from "../components/PlainPage";
+import PlainPage, { BarRow, Split, plain } from "../components/PlainPage";
 import SendStockSheet from "../components/SendStockSheet";
 import SpanTabs, { spanRange, startWith, type SpanChoice } from "../components/SpanTabs";
 import { syncOthers } from "../sync/cloud";
@@ -63,50 +63,68 @@ export default function Shops({ lang, setScreen }: { lang: "en" | "bn"; setScree
   };
 
   return (
-    <PlainPage>
-      <SpanTabs isBn={isBn} value={choice} onChange={setChoice} />
-      <div>
-        <div className="flex items-baseline justify-between gap-3">
-          <span className={plain.label}>{isBn ? "Dukan nyinaa tɔn" : "Sales, all shops"}</span>
-          <span className={`num ${plain.label}`}>{salesWord(rows.reduce((sum, r) => sum + r.count, 0))}</span>
-        </div>
-        <div className={`${plain.big} mt-[3px] truncate`}>{formatTaka(total)}</div>
-      </div>
-      <div className="flex flex-col gap-4">
-        {rows.map(r => (
-          <BarRow
-            key={r.id}
-            label={r.name}
-            value={formatTaka(r.total)}
-            share={(Math.max(0, r.total) / most) * 100}
-            sub={
-              <span className="num">
-                {salesWord(r.count)}
-                {r.id === here ? (isBn ? " · Abue" : " · Open now") : ""}
-              </span>
-            }
-            onClick={() => open(r.id)}
-          />
-        ))}
-      </div>
-      <div className={plain.list}>
-        {rows.length > 1 && (
-          <button onClick={() => setSheet("send")} className={`${plain.row} cursor-pointer`}>
-            <span className="flex items-center gap-3">
-              <ArrowLeftRight size={20} strokeWidth={1.8} className="text-em-700" aria-hidden />
+    <PlainPage
+      bar={
+        <>
+          {rows.length > 1 && (
+            <button onClick={() => setSheet("send")} className={plain.headSide}>
               {isBn ? "Fa akorae kɔ" : "Send stock"}
+            </button>
+          )}
+          <button onClick={() => setSheet("add")} className={plain.headMain}>
+            {isBn ? "Dukan foforɔ" : "Add a shop"}
+          </button>
+        </>
+      }
+    >
+      <SpanTabs isBn={isBn} value={choice} onChange={setChoice} />
+      <Split
+        side={
+          <div>
+            <div className="flex items-baseline justify-between gap-3">
+              <span className={plain.label}>{isBn ? "Dukan nyinaa tɔn" : "Sales, all shops"}</span>
+              <span className={`num ${plain.label}`}>{salesWord(rows.reduce((sum, r) => sum + r.count, 0))}</span>
+            </div>
+            <div className={`${plain.big} mt-[3px] truncate`}>{formatTaka(total)}</div>
+          </div>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          {rows.map(r => (
+            <BarRow
+              key={r.id}
+              label={r.name}
+              value={formatTaka(r.total)}
+              share={(Math.max(0, r.total) / most) * 100}
+              sub={
+                <span className="num">
+                  {salesWord(r.count)}
+                  {r.id === here ? (isBn ? " · Abue" : " · Open now") : ""}
+                </span>
+              }
+              onClick={() => open(r.id)}
+            />
+          ))}
+        </div>
+        <div className={`${plain.list} lg:hidden`}>
+          {rows.length > 1 && (
+            <button onClick={() => setSheet("send")} className={`${plain.row} cursor-pointer`}>
+              <span className="flex items-center gap-3">
+                <ArrowLeftRight size={20} strokeWidth={1.8} className="text-em-700" aria-hidden />
+                {isBn ? "Fa akorae kɔ" : "Send stock"}
+              </span>
+              <ChevronRight size={15} className="text-ink/30" />
+            </button>
+          )}
+          <button onClick={() => setSheet("add")} className={`${plain.row} cursor-pointer`}>
+            <span className="flex items-center gap-3">
+              <Plus size={20} strokeWidth={1.8} className="text-em-700" aria-hidden />
+              {isBn ? "Dukan foforɔ" : "Add a shop"}
             </span>
             <ChevronRight size={15} className="text-ink/30" />
           </button>
-        )}
-        <button onClick={() => setSheet("add")} className={`${plain.row} cursor-pointer`}>
-          <span className="flex items-center gap-3">
-            <Plus size={20} strokeWidth={1.8} className="text-em-700" aria-hidden />
-            {isBn ? "Dukan foforɔ" : "Add a shop"}
-          </span>
-          <ChevronRight size={15} className="text-ink/30" />
-        </button>
-      </div>
+        </div>
+      </Split>
 
       {sheet === "send" && <SendStockSheet isBn={isBn} shops={rows.filter(r => r.id !== here)} onClose={() => setSheet(null)} />}
       {sheet === "add" && (

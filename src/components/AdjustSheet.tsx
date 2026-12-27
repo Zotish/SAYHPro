@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { useApp, type Product } from "../context/AppContext";
 import { inSellingOrder } from "../utils/stock";
-import BatchFields, { NO_BATCH, batchFits, batchOf, batchText } from "./BatchFields";
+import BatchFields, { NO_BATCH, batchNeed, batchOf, batchText } from "./BatchFields";
 import { ListRow, Thumb } from "./PlainPage";
-import PlainSheet, { Field, Row, Words, canType, mainButton } from "./SheetKit";
+import PlainSheet, { Field, MainButton, Row, Words, canType } from "./SheetKit";
 
 /** Puts the count of one item right: goods that came in, or goods that were damaged or lost. */
 export default function AdjustSheet({ item, isBn, onClose }: { item: Product; isBn: boolean; onClose: () => void }) {
@@ -35,9 +35,9 @@ export default function AdjustSheet({ item, isBn, onClose }: { item: Product; is
       onClose={onClose}
       title={isBn ? "Siesie akorae" : "Adjust stock"}
       footer={
-        <button type="button" onClick={save} disabled={n <= 0 || (way === "in" && !batchFits(batch))} className={mainButton}>
+        <MainButton isBn={isBn} onClick={save} need={n <= 0 ? (isBn ? "Dodoɔ" : "Quantity") : way === "in" && batchNeed(batch, isBn)}>
           {isBn ? "Kora" : "Save"}
-        </button>
+        </MainButton>
       }
       list={
         picking

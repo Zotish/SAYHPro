@@ -149,13 +149,15 @@ export default function PerformancePanel({ lang, periodInBar = false, onSpan }: 
       {periodInBar ? (
         <>
           {barEl && createPortal(periodButton, barEl)}
-          <div className="hidden lg:flex items-center justify-between gap-3 text-[13px] font-medium">
-            <span className="text-ink/55">{periodText}</span>
-            <button onClick={() => setChoosing("period")} className={plain.link}>
+          <Seg items={metrics} value={metric} onChange={setMetric} />
+          <div className="flex items-center justify-between gap-3 text-[13px]">
+            <span className="num text-ink/55">
+              <span className="text-ink">{shown}</span> {before}
+            </span>
+            <button onClick={() => setChoosing("period")} className={`${plain.link} hidden lg:block`}>
               {isBn ? "Sesa" : "Change"}
             </button>
           </div>
-          <Seg items={metrics} value={metric} onChange={setMetric} />
         </>
       ) : (
         <>
@@ -172,7 +174,7 @@ export default function PerformancePanel({ lang, periodInBar = false, onSpan }: 
       )}
 
       {/* Where it stands, and where it should get to */}
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-2 lg:gap-x-10">
         <div className="min-w-0">
           <div className={plain.label}>{isBn ? metricLabel.labelBn : metricLabel.label}</div>
           <div className={`${plain.mid} truncate`}>{money(plan.baseline)}</div>
@@ -186,72 +188,74 @@ export default function PerformancePanel({ lang, periodInBar = false, onSpan }: 
         </button>
       </div>
 
-      {/* The steps that close the gap, largest first */}
-      <div className="flex flex-col gap-2">
-        <div className={plain.section}>
-          <span>
-            {isLoss ? (isBn ? "Te ka no so" : "Cut the loss") : isBn ? "Du botae no ho" : "Reach it"} · <span className="num">{money(plan.gap)}</span> {isBn ? "aka" : "to go"}
-          </span>
-          {plan.levers.length > 0 && (
+      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:gap-x-10 lg:items-start">
+        {/* The steps that close the gap, largest first */}
+        <div className="flex flex-col gap-2">
+          <div className={plain.section}>
             <span>
-              {isBn ? "Ɛkata" : "Covers"} <span className="num">{tNum(plan.coveragePct)}%</span>
+              {isLoss ? (isBn ? "Te ka no so" : "Cut the loss") : isBn ? "Du botae no ho" : "Reach it"} · <span className="num">{money(plan.gap)}</span> {isBn ? "aka" : "to go"}
             </span>
+            {plan.levers.length > 0 && (
+              <span>
+                {isBn ? "Ɛkata" : "Covers"} <span className="num">{tNum(plan.coveragePct)}%</span>
+              </span>
+            )}
+          </div>
+          {plan.levers.length === 0 ? (
+            <p className="py-6 text-center text-sm text-ink/55">{isBn ? "Tɔn nsɛm sua" : "Not enough sales to suggest steps yet"}</p>
+          ) : (
+            <div className="flex flex-col gap-2.5">
+              {plan.levers.map(l => (
+                <div key={l.id} title={l.detail}>
+                  <div className="flex items-start justify-between gap-3 text-[13px]">
+                    <span className="min-w-0 text-ink">{l.title}</span>
+                    <span className="num font-medium text-ink flex-shrink-0">+{formatTaka(Math.round(l.amount))}</span>
+                  </div>
+                  <div className="mt-[5px]">
+                    <HBar share={(l.amount / topLever) * 100} />
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
         </div>
-        {plan.levers.length === 0 ? (
-          <p className="py-6 text-center text-sm text-ink/55">{isBn ? "Tɔn nsɛm sua" : "Not enough sales to suggest steps yet"}</p>
-        ) : (
+
+        {/* Now vs before */}
+        <div className="flex flex-col gap-2">
+          <div className={plain.section}>
+            <span>{isBn ? "Seesei vs kane" : "Now vs before"}</span>
+            <button onClick={() => setShowAllRows(v => !v)} className={plain.link}>
+              {showAllRows ? (isBn ? "Kyerɛ kakra" : "Show less") : isBn ? "Hwɛ nyinaa" : "See all"}
+            </button>
+          </div>
+          <div className="flex gap-3.5 text-[13px] text-ink/55">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-xs bg-em-700" />
+              {isBn ? "Seesei" : "Now"}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-xs bg-em-300" />
+              {isBn ? "Kane" : "Before"}
+            </span>
+          </div>
           <div className="flex flex-col gap-2.5">
-            {plan.levers.map(l => (
-              <div key={l.id} title={l.detail}>
-                <div className="flex items-start justify-between gap-3 text-[13px]">
-                  <span className="min-w-0 text-ink">{l.title}</span>
-                  <span className="num font-medium text-ink flex-shrink-0">+{formatTaka(Math.round(l.amount))}</span>
+            {compared.map(r => (
+              <div key={r.label}>
+                <div className="flex items-center justify-between gap-3 text-[13px]">
+                  <span className="min-w-0 truncate text-ink">{r.label}</span>
+                  <span className="num font-medium text-ink flex-shrink-0">
+                    {fmt(r.cur, r).replace("-", "−")} <span className="font-normal text-ink/55">/ {fmt(r.prev, r).replace("-", "−")}</span>
+                  </span>
                 </div>
                 <div className="mt-[5px]">
-                  <HBar share={(l.amount / topLever) * 100} />
+                  <HBar share={share(r.cur, r)} />
+                </div>
+                <div className="mt-[3px]">
+                  <HBar share={share(r.prev, r)} light />
                 </div>
               </div>
             ))}
           </div>
-        )}
-      </div>
-
-      {/* Now vs before */}
-      <div className="flex flex-col gap-2">
-        <div className={plain.section}>
-          <span>{isBn ? "Seesei vs kane" : "Now vs before"}</span>
-          <button onClick={() => setShowAllRows(v => !v)} className={plain.link}>
-            {showAllRows ? (isBn ? "Kyerɛ kakra" : "Show less") : isBn ? "Hwɛ nyinaa" : "See all"}
-          </button>
-        </div>
-        <div className="flex gap-3.5 text-[13px] text-ink/55">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-xs bg-em-700" />
-            {isBn ? "Seesei" : "Now"}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-xs bg-em-300" />
-            {isBn ? "Kane" : "Before"}
-          </span>
-        </div>
-        <div className="flex flex-col gap-2.5">
-          {compared.map(r => (
-            <div key={r.label}>
-              <div className="flex items-center justify-between gap-3 text-[13px]">
-                <span className="min-w-0 truncate text-ink">{r.label}</span>
-                <span className="num font-medium text-ink flex-shrink-0">
-                  {fmt(r.cur, r).replace("-", "−")} <span className="font-normal text-ink/55">/ {fmt(r.prev, r).replace("-", "−")}</span>
-                </span>
-              </div>
-              <div className="mt-[5px]">
-                <HBar share={share(r.cur, r)} />
-              </div>
-              <div className="mt-[3px]">
-                <HBar share={share(r.prev, r)} light />
-              </div>
-            </div>
-          ))}
         </div>
       </div>
 

@@ -6,8 +6,8 @@ import { useKept } from "../context/Trail";
 import { usePaidNow } from "../context/usePaidNow";
 import { useWhen } from "../context/useWhen";
 import ContactRow from "../components/ContactRow";
-import PlainPage, { Seg, plain } from "../components/PlainPage";
-import PlainSheet, { BareInput, Field, PersonLine, Row, Words, mainButton, rawAmount } from "../components/SheetKit";
+import PlainPage, { Seg, Split, plain } from "../components/PlainPage";
+import PlainSheet, { BareInput, Field, MainButton, PersonLine, Row, Words, mainButton, rawAmount, type Need } from "../components/SheetKit";
 import { phoneFits } from "../utils/phoneCheck";
 
 interface DeliveryAggregatorProps {
@@ -99,45 +99,49 @@ export default function DeliveryAggregator({ lang }: DeliveryAggregatorProps) {
         onChange={setFilter}
       />
 
-      {/* Cash the couriers still have to bring in */}
-      <div className="flex items-baseline justify-between gap-3">
-        <span className={plain.label}>{isBn ? "Sika a ɛbɛba" : "To collect"}</span>
-        <span className={plain.mid}>{formatTaka(codToCollect)}</span>
-      </div>
-
-      {list.length === 0 ? (
-        <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Parcel biara nni hɔ" : "No parcels here"}</p>
-      ) : (
-        <>
-          {/* The four stops every parcel passes */}
-          <div className="grid grid-cols-4 gap-[3px] text-[11px] text-ink/55 text-center">
-            {STEPS.map(st => (
-              <span key={st} className="truncate">
-                {isBn ? STATUS_LABEL[st].bn : STATUS_LABEL[st].en}
-              </span>
-            ))}
+      <Split
+        side={
+          // Cash the couriers still have to bring in
+          <div className="flex items-baseline justify-between gap-3">
+            <span className={plain.label}>{isBn ? "Sika a ɛbɛba" : "To collect"}</span>
+            <span className={plain.mid}>{formatTaka(codToCollect)}</span>
           </div>
-          <div className="flex flex-col gap-[18px]">
-            {list.map(p => {
-              const reached = STEPS.indexOf(p.status); // -1 when returned
-              return (
-                <button key={p.id} onClick={() => setOpenId(p.id)} className="block w-full text-left cursor-pointer">
-                  <span className="flex items-center justify-between gap-3 text-[13px]">
-                    <span className="min-w-0 truncate text-ink">{p.customerName}</span>
-                    <span className="num font-medium text-ink flex-shrink-0">{p.codAmount > 0 ? formatTaka(p.codAmount) : isBn ? "Wɔatua" : "Prepaid"}</span>
-                  </span>
-                  <span className="grid grid-cols-4 gap-[3px] mt-1.5" aria-hidden>
-                    {STEPS.map((st, i) => (
-                      <span key={st} className={`h-1.5 rounded-full ${i <= reached ? "bg-em-700" : "bg-nv-100"}`} />
-                    ))}
-                  </span>
-                  <span className={`block text-[13px] mt-[5px] ${statusTone(p.status)}`}>{isBn ? STATUS_LABEL[p.status].bn : STATUS_LABEL[p.status].en}</span>
-                </button>
-              );
-            })}
-          </div>
-        </>
-      )}
+        }
+      >
+        {list.length === 0 ? (
+          <p className="py-8 text-center text-sm text-ink/55">{isBn ? "Parcel biara nni hɔ" : "No parcels here"}</p>
+        ) : (
+          <>
+            {/* The four stops every parcel passes */}
+            <div className="grid grid-cols-4 gap-[3px] text-[11px] text-ink/55 text-center">
+              {STEPS.map(st => (
+                <span key={st} className="truncate">
+                  {isBn ? STATUS_LABEL[st].bn : STATUS_LABEL[st].en}
+                </span>
+              ))}
+            </div>
+            <div className="flex flex-col gap-[18px]">
+              {list.map(p => {
+                const reached = STEPS.indexOf(p.status); // -1 when returned
+                return (
+                  <button key={p.id} onClick={() => setOpenId(p.id)} className="block w-full text-left cursor-pointer">
+                    <span className="flex items-center justify-between gap-3 text-[13px]">
+                      <span className="min-w-0 truncate text-ink">{p.customerName}</span>
+                      <span className="num font-medium text-ink flex-shrink-0">{p.codAmount > 0 ? formatTaka(p.codAmount) : isBn ? "Wɔatua" : "Prepaid"}</span>
+                    </span>
+                    <span className="grid grid-cols-4 gap-[3px] mt-1.5" aria-hidden>
+                      {STEPS.map((st, i) => (
+                        <span key={st} className={`h-1.5 rounded-full ${i <= reached ? "bg-em-700" : "bg-nv-100"}`} />
+                      ))}
+                    </span>
+                    <span className={`block text-[13px] mt-[5px] ${statusTone(p.status)}`}>{isBn ? STATUS_LABEL[p.status].bn : STATUS_LABEL[p.status].en}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </Split>
 
       {/* ---------------- One parcel ---------------- */}
       {open ? (
@@ -214,7 +218,10 @@ function BookParcelSheet({ isBn, onClose, onBooked }: { isBn: boolean; onClose: 
 
   const sale = sales.find(x => x.id === saleId) || null;
   const zone = ZONES.find(z => z.id === zoneId) || ZONES[0];
-  const canBook = name.trim().length > 1 && !!phone.trim() && destination.trim().length > 1;
+  const need: Need =
+    destination.trim().length < 2 ? { say: isBn ? "Kyerɛw baabi a ɛkɔ" : "Enter the address", at: isBn ? "Kɔ he" : "Deliver to" }
+    : name.trim().length < 2 ? (isBn ? "Otɔfoɔ" : "Customer")
+    : !phone.trim() && (isBn ? "Fon" : "Phone");
 
   /** A sale brings its customer along, with the address when it is on file, and what is still to be paid. */
   const pickSale = (id: string) => {
@@ -230,7 +237,7 @@ function BookParcelSheet({ isBn, onClose, onBooked }: { isBn: boolean; onClose: 
   };
 
   const book = () => {
-    if (!canBook || !phoneFits(phone, isBn)) return;
+    if (need || !phoneFits(phone, isBn)) return;
     bookCourierParcel({
       customerName: name.trim(),
       customerPhone: phone.trim(),
@@ -249,9 +256,9 @@ function BookParcelSheet({ isBn, onClose, onBooked }: { isBn: boolean; onClose: 
       onClose={onClose}
       title={isBn ? "Kora parcel" : "Book a parcel"}
       footer={
-        <button onClick={book} disabled={!canBook} className={mainButton}>
+        <MainButton isBn={isBn} onClick={book} need={need}>
           {isBn ? "Kora" : "Book"} · {formatTaka(zone.fee)}
-        </button>
+        </MainButton>
       }
       list={
         picking === "sale"

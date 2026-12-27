@@ -4,7 +4,7 @@ import { syncOthers } from "../sync/cloud";
 import { getSession } from "../utils/auth";
 import { startShop } from "../utils/shops";
 import { stockStatus } from "../utils/stock";
-import PlainSheet, { Field, Tap, canType, mainButton } from "./SheetKit";
+import PlainSheet, { Field, MainButton, Tap, canType } from "./SheetKit";
 import { toast } from "./Toast";
 
 /** One more shop for this owner: empty, or with the items of the one now open (none of them in stock yet). */
@@ -33,9 +33,9 @@ export default function AddShopSheet({ isBn, onClose, onAdded }: { isBn: boolean
       onClose={onClose}
       title={isBn ? "Dukan foforɔ" : "Add a shop"}
       footer={
-        <button type="button" onClick={add} disabled={!name.trim()} className={mainButton}>
+        <MainButton isBn={isBn} onClick={add} need={!name.trim() && (isBn ? "Dukan din" : "Shop name")}>
           {isBn ? "Fa ka ho" : "Add"}
-        </button>
+        </MainButton>
       }
     >
       <Field label={isBn ? "Dukan din" : "Shop name"} value={name} onChange={setName} autoFocus={canType()} />

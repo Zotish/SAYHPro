@@ -17,7 +17,7 @@ interface PeriodWordsProps<T extends string> {
 export default function PeriodWords<T extends string>({ isBn, items, value, onChange, dates, onPaper }: PeriodWordsProps<T>) {
   return (
     <div>
-      <div className={`${underTabs} justify-between gap-2 overflow-x-auto no-scrollbar print:hidden`} role="tablist" aria-label={isBn ? "Bere" : "Period"}>
+      <div className={`${underTabs} lg:mb-1.5 justify-between gap-2 lg:justify-start lg:gap-8 overflow-x-auto no-scrollbar print:hidden`} role="tablist" aria-label={isBn ? "Bere" : "Period"}>
         {items.map(p => {
           const on = p.id === value;
           return (

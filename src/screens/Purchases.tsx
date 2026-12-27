@@ -1,19 +1,19 @@
-import { useEffect, useMemo, useState } from "react";
-import { createPortal } from "react-dom";
-import { ClipboardList, Search, ChevronRight, ShoppingBag, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ClipboardList, ChevronRight, ShoppingBag } from "lucide-react";
 import { useApp, PriceChange, Product, Purchase, PurchaseItem, PurchaseOrder, cleanProductName } from "../context/AppContext";
 import { useKept } from "../context/Trail";
 import { useBuyAdvice } from "../context/useBuyAdvice";
 import { lastCost, samePrice } from "../utils/averageCost";
 import { priceForMargin, productMarginHistory, recordTime } from "../utils/erpCalculations";
-import BatchFields, { NO_BATCH, batchFits, batchOf, batchText, type BatchText } from "../components/BatchFields";
+import BatchFields, { NO_BATCH, batchNeed, batchOf, batchText, type BatchText } from "../components/BatchFields";
 import BuyStockSheet from "../components/BuyStockSheet";
 import { dayStart, shortDay } from "../components/DateRangeCalendar";
 import EditDelete from "../components/EditDelete";
 import ItemSheet from "../components/ItemSheet";
-import PlainPage, { ListRow, Seg, Thumb, plain } from "../components/PlainPage";
-import PlainSheet, { AmountInput, Ends, Field, Hero, Pair, PairField, Part, Row, Stack, Stepper, Tap, TitleChoice, Words, canType, mainButton, rawAmount } from "../components/SheetKit";
-import { BarAdd } from "../components/TitleBar";
+import usePageSearch from "../components/PageSearch";
+import PlainPage, { ListRow, Seg, Split, Thumb, plain } from "../components/PlainPage";
+import PlainSheet, { AmountInput, Ends, Field, Hero, MainButton, Pair, PairField, Part, Row, Stack, Stepper, Tap, TitleChoice, Words, canType, mainButton, rawAmount, type Need } from "../components/SheetKit";
+import TitleBar, { BarAdd } from "../components/TitleBar";
 import useAccountPick from "../components/useAccountPick";
 import { initialsOf, shortName, tradingName } from "../utils/avatar";
 import { purchaseMoney } from "../utils/purchaseFix";
@@ -64,7 +64,7 @@ interface Draft {
   orderId?: string;
 }
 
-/** When ordered goods should come: "29 Dec", "3 days late". */
+/** When ordered goods should come: "Dec 29", "3 days late". */
 const comesText = (o: PurchaseOrder, isBn: boolean) => {
   if (!o.expected) return { text: "", late: false };
   const day = keyDay(o.expected);
@@ -87,11 +87,7 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
 
   // ---- Lists ----
   const [search, setSearch] = useKept("purchases.search", "");
-  const [searching, setSearching] = useState(!!search);
   const [showAll, setShowAll] = useKept("purchases.all", false);
-  // The phone app bar's slot for this page's own icons
-  const [barEl, setBarEl] = useState<HTMLElement | null>(null);
-  useEffect(() => setBarEl(document.getElementById("mobile-bar-actions")), []);
   const [statusFilter, setStatusFilter] = useKept<"all" | "unpaid" | "paid">("purchases.filter", "all");
   const [openOrderId, setOpenOrderId] = useState<string | null>(null);
   /** The open order is being put right. */
@@ -158,53 +154,32 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
   const orders = showAll || narrowed ? filtered : filtered.slice(0, LATEST_ORDERS);
   const shortDate = (d: string) => d.replace(/,\s*\d{4}$/, "");
 
-  const searchField = (
-    <div className="relative">
-      <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/40" />
-      <input
-        value={search}
-        onChange={e => setSearch(e.target.value)}
-        type="text"
-        autoFocus={searching && !search}
-        aria-label={isBn ? "Hwehwɛ" : "Search"}
-        placeholder={isBn ? "Hwehwɛ agorɔfoɔ anaa order" : "Search supplier or order no."}
-        className="w-full h-[46px] pl-10 pr-3 text-[15px] bg-white border border-nv-200 rounded-xl placeholder:text-ink/40 focus:border-ink focus:outline-hidden focus:shadow-none!"
-      />
-    </div>
-  );
-  const iconBtn = "w-10 h-10 rounded-full flex items-center justify-center text-ink hover:bg-nv-100 active:bg-nv-100 cursor-pointer";
+  const { searchIcon, searchBelow, searchField } = usePageSearch({
+    isBn,
+    value: search,
+    onChange: setSearch,
+    placeholder: isBn ? "Hwehwɛ agorɔfoɔ anaa order" : "Search supplier or order no.",
+  });
 
   return (
-    <PlainPage>
-      {/* Search and New purchase live in the app bar on phones */}
-      {barEl &&
-        createPortal(
-          <>
-            <button
-              onClick={() => {
-                setSearching(v => !v);
-                setSearch("");
-              }}
-              aria-label={isBn ? "Hwehwɛ" : "Search"}
-              aria-pressed={searching}
-              className={iconBtn}
-            >
-              {searching ? <X size={19} /> : <Search size={19} />}
-            </button>
-            <BarAdd items={add} />
-          </>,
-          barEl
-        )}
-      {searching ? <div className="lg:hidden">{searchField}</div> : null}
-      <div className="hidden lg:flex items-center gap-3">
-        <div className="flex-1">{searchField}</div>
-        <button onClick={add[1].onClick} className={plain.side}>
-          {add[1].label}
-        </button>
-        <button onClick={add[0].onClick} className={`${plain.btn} w-auto! px-5`}>
-          {add[0].label}
-        </button>
-      </div>
+    <PlainPage
+      bar={
+        <>
+          {searchField}
+          <button onClick={add[1].onClick} className={plain.headSide}>
+            {add[1].label}
+          </button>
+          <button onClick={add[0].onClick} className={plain.headMain}>
+            {add[0].label}
+          </button>
+        </>
+      }
+    >
+      <TitleBar>
+        {searchIcon}
+        <BarAdd items={add} />
+      </TitleBar>
+      {searchBelow}
 
       <Seg
         items={[
@@ -216,136 +191,139 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
         onChange={setStatusFilter}
       />
 
-      {/* Bought from each supplier: the part paid, and the part still owed */}
-      <div className="flex flex-col gap-3">
-        <div className="flex items-baseline justify-between gap-3">
-          <span className={plain.label}>{isBn ? "Nea wotɔeɛ" : "Bought"}</span>
-          <span className={plain.mid}>{formatTaka(shownTotal)}</span>
-        </div>
-        {bySupplier.map(x => (
-          <button
-            key={x.name}
-            onClick={() => {
-              setSearch(shortName(x.name));
-              setSearching(true);
-            }}
-            className="block w-full text-left cursor-pointer"
-          >
-            <span className="flex items-center justify-between gap-3 text-[13px]">
-              <span className="min-w-0 truncate text-ink">{shortName(x.name)}</span>
-              <span className="num font-medium text-ink flex-shrink-0">{formatTaka(x.total)}</span>
-            </span>
-            <span className="flex gap-0.5 h-1.5 mt-[5px] rounded-full bg-nv-100 overflow-hidden" aria-hidden>
-              {x.total - x.due > 0 && <span className="h-full rounded-full bg-em-700" style={{ width: `${((x.total - x.due) / topSupplier) * 100}%` }} />}
-              {x.due > 0 && <span className="h-full rounded-full bg-em-300" style={{ width: `${(x.due / topSupplier) * 100}%` }} />}
-            </span>
-          </button>
-        ))}
-        {bySupplier.length > 0 && (
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-ink/55">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-xs bg-em-700" />
-              {isBn ? "Wɔatua" : "Paid"}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-xs bg-em-300" />
-              {isBn ? "Ka" : "Payables"} <span className="num">{formatTaka(shownDue)}</span>
-            </span>
-          </div>
+      <Split
+        side={
+          <>
+            {/* Bought from each supplier: the part paid, and the part still owed */}
+            <div className="flex flex-col gap-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className={plain.label}>{isBn ? "Nea wotɔeɛ" : "Bought"}</span>
+                <span className={plain.mid}>{formatTaka(shownTotal)}</span>
+              </div>
+              {bySupplier.map(x => (
+                <button
+                  key={x.name}
+                  onClick={() => setSearch(shortName(x.name))}
+                  className="block w-full text-left cursor-pointer"
+                >
+                  <span className="flex items-center justify-between gap-3 text-[13px]">
+                    <span className="min-w-0 truncate text-ink">{shortName(x.name)}</span>
+                    <span className="num font-medium text-ink flex-shrink-0">{formatTaka(x.total)}</span>
+                  </span>
+                  <span className="flex gap-0.5 h-1.5 mt-[5px] rounded-full bg-nv-100 overflow-hidden" aria-hidden>
+                    {x.total - x.due > 0 && <span className="h-full rounded-full bg-em-700" style={{ width: `${((x.total - x.due) / topSupplier) * 100}%` }} />}
+                    {x.due > 0 && <span className="h-full rounded-full bg-em-300" style={{ width: `${(x.due / topSupplier) * 100}%` }} />}
+                  </span>
+                </button>
+              ))}
+              {bySupplier.length > 0 && (
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-ink/55">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-xs bg-em-700" />
+                    {isBn ? "Wɔatua" : "Paid"}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-xs bg-em-300" />
+                    {isBn ? "Ka" : "Payables"} <span className="num">{formatTaka(shownDue)}</span>
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Restock prompt: only when something needs buying */}
+            {toBuy.length > 0 && (
+              <div className={plain.list}>
+                <button onClick={() => setFilling(true)} className={`${plain.row} cursor-pointer`}>
+                  <span>
+                    {isBn ? "Stock asa" : "Low stock"} <span className="num">{tNum(toBuy.length)}</span>
+                  </span>
+                  <span className={`${plain.link} flex items-center gap-0.5 flex-shrink-0`}>
+                    {isBn ? "Hyehyɛ" : "Auto-fill"} <ChevronRight size={15} />
+                  </span>
+                </button>
+              </div>
+            )}
+          </>
+        }
+      >
+        {/* Ordered, still to come */}
+        {coming.length > 0 && (
+          <>
+            <div className={plain.section}>
+              <span>{isBn ? "Ɛreba" : "To come"}</span>
+              <span className="num">{tNum(coming.length)}</span>
+            </div>
+            <div className={`${plain.list} -mt-2.5`}>
+              {coming.map(o => {
+                const when = comesText(o, isBn);
+                const came = cameOf(o, purchases).filter((n, i) => n >= o.items[i].qty).length;
+                return (
+                  <button key={o.id} onClick={() => setPlannedId(o.id)} className={`${plain.row} cursor-pointer`}>
+                    <span className="flex items-center gap-3 min-w-0">
+                      <span className={plain.avatar}>{initialsOf(o.supplier)}</span>
+                      <span className="min-w-0">
+                        <span className="block truncate">{shortName(o.supplier)}</span>
+                        <span className={`num block truncate ${plain.sub}`}>
+                          {o.id} ·{" "}
+                          {orderState(o, purchases) === "part"
+                            ? isBn
+                              ? `${tNum(came)} / ${tNum(o.items.length)} aba`
+                              : `${tNum(came)} of ${tNum(o.items.length)} came`
+                            : `${tNum(o.items.length)} ${isBn ? "nneɛma" : o.items.length === 1 ? "item" : "items"}`}
+                        </span>
+                      </span>
+                    </span>
+                    <span className="text-right flex-shrink-0">
+                      <span className="block num font-medium">{formatTaka(orderTotal(o.items))}</span>
+                      <span className={`block num text-[13px] mt-0.5 ${when.late ? "text-ink font-medium" : "text-ink/55"}`}>{when.text}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
         )}
-      </div>
 
-      {/* Restock prompt: only when something needs buying */}
-      {toBuy.length > 0 && (
-        <div className={plain.list}>
-          <button onClick={() => setFilling(true)} className={`${plain.row} cursor-pointer`}>
-            <span>
-              {isBn ? "Stock asa" : "Low stock"} <span className="num">{tNum(toBuy.length)}</span>
-            </span>
-            <span className={`${plain.link} flex items-center gap-0.5 flex-shrink-0`}>
-              {isBn ? "Hyehyɛ" : "Auto-fill"} <ChevronRight size={15} />
-            </span>
-          </button>
+        {/* Orders */}
+        <div className={plain.section}>
+          <span>{narrowed ? (isBn ? "Ntɔdeɛ" : "Purchases") : isBn ? "Ntɔdeɛ foforɔ" : "Latest purchases"}</span>
+          {!showAll && !narrowed && filtered.length > LATEST_ORDERS ? (
+            <button onClick={() => setShowAll(true)} className={plain.link}>
+              {isBn ? "Hwɛ nyinaa" : "See all"} <span className="num">{tNum(filtered.length)}</span>
+            </button>
+          ) : (
+            <span className="num">{tNum(filtered.length)}</span>
+          )}
         </div>
-      )}
-
-      {/* Ordered, still to come */}
-      {coming.length > 0 && (
-        <>
-          <div className={plain.section}>
-            <span>{isBn ? "Ɛreba" : "To come"}</span>
-            <span className="num">{tNum(coming.length)}</span>
-          </div>
+        {orders.length === 0 ? (
+          <p className="py-6 text-center text-sm text-ink/55">{isBn ? "Ntɔdeɛ biara nni hɔ" : "No purchases here"}</p>
+        ) : (
           <div className={`${plain.list} -mt-2.5`}>
-            {coming.map(o => {
-              const when = comesText(o, isBn);
-              const came = cameOf(o, purchases).filter((n, i) => n >= o.items[i].qty).length;
+            {orders.map(x => {
+              const m = STATUS_META[x.status] || STATUS_META.paid;
               return (
-                <button key={o.id} onClick={() => setPlannedId(o.id)} className={`${plain.row} cursor-pointer`}>
+                <button key={x.id} onClick={() => setOpenOrderId(x.id)} className={`${plain.row} cursor-pointer`}>
                   <span className="flex items-center gap-3 min-w-0">
-                    <span className={plain.avatar}>{initialsOf(o.supplier)}</span>
+                    <span className={plain.avatar}>{initialsOf(x.supplier)}</span>
                     <span className="min-w-0">
-                      <span className="block truncate">{shortName(o.supplier)}</span>
-                      <span className={`num block truncate ${plain.sub}`}>
-                        {o.id} ·{" "}
-                        {orderState(o, purchases) === "part"
-                          ? isBn
-                            ? `${tNum(came)} / ${tNum(o.items.length)} aba`
-                            : `${tNum(came)} of ${tNum(o.items.length)} came`
-                          : `${tNum(o.items.length)} ${isBn ? "nneɛma" : o.items.length === 1 ? "item" : "items"}`}
+                      <span className="block truncate">{shortName(x.supplier)}</span>
+                      <span className={`block truncate ${plain.sub}`}>
+                        {shortDate(x.date)} · <span className="num">{tNum(x.itemCount)}</span> {x.itemCount === 1 ? (isBn ? "adeɛ" : "item") : isBn ? "nneɛma" : "items"}
                       </span>
                     </span>
                   </span>
                   <span className="text-right flex-shrink-0">
-                    <span className="block num font-medium">{formatTaka(orderTotal(o.items))}</span>
-                    <span className={`block num text-[13px] mt-0.5 ${when.late ? "text-ink font-medium" : "text-ink/55"}`}>{when.text}</span>
+                    <span className="block num font-medium">{formatTaka(x.total)}</span>
+                    <span className={`block num text-[13px] mt-0.5 ${x.due > 0 ? "text-ink font-medium" : "text-ink/55"}`}>
+                      {x.status === "partial" ? `${formatTaka(x.due)} ${isBn ? "aka" : "due"}` : isBn ? m.labelBn : m.label}
+                    </span>
                   </span>
                 </button>
               );
             })}
           </div>
-        </>
-      )}
-
-      {/* Orders */}
-      <div className={plain.section}>
-        <span>{narrowed ? (isBn ? "Ntɔdeɛ" : "Purchases") : isBn ? "Ntɔdeɛ foforɔ" : "Latest purchases"}</span>
-        {!showAll && !narrowed && filtered.length > LATEST_ORDERS ? (
-          <button onClick={() => setShowAll(true)} className={plain.link}>
-            {isBn ? "Hwɛ nyinaa" : "See all"} <span className="num">{tNum(filtered.length)}</span>
-          </button>
-        ) : (
-          <span className="num">{tNum(filtered.length)}</span>
         )}
-      </div>
-      {orders.length === 0 ? (
-        <p className="py-6 text-center text-sm text-ink/55">{isBn ? "Ntɔdeɛ biara nni hɔ" : "No purchases here"}</p>
-      ) : (
-        <div className={`${plain.list} -mt-2.5`}>
-          {orders.map(x => {
-            const m = STATUS_META[x.status] || STATUS_META.paid;
-            return (
-              <button key={x.id} onClick={() => setOpenOrderId(x.id)} className={`${plain.row} cursor-pointer`}>
-                <span className="flex items-center gap-3 min-w-0">
-                  <span className={plain.avatar}>{initialsOf(x.supplier)}</span>
-                  <span className="min-w-0">
-                    <span className="block truncate">{shortName(x.supplier)}</span>
-                    <span className={`block truncate ${plain.sub}`}>
-                      {shortDate(x.date)} · <span className="num">{tNum(x.itemCount)}</span> {x.itemCount === 1 ? (isBn ? "adeɛ" : "item") : isBn ? "nneɛma" : "items"}
-                    </span>
-                  </span>
-                </span>
-                <span className="text-right flex-shrink-0">
-                  <span className="block num font-medium">{formatTaka(x.total)}</span>
-                  <span className={`block num text-[13px] mt-0.5 ${x.due > 0 ? "text-ink font-medium" : "text-ink/55"}`}>
-                    {x.status === "partial" ? `${formatTaka(x.due)} ${isBn ? "aka" : "due"}` : isBn ? m.labelBn : m.label}
-                  </span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
+      </Split>
 
       {filling && <BuyStockSheet advice={toBuy} isBn={isBn} onClose={() => setFilling(false)} />}
 
@@ -551,7 +529,12 @@ function NewPurchaseSheet({ isBn, start = { supplier: "", lines: [] }, order, pl
 
   const total = lines.reduce((sum, l) => sum + (Number(l.qty) || 0) * costOf(l), 0);
   const paidNow = payMode === "full" ? total : payMode === "credit" ? 0 : Math.min(total, Number(partAmount) || 0);
-  const canSave = total > 0 && !!supplier && (!!plan || payMode !== "part" || paidNow > 0) && lines.every(l => batchFits(l.batch || NO_BATCH));
+  const need: Need =
+    !supplier ? (isBn ? "Agorɔfoɔ" : "Supplier")
+    : !lines.some(l => Number(l.qty) > 0) ? { say: isBn ? "Fa adeɛ ka ho" : "Add an item", go: lines.length ? undefined : () => setPicking("item") }
+    : total <= 0 ? { say: isBn ? "Ka boɔ no" : "Add the cost" }
+    : !plan && payMode === "part" && paidNow <= 0 ? { say: isBn ? "Kyerɛw sika dodoɔ" : "Enter amount", at: isBn ? "Sika a wotua seesei" : "Paid now" }
+    : lines.map(l => batchNeed(l.batch || NO_BATCH, isBn)).find(Boolean) || false;
   const account = accounts.find(a => a.id === accountId);
 
   const updateLine = (idx: number, patch: Partial<TypedLine>) => setLines(prev => prev.map((l, i) => (i === idx ? { ...l, ...patch } : l)));
@@ -566,7 +549,7 @@ function NewPurchaseSheet({ isBn, start = { supplier: "", lines: [] }, order, pl
   };
 
   const save = () => {
-    if (!canSave) return;
+    if (need) return;
     if (plan) {
       const items = lines.filter(l => Number(l.qty) > 0).map(l => ({ product: l.product, productId: productByName(l.product)?.id, qty: Number(l.qty), cost: costOf(l) }));
       onOrdered?.(saveOrder({ id: planned?.id, supplier, items, expected: expected === null ? undefined : dayKey(expected) }));
@@ -612,9 +595,9 @@ function NewPurchaseSheet({ isBn, start = { supplier: "", lines: [] }, order, pl
         depth={onBack ? 3 : 2}
         title={line.product}
         footer={
-          <button onClick={done} disabled={!batchFits(line.batch || NO_BATCH)} className={mainButton}>
+          <MainButton isBn={isBn} onClick={done} need={batchNeed(line.batch || NO_BATCH, isBn)}>
             {isBn ? "Ɛyɛ" : "Done"}
-          </button>
+          </MainButton>
         }
       >
         <BatchFields open value={line.batch || NO_BATCH} onChange={batch => updateLine(dating, { batch })} isBn={isBn} end />
@@ -629,10 +612,10 @@ function NewPurchaseSheet({ isBn, start = { supplier: "", lines: [] }, order, pl
       onBack={onBack}
       title={<TitleChoice onClick={() => setPicking("supplier")}>{supplier ? tradingName(supplier) : isBn ? "Agorɔfoɔ" : "Supplier"}</TitleChoice>}
       footer={
-        <button onClick={save} disabled={!canSave} className={mainButton}>
+        <MainButton isBn={isBn} onClick={save} need={need}>
           {plan ? (isBn ? "Kora ahyɛdeɛ" : "Save order") : isBn ? "Kora" : "Save"}
           {total > 0 ? ` · ${formatTaka(total)}` : ""}
-        </button>
+        </MainButton>
       }
       list={
         picking === "supplier"
@@ -879,9 +862,9 @@ function OrderSheet({ order, isBn, onClose, onPay, onEdit, onDelete, canPay, pro
       title={shortName(order.supplier)}
       footer={
         toPay ? (
-          <button onClick={() => onPay(pay, from.accountId)} disabled={pay <= 0} className={mainButton}>
+          <MainButton isBn={isBn} onClick={() => onPay(pay, from.accountId)} need={pay <= 0 && (isBn ? "Sika dodoɔ" : "Amount")}>
             {isBn ? "Tua" : "Pay"} · {formatTaka(pay)}
-          </button>
+          </MainButton>
         ) : undefined
       }
       list={from.list}

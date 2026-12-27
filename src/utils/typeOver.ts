@@ -9,7 +9,7 @@
 const BOX = 'input[type="number"], input[inputmode="decimal"], input[inputmode="numeric"]';
 
 /** More of the screen than this goes only to a keyboard, not to the browser's own bars. */
-const KEYBOARD = 120;
+export const KEYBOARD = 120;
 
 const boxOf = (e: Event) => (e.target instanceof HTMLInputElement && e.target.matches(BOX) ? e.target : null);
 
