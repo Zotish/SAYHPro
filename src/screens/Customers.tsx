@@ -14,6 +14,7 @@ import PlainSheet, { Ends, Field, Hero, MainButton, Part, Row, Stack, greenLink,
 import TitleBar, { BarIcon } from "../components/TitleBar";
 import { toast } from "../components/Toast";
 import useAccountPick from "../components/useAccountPick";
+import { isPhoneNumber } from "../utils/auth";
 import { initialsOf } from "../utils/avatar";
 import { phoneFits } from "../utils/phoneCheck";
 import { cardOf } from "../utils/points";
@@ -21,11 +22,13 @@ import { returnMarks, returnWord } from "../utils/returns";
 
 interface CustomersProps {
   lang: "en" | "bn";
-  setScreen: (s: string) => void;
+  setScreen: (s: string, focusId?: number) => void;
   onBack?: () => void;
+  /** Open this customer's sheet straight away (from their chat). */
+  focusId?: number;
 }
 
-export default function Customers({ lang, setScreen }: CustomersProps) {
+export default function Customers({ lang, setScreen, focusId }: CustomersProps) {
   const { customers, sales, settings, deleteCustomer, recordCustomerPayment, setCurrentInvoice, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
   const paidNow = usePaidNow();
@@ -33,7 +36,7 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
   const [search, setSearch] = useKept("customers.search", "");
   const { searchIcon, searchBelow, searchField } = usePageSearch({ isBn, value: search, onChange: setSearch, placeholder: isBn ? "Hwehwɛ din anaa fon nɔma" : "Search name or phone" });
   const [filter, setFilter] = useKept<"all" | "owe" | "vip">("customers.filter", "all");
-  const [openId, setOpenId] = useKept<number | null>("customers.open", null);
+  const [openId, setOpenId] = useKept<number | null>("customers.open", focusId ?? null);
 
   const [showAdd, setShowAdd] = useState(false);
   /** The open customer's name and number are being put right. */
@@ -135,7 +138,7 @@ export default function Customers({ lang, setScreen }: CustomersProps) {
           onDelete={() => {
             if (deleteCustomer(open.id)) setOpenId(null);
           }}
-          onChat={() => setScreen("messages")}
+          onChat={isPhoneNumber(open.phone) ? () => setScreen("messages", open.id) : undefined}
           onReceipt={sale => {
             setCurrentInvoice(sale);
             setScreen("invoice");
@@ -262,7 +265,7 @@ interface CustomerSheetProps {
   onCollect: (amount: number, accountId: string) => void;
   onEdit: () => void;
   onDelete: () => void;
-  onChat: () => void;
+  onChat?: () => void;
   onReceipt: (sale: Sale) => void;
   givesPoints: boolean;
   formatTaka: (n: number) => string;

@@ -245,11 +245,11 @@ function MainApp() {
       case "customerdetail":
         return <CustomerDue lang={lang} showDetail setScreen={setScreen} onBack={goBack} />;
       case "customers":
-        return <Customers lang={lang} setScreen={setScreen} onBack={goBack} />;
+        return <Customers lang={lang} setScreen={setScreen} onBack={goBack} focusId={here.focus} />;
       case "suppliers":
         return <Suppliers lang={lang} setScreen={setScreen} onBack={goBack} focusId={here.focus} />;
       case "purchases":
-        return <Purchases lang={lang} setScreen={setScreen} onBack={goBack} />;
+        return <Purchases lang={lang} setScreen={setScreen} onBack={goBack} focusId={here.focus} />;
       case "expenses":
         return <Expenses lang={lang} onBack={goBack} />;
       case "cash":

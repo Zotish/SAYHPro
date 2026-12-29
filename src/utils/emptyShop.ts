@@ -73,7 +73,7 @@ export function emptyRecords(profile: ShopProfile, now = new Date()): Record<Rec
     menuItems: [], restaurantTables: buildTables(8), restaurantOrders: [], kitchenTickets: [], jobs: [], farmCrops: [],
     smsCampaigns: [], courierParcels: [], bankApplications: [], smeLoanOffers: [], paymentLinks: [], resellProducts: [],
     monitoringRules: MONITORING_RULES, businessAlerts: [], vgoContributions: [], vgoWallets: [],
-    heldCarts: [], purchaseOrders: [], stockCounts: [], stockMoves: [], timeEntries: [], addOnSets: [],
+    heldCarts: [], purchaseOrders: [], stockCounts: [], stockMoves: [], timeEntries: [], addOnSets: [], chatMessages: [],
     settings, books, vatPayments: {}, alertLog: {}, metaAdSync, digitalPayments, storefront, vgoPool, smsBalance: 0, messagesRead: [],
   };
 }

@@ -2,14 +2,11 @@ import { useState } from "react";
 import { Search, Check, X, UserPlus } from "lucide-react";
 import { useApp, Customer } from "../context/AppContext";
 import { useKept } from "../context/Trail";
-import { useWhen } from "../context/useWhen";
-import ContactRow from "../components/ContactRow";
-import { isPhoneNumber } from "../utils/auth";
+import { DueSheet } from "../components/DebtSheet";
 import usePageSearch from "../components/PageSearch";
 import PlainPage, { BarRow, Split, plain } from "../components/PlainPage";
-import PlainSheet, { Field, Hero, MainButton, Part, Row, Stack, canType, greenLink, rawAmount, type Need } from "../components/SheetKit";
+import PlainSheet, { Field, Hero, MainButton, Row, Stack, canType, greenLink, type Need } from "../components/SheetKit";
 import TitleBar from "../components/TitleBar";
-import useAccountPick from "../components/useAccountPick";
 import { initialsOf } from "../utils/avatar";
 import { dayWithoutYear } from "../utils/erpCalculations";
 import { phoneFits } from "../utils/phoneCheck";
@@ -136,8 +133,8 @@ export default function CustomerDue({ lang, focusId }: CustomerDueProps) {
           message={reminder(open)}
           isBn={isBn}
           onClose={() => setOpenId(null)}
-          onCollect={(amount, account, note) => {
-            recordCustomerPayment(open.id, amount, account, note);
+          onCollect={(amount, account) => {
+            recordCustomerPayment(open.id, amount, account);
             // Left open, the same button would at once offer the rest of the balance to a second tap
             setOpenId(null);
           }}
@@ -369,81 +366,5 @@ function CustomerPicker({
         )}
       </div>
     </div>
-  );
-}
-
-interface DueSheetProps {
-  customer: Customer;
-  message: string;
-  isBn: boolean;
-  onClose: () => void;
-  onCollect: (amount: number, accountId: string, note?: string) => void;
-  formatTaka: (n: number) => string;
-}
-
-/** One customer's due: remind them, or collect a payment. */
-function DueSheet({ customer, message, isBn, onClose, onCollect, formatTaka }: DueSheetProps) {
-  const [amount, setAmount] = useState(rawAmount(customer.due));
-  const into = useAccountPick(isBn ? "Kɔ" : "Into");
-  const lastPayment = useWhen(isBn).lastPayment(customer);
-  const pay = Math.min(customer.due, Number(amount) || 0);
-
-  return (
-    <PlainSheet
-      isBn={isBn}
-      onClose={onClose}
-      title={isBn ? customer.nameBn : customer.name}
-      footer={
-        <MainButton isBn={isBn} onClick={() => onCollect(pay, into.accountId)} need={pay <= 0 && (isBn ? "Sika dodoɔ" : "Amount")}>
-          {isBn ? "Gye" : "Collect"} · {formatTaka(pay)}
-        </MainButton>
-      }
-      list={into.list}
-      onPickClose={into.close}
-    >
-      <Hero
-        end
-        label={isBn ? "Ɔde wo ka" : "Owes you"}
-        right={
-          <span className="num">
-            {[
-              customer.dueSince ? `${isBn ? "Efi" : "Since"} ${customer.dueSince}` : "",
-              lastPayment ? `${isBn ? "Tuaa a etwa to" : "last paid"} ${lastPayment}` : "",
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
-        }
-      >
-        {formatTaka(customer.due)}
-      </Hero>
-
-      {isPhoneNumber(customer.phone) ? (
-        <>
-          <Part>{isBn ? "Kae no" : "Send a reminder"}</Part>
-          <ContactRow isBn={isBn} phone={customer.phone} message={message} ways={["whatsapp", "sms", "call"]} />
-          <p className="num pt-3 text-[13px] leading-5 text-ink/55">{message}</p>
-        </>
-      ) : null}
-
-      <div className="flex items-end justify-between">
-        <Part>{isBn ? "Gye sika" : "Collect payment"}</Part>
-        <span className="flex">
-          <button type="button" onClick={() => setAmount(rawAmount(Math.round(customer.due / 2)))} className={`${greenLink} px-3 pt-3 pb-1`}>
-            {isBn ? "Fa" : "Half"}
-          </button>
-          <button type="button" onClick={() => setAmount(rawAmount(customer.due))} className={`${greenLink} pl-3 pt-3 pb-1`}>
-            {isBn ? "Nyinaa" : "Full"}
-          </button>
-        </span>
-      </div>
-      <Field label={isBn ? "Sika dodoɔ" : "Amount"} money value={amount} onChange={setAmount} />
-      {into.accountLine(pay === 0 || pay >= customer.due)}
-      {pay > 0 && pay < customer.due ? (
-        <Row label={isBn ? "Ɛbɛka" : "Will still owe"} end>
-          {formatTaka(customer.due - pay)}
-        </Row>
-      ) : null}
-    </PlainSheet>
   );
 }

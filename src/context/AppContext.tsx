@@ -20,6 +20,7 @@ import { shortName, tradingName } from "../utils/avatar";
 import { undoFields, undoRows } from "../utils/undo";
 import { addOnsText, type AddOn, type AddOnSet } from "../utils/addOns";
 import { WALK_IN, asHeld, type HeldCart, type OpenCart } from "../utils/cart";
+import type { ChatMessage } from "../utils/chats";
 import { KEEP_MOVES, type StockMove } from "../utils/itemHistory";
 import { make } from "../utils/parts";
 import { pointsEarned } from "../utils/points";
@@ -1047,6 +1048,10 @@ interface AppContextType {
   deleteTime: (id: string) => void;
 
   // Messages: the conversations already opened, so the home badge counts only what is new
+  /** What was written in the chats, newest first. The demo's own are in utils/demoChats. */
+  chatMessages: ChatMessage[];
+  /** Oldest first, all of one chat. */
+  addChatMessages: (messages: ChatMessage[]) => void;
   messagesRead: string[];
   markMessagesRead: (id: string) => void;
 
@@ -1935,6 +1940,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const payday = expenses.reduce((t, e) => (e.category === "Salary" && e.note === "Staff salary" ? Math.max(t, recordTime(e) || 0) : t), 0);
     return list.map(e => (e.id <= initialEmployees.length && e.lastPaid && Date.parse(e.lastPaid) < payday ? { ...e, lastPaid: fmtSeedDate(new Date(payday)) } : e));
   });
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() => load("chatMessages", []));
   const [messagesRead, setMessagesRead] = useState<string[]>(() => load("messagesRead", []));
   const [notifications, setNotifications] = useState<NotificationItem[]>(() => ownIds(load("notifications", initialNotifications)));
   const [settings, setSettings] = useState<ShopSettings>(() => load("settings", initialSettings));
@@ -2052,7 +2058,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     products, batches, sales, customers, suppliers, purchases, expenses, accounts, transactions, drawerCounts, employees, notifications,
     ledger, fixedAssets, menuItems, restaurantTables, restaurantOrders, kitchenTickets, jobs, farmCrops, smsCampaigns, courierParcels,
     bankApplications, smeLoanOffers, paymentLinks, resellProducts, monitoringRules, businessAlerts, vgoContributions, vgoWallets,
-    heldCarts, purchaseOrders, stockCounts, stockMoves, timeEntries, addOnSets,
+    heldCarts, purchaseOrders, stockCounts, stockMoves, timeEntries, addOnSets, chatMessages,
     settings, books, vatPayments, alertLog, metaAdSync, digitalPayments, storefront, vgoPool, smsBalance, messagesRead,
   } satisfies Record<RecordName, unknown>;
   const change = {
@@ -2063,7 +2069,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     courierParcels: setCourierParcels, bankApplications: setBankApplications, smeLoanOffers: setSmeLoanOffers, paymentLinks: setPaymentLinks,
     resellProducts: setResellProducts, monitoringRules: setMonitoringRules, businessAlerts: setBusinessAlerts, vgoContributions: setVgoContributions,
     heldCarts: setHeldCarts, purchaseOrders: setPurchaseOrders, stockCounts: setStockCounts, stockMoves: setStockMoves, timeEntries: setTimeEntries,
-    addOnSets: setAddOnSets,
+    addOnSets: setAddOnSets, chatMessages: setChatMessages,
     vgoWallets: setVgoWallets, settings: setSettings, books: setBooks, vatPayments: setVatPayments, alertLog: setAlertLog, metaAdSync: setMetaAdSync,
     digitalPayments: setDigitalPayments, storefront: setStorefront, vgoPool: setVgoPool, smsBalance: setSmsBalance, messagesRead: setMessagesRead,
   } as Record<RecordName, React.Dispatch<React.SetStateAction<any>>>;
@@ -4617,6 +4623,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clock,
         saveTime,
         deleteTime,
+        chatMessages,
+        addChatMessages: (messages: ChatMessage[]) => setChatMessages(prev => [...[...messages].reverse(), ...prev]),
         messagesRead,
         markMessagesRead: (id: string) => setMessagesRead(prev => (prev.includes(id) ? prev : [...prev, id])),
         notifications,

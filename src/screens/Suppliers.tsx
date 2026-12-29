@@ -11,13 +11,15 @@ import PlainSheet, { BigField, Ends, Field, Hero, MainButton, Part, Question, Ro
 import TitleBar, { BarIcon } from "../components/TitleBar";
 import { toast } from "../components/Toast";
 import useAccountPick from "../components/useAccountPick";
+import { isPhoneNumber } from "../utils/auth";
 import { initialsOf, shortName, tradingName } from "../utils/avatar";
+import { supplierChat } from "../utils/chats";
 import { dayWithoutYear } from "../utils/erpCalculations";
 import { phoneFits } from "../utils/phoneCheck";
 
 interface SuppliersProps {
   lang: "en" | "bn";
-  setScreen?: (s: string) => void;
+  setScreen?: (s: string, focusId?: number) => void;
   onBack?: () => void;
   /** Open this supplier's sheet straight away (from Home's "Pay" row). */
   focusId?: number;
@@ -41,7 +43,7 @@ const CATEGORIES = [
 const payDay = (day: number | null) => (day === null ? "—" : new Date(day).toLocaleDateString("en-US", { month: "short", day: "numeric" }));
 
 export default function Suppliers({ lang, setScreen, focusId }: SuppliersProps) {
-  const { suppliers, purchases, recordSupplierPayment, deleteSupplier, askIfShort, tNum, formatTaka } = useApp();
+  const { suppliers, purchases, recordSupplierPayment, deleteSupplier, askIfShort, can, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
 
   const [search, setSearch] = useKept("suppliers.search", "");
@@ -189,7 +191,7 @@ export default function Suppliers({ lang, setScreen, focusId }: SuppliersProps) 
               setOpenId(null);
             })
           }
-          onChat={setScreen ? () => setScreen("messages") : undefined}
+          onChat={setScreen && can("customers") && isPhoneNumber(open.contact) ? () => setScreen("messages", supplierChat(open.id)) : undefined}
           onEdit={() => setEditing(true)}
           onDelete={() => {
             if (deleteSupplier(open.id)) setOpenId(null);

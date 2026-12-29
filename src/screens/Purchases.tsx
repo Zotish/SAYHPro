@@ -26,6 +26,8 @@ interface PurchasesProps {
   lang: "en" | "bn";
   setScreen?: (screen: string) => void;
   onBack?: () => void;
+  /** Start an order to this supplier straight away (from their chat). */
+  focusId?: number;
 }
 
 const STATUS_META: Record<string, { label: string; labelBn: string }> = {
@@ -73,15 +75,18 @@ const comesText = (o: PurchaseOrder, isBn: boolean) => {
   return { text: isBn ? `nna ${late} atwam` : `${late} ${late === 1 ? "day" : "days"} late`, late: true };
 };
 
-export default function Purchases({ lang, setScreen }: PurchasesProps) {
+export default function Purchases({ lang, setScreen, focusId }: PurchasesProps) {
   const { purchases, purchaseOrders, suppliers, products, sales, updateProduct, recordSupplierPayment, deletePurchase, askIfShort, tNum, formatTaka } = useApp();
   const isBn = lang === "bn";
   const goods = useMemo(() => products.filter(p => p.type !== "service"), [products]);
 
   /** The new purchase being written, with the items it starts from; null while its sheet is closed. */
   const [draft, setDraft] = useState<Draft | null>(null);
+  /** The supplier the page was opened to order from, until that is done. */
+  const [askedId, setAskedId] = useKept<number | null>("purchases.asked", focusId ?? null);
+  const asked = suppliers.find(s => s.id === askedId);
   /** An order to a supplier being written: a new one, or one that is changed. */
-  const [ordering, setOrdering] = useState<PurchaseOrder | "new" | null>(null);
+  const [ordering, setOrdering] = useState<PurchaseOrder | "new" | null>(asked ? "new" : null);
   const [plannedId, setPlannedId] = useKept<string | null>("purchases.order", null);
   const planned = purchaseOrders.find(o => o.id === plannedId) || null;
 
@@ -348,15 +353,18 @@ export default function Purchases({ lang, setScreen }: PurchasesProps) {
       {ordering && (
         <NewPurchaseSheet
           isBn={isBn}
+          start={{ supplier: asked?.name || "", lines: [] }}
           plan={ordering}
           onBack={ordering === "new" ? undefined : () => setOrdering(null)}
           onClose={() => {
             setOrdering(null);
             setPlannedId(null);
+            setAskedId(null);
           }}
           onSaved={() => setOrdering(null)}
           onOrdered={o => {
             setOrdering(null);
+            setAskedId(null);
             // Straight to where it is sent to the supplier
             setPlannedId(o.id);
           }}

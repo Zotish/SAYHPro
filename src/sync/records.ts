@@ -53,6 +53,7 @@ export const LISTS = {
   stockMoves: { key: "dukan_stock_moves", newestFirst: true },
   timeEntries: { key: "dukan_time_entries", newestFirst: true },
   addOnSets: { key: "dukan_add_ons" },
+  chatMessages: { key: "dukan_chat_messages", newestFirst: true },
 } as const satisfies Record<string, ListRule>;
 
 /** What there is one of, a set of fields rather than a list. */

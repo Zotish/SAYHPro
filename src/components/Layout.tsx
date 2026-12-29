@@ -13,6 +13,7 @@ import GlobalSearchModal from "./GlobalSearchModal";
 import MobileMoreSheet from "./MobileMoreSheet";
 import { PageHead, PageName } from "./PlainPage";
 import { getSession } from "../utils/auth";
+import { unreadMessages } from "../utils/demoChats";
 import { shopsFor } from "../utils/shops";
 import { mayOpen } from "../utils/rights";
 
@@ -96,6 +97,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
     customers,
     tNum,
     ownShop,
+    messagesRead,
     user,
     lock,
   } = useApp();
@@ -117,6 +119,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
   const pageName = PAGE_NAMES[currentScreen]?.[lang] ?? "";
   const when = useWhen(isBn);
   const unreadNotifs = notifications.filter(n => !n.read);
+  const unreadChats = ownShop ? 0 : unreadMessages(messagesRead);
   const lowStockCount = products.filter(p => p.status === "low-stock" || p.status === "out-of-stock").length;
   const dueCustomersCount = customers.filter(c => c.due > 0).length;
 
@@ -154,7 +157,7 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
     { id: "restaurant", icon: UtensilsCrossed, label: "Restaurant", labelBn: "Adidibea" },
     { id: "jobs", icon: Scissors, label: "Job Orders", labelBn: "Adwuma" },
     { id: "farm", icon: Sprout, label: "Farm", labelBn: "Afuo" },
-    { id: "messages", icon: MessageCircle, label: "Messages", labelBn: "Nkitahodie & Nkɔmbɔ", badge: ownShop ? undefined : 3 },
+    { id: "messages", icon: MessageCircle, label: "Messages", labelBn: "Nkitahodie & Nkɔmbɔ", badge: unreadChats || undefined },
     { id: "marketing", icon: MessageSquare, label: "Marketing", labelBn: "Dawubɔ" },
     { id: "delivery", icon: Truck, label: "Delivery Hub", labelBn: "Kɔmafoɔ Hub" },
     { id: "reselling", icon: Store, label: "Reselling", labelBn: "Tɔ Na Tɔn" },
@@ -355,9 +358,9 @@ export default function Layout({ currentScreen, setScreen, children, onLogout, o
             title={isBn ? "Nkitahodie & Nkɔmbɔ" : "Messaging & Chat"}
           >
             <MessageCircle size={18} />
-            {!ownShop && (
+            {unreadChats > 0 && (
               <span className="absolute -top-1 -right-1 w-4 h-4 bg-em-700 text-white text-[10px] font-bold rounded-full flex items-center justify-center shadow-sm">
-                {tNum(3)}
+                {tNum(unreadChats)}
               </span>
             )}
           </button>}

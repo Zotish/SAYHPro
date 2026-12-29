@@ -14,7 +14,8 @@ import { getSession } from "../utils/auth";
 import { initialsOf } from "../utils/avatar";
 import { shopsFor } from "../utils/shops";
 import { mayOpen } from "../utils/rights";
-import { SUPPORT_CHAT, unreadMessages } from "./Messaging";
+import { SUPPORT_CHAT } from "../utils/chats";
+import { unreadMessages } from "../utils/demoChats";
 
 interface MobileProps {
   lang: "en" | "bn";
